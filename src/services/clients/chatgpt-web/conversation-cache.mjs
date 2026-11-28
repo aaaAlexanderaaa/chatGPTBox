@@ -49,7 +49,7 @@ function compareMaybeEqual(left, right) {
 }
 
 async function getBrowserStorage() {
-  const { default: Browser } = await import('webextension-polyfill')
+  const { default: Browser } = await import(/* webpackMode: "eager" */ 'webextension-polyfill')
   return Browser.storage.local
 }
 
@@ -430,7 +430,7 @@ export function registerChatgptWebCacheMutationOwner() {
 
 export async function mutateChatgptWebConversationIndex(method, payload) {
   if (!localIndexMutationOwner && typeof document !== 'undefined') {
-    const { default: Browser } = await import('webextension-polyfill')
+    const { default: Browser } = await import(/* webpackMode: "eager" */ 'webextension-polyfill')
     return Browser.runtime.sendMessage({
       type: RuntimeMessage.ChatgptWebCacheMutation,
       data: { method, payload },

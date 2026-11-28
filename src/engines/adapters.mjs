@@ -30,7 +30,7 @@ import {
   CHATGPT_WEB_DEFAULT_MODEL_SLUG,
   CHATGPT_WEB_DEFAULT_THINKING_EFFORT,
 } from '../config/limits.mjs'
-import { GEMINI_WEB_MODEL } from '../config/gemini-web.mjs'
+import { GEMINI_WEB_MODEL, isGeminiWebModel } from '../config/gemini-web.mjs'
 import { Models } from '../config/models.mjs'
 import { isGrokChatSlug, pickDefaultGrokWebKey } from '../config/grok-web.mjs'
 import {
@@ -342,6 +342,10 @@ export function createNativeEngineAdapters(deps = {}) {
           session.chatgptWebProjectId = payload.projectId || null
           session.chatgptWebImagePointers = payload.images || []
           session.chatgptWebImagePointers.forEach(validateChatgptImagePointer)
+        } else if (definition.id === 'geminiweb') {
+          const effort =
+            payload.thinkingEffort ?? payload.thinking_effort ?? payload.reasoning_effort
+          if (effort !== undefined) session.geminiWebThinkingEffortOverride = effort
         }
         return { request: adapter.fromLegacy(session), session }
       },
@@ -401,6 +405,12 @@ export function createNativeEngineAdapters(deps = {}) {
                   },
                 },
               }
+            : definition.id === 'geminiweb'
+            ? {
+                parameters: session.geminiWebThinkingEffortOverride
+                  ? { thinkingEffort: session.geminiWebThinkingEffortOverride }
+                  : {},
+              }
             : {}),
         }
       },
@@ -441,10 +451,13 @@ export function createNativeEngineAdapters(deps = {}) {
               'This adapter has no provider-specific request options.',
             )
           if (definition.id === 'geminiweb') {
-            if (request.modelId !== GEMINI_WEB_MODEL || (effort !== undefined && effort !== 'high'))
+            if (
+              !isGeminiWebModel(request.modelId) ||
+              (effort !== undefined && !['low', 'medium', 'high'].includes(effort))
+            )
               throw new EngineError(
                 'PARAMETER_UNSUPPORTED',
-                'Gemini Web supports 4 Neon / High only.',
+                'Choose a Gemini Web model selector and an optional thinking effort of low, medium, or high.',
               )
             if (request.input.prompt.length > 50000)
               throw new EngineError(
@@ -558,6 +571,8 @@ export function createNativeEngineAdapters(deps = {}) {
               'chatgptweb.attachments.upload',
               { images: request.input.attachments, projectId: session.chatgptWebProjectId },
             )
+        } else if (definition.id === 'geminiweb') {
+          session.geminiWebThinkingEffortOverride = request.parameters?.thinkingEffort || undefined
         }
         let observation = Promise.resolve(),
           indexed = false
@@ -643,13 +658,8 @@ export function createNativeEngineAdapters(deps = {}) {
       extensionOperations: {},
     }
     adapter.append = adapter.generate
-    if (definition.id !== 'geminiweb')
-      adapter.review = async (query) => {
-        if (query.acknowledgeUnverified !== true)
-          throw new EngineError(
-            'INVALID_REQUEST',
-            'Inspect the original website and explicitly acknowledge the uncertain outcome first.',
-          )
+    if (definition.id !== 'geminiweb') {
+      adapter.review = async () => {
         await adapter.listConversations({ offset: 0, limit: 1, forceRefresh: true })
         return {
           ok: true,
@@ -657,6 +667,31 @@ export function createNativeEngineAdapters(deps = {}) {
           message: 'New work is allowed; the original outcome remains unconfirmed.',
         }
       }
+      adapter.releaseRun = async (record) => {
+        const conversationId = record?.nativeRef?.session?.conversationId
+        if (definition.id === 'chatgptweb' && conversationId) {
+          let detail = null
+          try {
+            detail = await chatgptRead({
+              conversationId,
+              forceRefresh: true,
+              latestOnly: true,
+              requestTimeoutMs: 10000,
+            })
+          } catch (error) {
+            if (!/404|not[\s_-]*found/i.test(String(error?.message || error))) throw error
+          }
+          if (detail?.pending === true) {
+            throw new EngineError(
+              'ENGINE_BUSY',
+              'The ChatGPT conversation is still generating. Wait for it to finish before releasing.',
+            )
+          }
+          return
+        }
+        await adapter.listConversations({ offset: 0, limit: 1, forceRefresh: true })
+      }
+    }
     if (definition.id === 'chatgptweb') {
       adapter.readConversation = (query) => chatgptRead(query)
       adapter.listConversations = (query) =>
@@ -753,6 +788,15 @@ export function createNativeEngineAdapters(deps = {}) {
     } else {
       adapter.review = (query, context) =>
         gemini.review({ ...query, protectedRuns: context.protectedRuns })
+      adapter.rebindAccount = () => gemini.rebindAccount()
+      adapter.supportsConcurrentReview = true
+      adapter.releaseRun = (record) =>
+        gemini.review({
+          protectedRuns: [record],
+          runId: record.runId,
+          requestId: record.nativeRef?.session?.geminiWebRequestId,
+          allowAccountUnpause: false,
+        })
       adapter.capacityReservations = async (protections) => {
         const held = await gemini.reservations()
         return held.map((hold) => {

@@ -20,14 +20,13 @@ async function deleteOldDir() {
   await fs.rm(outdir, { recursive: true, force: true })
 }
 
-async function runWebpack(isWithoutKatex, isWithoutTiktoken, minimal, callback) {
+async function runWebpack(isWithoutKatex, minimal, callback) {
   const shared = [
     'preact',
     'webextension-polyfill',
     'countries-list',
     'i18next',
     'react-i18next',
-    'react-tabs',
     './src/utils',
     './src/_locales/i18n-react',
     // Always share the UI kit so Markdown/KaTeX/highlight land in one JS+CSS
@@ -41,6 +40,7 @@ async function runWebpack(isWithoutKatex, isWithoutTiktoken, minimal, callback) 
     entry: {
       'native-chatgpt-early': {
         import: './src/native-chatgpt/early.mjs',
+        chunkLoading: false,
       },
       PasteReview: {
         import: './src/pages/PasteReview/index.jsx',
@@ -49,6 +49,17 @@ async function runWebpack(isWithoutKatex, isWithoutTiktoken, minimal, callback) 
       'content-script': {
         import: './src/content-script/index.jsx',
         dependOn: 'shared',
+      },
+      // Self-contained origin-scoped proxies (no dependOn: 'shared',
+      // chunkLoading: false) so chatgpt.com and grok.com neither double-load
+      // shared.js nor collide with content-script.js on self.webpackChunkchatgptbox.
+      'chatgpt-proxy': {
+        import: './src/content-script/chatgpt-proxy-entry.mjs',
+        chunkLoading: false,
+      },
+      'grok-proxy': {
+        import: './src/content-script/grok-proxy-entry.mjs',
+        chunkLoading: false,
       },
       background: {
         import: './src/background/index.mjs',
@@ -73,10 +84,11 @@ async function runWebpack(isWithoutKatex, isWithoutTiktoken, minimal, callback) 
         import: './src/modules/dsh/ui/index.jsx',
         dependOn: 'shared',
       },
-      // Self-contained on purpose (no dependOn): it is injected as a lone
-      // file into harness-origin tabs by downlink-bridge.mjs.
+      // Self-contained on purpose (no dependOn, chunkLoading: false): it is
+      // injected as a lone file into harness-origin tabs by downlink-bridge.mjs.
       'dsh-downlink': {
         import: './src/modules/dsh/content/downlink.mjs',
+        chunkLoading: false,
       },
       shared: shared,
     },
@@ -184,36 +196,6 @@ async function runWebpack(isWithoutKatex, isWithoutTiktoken, minimal, callback) 
           ],
         },
         {
-          test: /\.s[ac]ss$/,
-          use: [
-            MiniCssExtractPlugin.loader,
-            {
-              loader: 'css-loader',
-              options: {
-                importLoaders: 1,
-              },
-            },
-            {
-              loader: 'sass-loader',
-            },
-          ],
-        },
-        {
-          test: /\.less$/,
-          use: [
-            MiniCssExtractPlugin.loader,
-            {
-              loader: 'css-loader',
-              options: {
-                importLoaders: 1,
-              },
-            },
-            {
-              loader: 'less-loader',
-            },
-          ],
-        },
-        {
           test: /\.css$/,
           use: [
             MiniCssExtractPlugin.loader,
@@ -252,42 +234,6 @@ async function runWebpack(isWithoutKatex, isWithoutTiktoken, minimal, callback) 
           test: /\.(jpg|png|svg)$/,
           type: 'asset/inline',
         },
-        isWithoutTiktoken
-          ? {
-              test: /crop-text\.mjs$/,
-              loader: 'string-replace-loader',
-              options: {
-                multiple: [
-                  {
-                    search: "import { encode } from '@nem035/gpt-3-encoder'",
-                    replace: '',
-                  },
-                  {
-                    search: 'encode(',
-                    replace: 'String(',
-                  },
-                ],
-              },
-            }
-          : {},
-        minimal
-          ? {
-              test: /index\.mjs$/,
-              loader: 'string-replace-loader',
-              options: {
-                multiple: [
-                  {
-                    search: 'import { generateAnswersWithChatGLMApi }',
-                    replace: '//',
-                  },
-                  {
-                    search: 'await generateAnswersWithChatGLMApi',
-                    replace: '//',
-                  },
-                ],
-              },
-            }
-          : {},
       ],
     },
   })
@@ -347,6 +293,8 @@ async function finishOutput(outputDirSuffix) {
     { src: 'build/content-script.css', dst: 'content-script.css' }, // shared page chrome
 
     { src: 'build/content-script.js', dst: 'content-script.js' },
+    { src: 'build/chatgpt-proxy.js', dst: 'chatgpt-proxy.js' },
+    { src: 'build/grok-proxy.js', dst: 'grok-proxy.js' },
 
     { src: 'build/background.js', dst: 'background.js' },
 
@@ -408,29 +356,15 @@ function generateWebpackCallback(finishOutputFunc) {
 }
 
 async function build() {
-  const { syncProtocolReference } = await import('./scripts/sync-protocol-reference.mjs')
-  syncProtocolReference()
-  const { syncDraftsPreview } = await import('./scripts/sync-drafts-preview.mjs')
-  await syncDraftsPreview()
-  const { syncDraftsActions } = await import('./scripts/sync-drafts-engines.mjs')
-  await syncDraftsActions()
   await deleteOldDir()
   if (isProduction && !isAnalyzing && !isChromiumOnly) {
-    // await runWebpack(
-    //   true,
-    //   false,
-    //   generateWebpackCallback(() => finishOutput('-without-katex')),
-    // )
-    // await new Promise((r) => setTimeout(r, 5000))
     await runWebpack(
-      true,
       true,
       true,
       generateWebpackCallback(() => finishOutput('-without-katex-and-tiktoken')),
     )
   }
   await runWebpack(
-    false,
     false,
     false,
     generateWebpackCallback(() => finishOutput('')),

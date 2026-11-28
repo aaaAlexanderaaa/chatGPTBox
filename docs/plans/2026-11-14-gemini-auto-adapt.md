@@ -1,11 +1,14 @@
 ---
 doc_type: plan
-status: completed
+status: superseded
 authority: planning
-last_reconciled: 2026-11-14
+last_reconciled: 2026-11-28
 ---
 
 # Gemini automatic compatibility
+
+> [!NOTE]
+> Superseded on 2026-11-28 by single-layer structural contract discovery (`discoverStructuralGeminiContract` / `structural-core`) documented in [Gemini Web](../gemini-web.md#automatic-compatibility-for-identifier-changes).
 
 ## Requested outcome and boundary
 

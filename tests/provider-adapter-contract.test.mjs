@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { PROVIDERS } from '../src/background/providers/registry.mjs'
-import {
-  assertProviderAdapter,
-  adapterSupportsTools,
-  providerId,
-} from '../src/background/providers/adapter-contract.mjs'
+import { assertProviderAdapter, providerId } from '../src/background/providers/adapter-contract.mjs'
 
 // Provider adapter contract test (architecture plan step 5).
 //
@@ -68,22 +64,10 @@ describe('provider adapter contract', () => {
     }
   })
 
-  it('supportsTools, when present, is a boolean and adapterSupportsTools() reflects it', () => {
-    for (const provider of PROVIDERS) {
-      if (provider.supportsTools !== undefined) {
-        expect(typeof provider.supportsTools).toBe('boolean')
-      }
-      expect(adapterSupportsTools(provider)).toBe(provider.supportsTools === true)
-    }
-  })
-
   it('assertProviderAdapter rejects malformed adapters with a descriptive error', () => {
     expect(() => assertProviderAdapter(null, 'x')).toThrow(/expected an object/)
     expect(() => assertProviderAdapter({ match() {}, run() {} }, 'x')).toThrow(/route/)
     expect(() => assertProviderAdapter({ route: 'r', run() {} }, 'x')).toThrow(/match/)
     expect(() => assertProviderAdapter({ route: 'r', match() {} }, 'x')).toThrow(/run/)
-    expect(() =>
-      assertProviderAdapter({ route: 'r', match() {}, run() {}, supportsTools: 'yes' }, 'x'),
-    ).toThrow(/supportsTools/)
   })
 })

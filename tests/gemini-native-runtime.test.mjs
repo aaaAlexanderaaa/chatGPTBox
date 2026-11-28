@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createHash, webcrypto } from 'node:crypto'
 import { JSDOM } from 'jsdom'
 import { runGeminiNativeOperation } from '../src/services/clients/gemini-web/native-runtime.mjs'
-import { GEMINI_NATIVE_CONTRACTS } from '../src/config/gemini-web.mjs'
+import { GEMINI_NATIVE_CONTRACTS } from '../src/services/clients/gemini-web/native-profiles.mjs'
 import { inspectGeminiPublicCompilation } from '../src/services/clients/gemini-web/runtime-inspection.mjs'
 
 let dom
@@ -102,7 +102,10 @@ function fixture({ current = false } = {}) {
                 {
                   nodeType: 11,
                   children: [
-                    { nodeType: 18, text: container.querySelector('.markdown').textContent },
+                    {
+                      nodeType: contracts[0].nodeTypes?.text || 18,
+                      text: container.querySelector('.markdown').textContent,
+                    },
                   ],
                 },
               ],
@@ -221,36 +224,9 @@ function fixture({ current = false } = {}) {
   ]
   if (current) {
     const profile = GEMINI_NATIVE_CONTRACTS.find((item) =>
-      item.version.includes(
-        current === 'nov21us'
-          ? 't2_00FiR'
-          : current === 'latest'
-          ? 'c3ZkJ'
-          : current === 'nov19en'
-          ? 'NcE3B'
-          : current === 'nov18en'
-          ? 'rF38E'
-          : current === 'nov18us'
-          ? 'froaSl'
-          : current === 'nov18early'
-          ? 'sVUVn'
-          : current === 'nov16'
-          ? 'K_sMM'
-          : current === 'nov13TX'
-          ? 'TX_RV'
-          : current === 'nov13early'
-          ? '7qWX'
-          : 'qGl2D',
-      ),
+      item.version.includes(current === 'nov21us' ? 't2_00FiR' : 'c3ZkJ'),
     )
-    if (
-      current === 'nov21us' ||
-      current === 'latest' ||
-      current === 'nov19en' ||
-      current === 'nov18en' ||
-      current === 'nov18us' ||
-      current === 'nov18early'
-    ) {
+    if (current === 'nov21us' || current === 'latest') {
       const mssUrl = `https://gemini.gstatic.com/_/mss/boq-gemini-web-uiserver/_/js/k=${profile.version}/m=vLefie?wli=BardChatUi.lB0mIvianpU.mediaIntentWasm.O%3A%3B`
       win.document.scripts[0].src = mssUrl
       contracts[0].version = profile.version
@@ -373,7 +349,12 @@ function historyFixture(f, overrides = {}) {
           id: 'response-original',
           completeness: 'COMPLETE',
           structuredContent: {
-            children: [{ nodeType: 18, text: '<script>ordinary text</script>' }],
+            children: [
+              {
+                nodeType: f.contracts[0].nodeTypes?.text || 18,
+                text: '<script>ordinary text</script>',
+              },
+            ],
           },
         },
       },
@@ -418,11 +399,7 @@ function historyFixture(f, overrides = {}) {
 
 describe('Gemini native history boundary', () => {
   it.each([
-    ['nov16', { itemsField: 'Fl', exactFilter: 'yV', rowsField: 'Qb' }],
-    ['nov18early', { itemsField: 'Yk', exactFilter: 'ZV', rowsField: 'Rb' }],
-    ['nov18us', { itemsField: 'Yk', exactFilter: 'hW', rowsField: 'Rb' }],
-    ['nov18en', { itemsField: 'Yk', exactFilter: 'hW', rowsField: 'Rb' }],
-    ['nov19en', { itemsField: 'Xk', exactFilter: 'oW', rowsField: 'Rb' }],
+    ['nov21us', { itemsField: 'zj', exactFilter: 'FW', rowsField: 'Sb' }],
     ['latest', { itemsField: 'zj', exactFilter: 'tW', rowsField: 'Tb' }],
   ])(
     'uses the renamed %s native list shape and its exact-conversation filter without submitting',
@@ -526,7 +503,7 @@ describe('Gemini native history boundary', () => {
     })
     expect(f.service.calls).toBe(0)
   })
-  it('retains unsupported or partial historical output without confirming a usable final answer', async () => {
+  it('marks opaque non-text historical output unsupported while preserving mixed text with unknown blocks', async () => {
     const f = fixture()
     historyFixture(f, {
       rows: [
@@ -542,79 +519,38 @@ describe('Gemini native history boundary', () => {
             },
           },
         },
+        {
+          request: { conversationId: 'c_abcdefgh', textQuery: 'Mixed' },
+          response: {
+            turnId: 'server-mixed',
+            isFinal: true,
+            draft: {
+              id: 'response-mixed',
+              completeness: 'COMPLETE',
+              structuredContent: {
+                children: [{ nodeType: 18, text: 'Readable answer' }, { nodeType: 999 }],
+              },
+            },
+          },
+        },
       ],
     })
     const detail = await f.op('history.read', { conversationId: 'c_abcdefgh' })
-    expect(detail.messages[1]).toMatchObject({ supported: false, completed: false, content: '' })
+    expect(detail.messages[1]).toMatchObject({
+      supported: true,
+      completed: true,
+      content: 'Readable answer<p>[Unsupported Gemini content block]</p>',
+    })
+    expect(detail.messages[3]).toMatchObject({
+      supported: false,
+      completed: false,
+      content: '',
+    })
     expect(f.service.calls).toBe(0)
   })
 })
 
 describe('Gemini native runtime boundary', () => {
-  it('refuses deferred namespace code or wiz integration outside an automatic proof, including after invocation', async () => {
-    const f = fixture()
-    const sourceUrls = [...f.win.document.scripts].map((script) => script.src).sort()
-    f.contracts[0].automaticProof = {
-      nonce: 'proof',
-      sourceUrls,
-      unavailableExports: ['DeferredExport'],
-      requiresNoWizbind: true,
-    }
-    f.win.__chatgptboxGeminiCodeProofV1 = {
-      runtime: f.runtime,
-      nonce: 'proof',
-      version: 'fixture-v1',
-      sourceUrls,
-    }
-    f.win.wizbind = {}
-    expect(await f.op('connect')).toMatchObject({ ok: false, dispatched: false })
-    delete f.win.wizbind
-    f.runtime.DeferredExport = () => {}
-    expect(await f.op('connect')).toMatchObject({ ok: false, dispatched: false })
-    expect(f.service.calls).toBe(0)
-    delete f.runtime.DeferredExport
-    await prepare(f)
-    await f.op('send')
-    f.runtime.DeferredExport = () => {}
-    const result = await f.op('observe')
-    expect(result).toMatchObject({ ok: false, code: 'GEMINI_RUNTIME_UNSUPPORTED' })
-    expect(result).not.toHaveProperty('dispatched')
-    expect(f.service.calls).toBe(1)
-  })
-
-  it('checks an automatic proof against the runtime, nonce and complete current resource inventory', async () => {
-    const f = fixture()
-    const sourceUrls = [...f.win.document.scripts].map((script) => script.src).sort()
-    f.contracts[0].automaticProof = { nonce: 'proof', sourceUrls }
-    f.win.__chatgptboxGeminiCodeProofV1 = {
-      runtime: f.runtime,
-      nonce: 'proof',
-      version: 'fixture-v1',
-      sourceUrls,
-    }
-    expect(await f.op('inspect')).toMatchObject({ ok: true, ready: true })
-    f.win.__chatgptboxGeminiCodeProofV1.nonce = 'changed'
-    expect(await f.op('connect')).toMatchObject({
-      ok: false,
-      code: 'GEMINI_RUNTIME_UNSUPPORTED',
-      dispatched: false,
-    })
-    expect(f.service.calls).toBe(0)
-    f.win.__chatgptboxGeminiCodeProofV1.nonce = 'proof'
-    f.win.__chatgptboxGeminiCodeProofV1.runtime = {}
-    expect(await f.op('connect')).toMatchObject({ ok: false, dispatched: false })
-    f.win.__chatgptboxGeminiCodeProofV1.runtime = f.runtime
-    await prepare(f)
-    expect(await f.op('send')).toMatchObject({ ok: true })
-    const script = f.win.document.createElement('script')
-    script.src = 'https://gemini.gstatic.com/_/js/k=fixture-v1/m=extra'
-    f.win.document.head.appendChild(script)
-    const result = await f.op('observe')
-    expect(result).toMatchObject({ ok: false, code: 'GEMINI_RUNTIME_UNSUPPORTED' })
-    expect(result).not.toHaveProperty('dispatched')
-    expect(f.service.calls).toBe(1)
-  })
-
   it('discovers public compilation metadata without returning accounts, content or native state', () => {
     const f = fixture()
     const version = 'boq-gemini-web-uiserver.BardChatUi.en.synthetic.2018.O'
@@ -622,7 +558,7 @@ describe('Gemini native runtime boundary', () => {
     const result = inspectGeminiPublicCompilation()
     expect(result).toMatchObject({ ok: true, version, sourceUrls: [f.win.document.scripts[0].src] })
     expect(JSON.stringify(result)).not.toContain('fixture@example')
-    expect(Object.keys(result).sort()).toEqual(['nonce', 'ok', 'sourceUrls', 'version'])
+    expect(Object.keys(result).sort()).toEqual(['ok', 'sourceUrls', 'version'])
     expect(f.service.calls).toBe(0)
     const script = f.win.document.createElement('script')
     script.src =
@@ -631,7 +567,7 @@ describe('Gemini native runtime boundary', () => {
     expect(inspectGeminiPublicCompilation()).toEqual({ ok: false })
   })
 
-  it('accepts /_/mss/boq-gemini-web-uiserver/_/js URLs with an exact BardChatUi wli query in inspection and proof checks', async () => {
+  it('accepts /_/mss/boq-gemini-web-uiserver/_/js URLs with an exact BardChatUi wli query', async () => {
     const f = fixture()
     const version = 'boq-gemini-web-uiserver.BardChatUi.en_US.synthetic.2018.O'
     const baseUrl = `https://gemini.gstatic.com/_/mss/boq-gemini-web-uiserver/_/js/k=${version}/m=_b?wli=BardChatUi.l5EF44GVmg0.mediaIntentWasm.O%3A%3B`
@@ -647,31 +583,11 @@ describe('Gemini native runtime boundary', () => {
       sourceUrls: [baseUrl, appUrl].sort(),
     })
     f.contracts[0].version = version
-    f.contracts[0].automaticProof = {
-      nonce: inspected.nonce,
-      sourceUrls: inspected.sourceUrls,
-    }
     expect(await f.op('inspect')).toMatchObject({ ok: true, ready: true })
   })
 
-  it('refuses public compilation URLs with queries, encoded traversal, invalid post-proof resources, and a changed origin', async () => {
+  it('refuses public compilation URLs with invalid queries, encoded traversal, or a non-Gemini origin', async () => {
     const f = fixture()
-    const version = 'boq-gemini-web-uiserver.BardChatUi.en_US.synthetic.2018.O'
-    const valid = `https://gemini.gstatic.com/_/mss/boq-gemini-web-uiserver/_/js/k=${version}/m=base?wli=BardChatUi.test`
-    f.win.document.scripts[0].src = valid
-    const inspected = inspectGeminiPublicCompilation()
-    expect(inspected).toMatchObject({ ok: true, version })
-    f.contracts[0].version = version
-    f.contracts[0].automaticProof = { nonce: inspected.nonce, sourceUrls: inspected.sourceUrls }
-    const badExtra = f.win.document.createElement('script')
-    badExtra.src = `https://gemini.gstatic.com/_/js/k=${version}/m=extra?token=private`
-    f.win.document.head.appendChild(badExtra)
-    expect(await f.op('connect')).toMatchObject({
-      ok: false,
-      code: 'GEMINI_RUNTIME_UNSUPPORTED',
-      dispatched: false,
-    })
-    badExtra.remove()
     f.win.document.scripts[0].src =
       'https://gemini.gstatic.com/_/mss/boq-gemini-web-uiserver/_/js/%2e%2e/k=boq-gemini-web-uiserver.BardChatUi.en.synthetic.2018.O/m=base'
     expect(inspectGeminiPublicCompilation()).toEqual({ ok: false })
@@ -682,7 +598,7 @@ describe('Gemini native runtime boundary', () => {
     expect(inspectGeminiPublicCompilation()).toEqual({ ok: false })
   })
 
-  it('extracts core m=_b and app units on multi-chunk signed-in pages and enforces structural-core proof invariants', async () => {
+  it('extracts core m=_b and app units on multi-chunk signed-in pages', async () => {
     const f = fixture()
     const version = 'boq-gemini-web-uiserver.BardChatUi.en.multiChunk.2018.O'
     const base = `https://gemini.gstatic.com/_/mss/boq-gemini-web-uiserver/_/js/k=${version}`
@@ -708,29 +624,10 @@ describe('Gemini native runtime boundary', () => {
       sourceUrls: [runtimeUrl, appUrl].sort(),
     })
     f.contracts[0].version = version
-    f.contracts[0].automaticProof = {
-      mode: 'structural-core',
-      nonce: inspected.nonce,
-      version,
-      sourceUrls: inspected.sourceUrls,
-    }
     expect(await f.op('inspect')).toMatchObject({ ok: true, ready: true })
-    // Another lazy chunk of the same version is permitted under structural-core proof.
-    const extraSameVersion = f.win.document.createElement('script')
-    extraSameVersion.src = `${base}/d=1/exm=_b,RenamedApp/m=HwBxOc${wli}`
-    f.win.document.head.appendChild(extraSameVersion)
-    expect(await f.op('inspect')).toMatchObject({ ok: true, ready: true })
-    // A mixed version script must fail closed.
-    const mixedVersion = f.win.document.createElement('script')
-    mixedVersion.src = `https://gemini.gstatic.com/_/mss/boq-gemini-web-uiserver/_/js/k=boq-gemini-web-uiserver.BardChatUi.en.other.2018.O/m=extra${wli}`
-    f.win.document.head.appendChild(mixedVersion)
-    expect(await f.op('inspect')).toMatchObject({
-      ok: false,
-      code: 'GEMINI_RUNTIME_UNSUPPORTED',
-    })
   })
 
-  it('prefers unique m=vLefie over parallel /exm=_b/ chunks and tolerates post-inspection hydration chunks under structural-core', async () => {
+  it('prefers unique m=vLefie over parallel /exm=_b/ chunks', async () => {
     const f = fixture()
     const version = 'boq-gemini-web-uiserver.BardChatUi.en.hydrate.2018.O'
     const base = `https://gemini.gstatic.com/_/mss/boq-gemini-web-uiserver/_/js/k=${version}`
@@ -741,20 +638,6 @@ describe('Gemini native runtime boundary', () => {
     const appScript = f.win.document.createElement('script')
     appScript.src = appUrl
     f.win.document.head.appendChild(appScript)
-    const inspected = inspectGeminiPublicCompilation()
-    expect(inspected).toMatchObject({
-      ok: true,
-      version,
-      sourceUrls: [runtimeUrl, appUrl].sort(),
-    })
-    f.contracts[0].version = version
-    f.contracts[0].automaticProof = {
-      mode: 'structural-core',
-      nonce: inspected.nonce,
-      version,
-      sourceUrls: [runtimeUrl, appUrl].sort(),
-    }
-    // Simulate a fresh writer tab lazy-loading 1..5 same-version chunks (including a parallel /exm=_b/ chunk) after inspection.
     for (const url of [
       `${base}/d=1/exm=_b/m=parallelChunk${wli}`,
       `${base}/d=1/exm=_b,vLefie/m=chunk2${wli}`,
@@ -763,9 +646,7 @@ describe('Gemini native runtime boundary', () => {
       const extra = f.win.document.createElement('script')
       extra.src = url
       f.win.document.head.appendChild(extra)
-      expect(await f.op('inspect')).toMatchObject({ ok: true, ready: true })
     }
-    // Re-inspecting on the 5-chunk page uniquely prefers m=vLefie over the parallel /exm=_b/ chunk.
     expect(inspectGeminiPublicCompilation()).toMatchObject({
       ok: true,
       scope: 'core',
@@ -773,7 +654,7 @@ describe('Gemini native runtime boundary', () => {
     })
   })
 
-  it('renders shifted structuredContent nodeTypes and refuses unknown nodeType 16', async () => {
+  it('renders shifted structuredContent nodeTypes and falls back gracefully on unknown nodeType 16', async () => {
     const f = fixture({ current: 'nov21us' })
     const shiftedTree = {
       children: [
@@ -815,14 +696,23 @@ describe('Gemini native runtime boundary', () => {
             draft: {
               id: 'response-unknown-16',
               completeness: 'COMPLETE',
-              structuredContent: { children: [{ nodeType: 16, APi: 'opaque' }] },
+              structuredContent: {
+                children: [
+                  { nodeType: 19, text: 'Visible summary' },
+                  { nodeType: 16, APi: 'opaque' },
+                ],
+              },
             },
           },
         },
       ],
     })
     const detail = await f.op('history.read', { conversationId: 'c_abcdefgh' })
-    expect(detail.messages[1]).toMatchObject({ supported: false, completed: false, content: '' })
+    expect(detail.messages[1]).toMatchObject({
+      supported: true,
+      completed: true,
+      content: 'Visible summary<p>[Unsupported Gemini content block]</p>',
+    })
   })
 
   it('marks pre-hydration runtime, editor and SignOutOptions gaps distinctly from signed-out failures', async () => {
@@ -934,16 +824,7 @@ describe('Gemini native runtime boundary', () => {
     expect(await f.op('send')).toMatchObject({ ok: false, dispatched: false })
     expect(f.service.calls).toBe(1)
   })
-  it.each([
-    'nov13early',
-    'nov13TX',
-    'nov16',
-    'nov18early',
-    'nov18us',
-    'nov18en',
-    'nov19en',
-    'latest',
-  ])(
+  it.each(['nov21us', 'latest'])(
     'uses the observed %s field/event mapping to complete its matching native response',
     async (current) => {
       const f = fixture({ current })
@@ -969,13 +850,16 @@ describe('Gemini native runtime boundary', () => {
     expect(g.service.calls).toBe(0)
   })
   it('adapts the current compiled field names and applies High through the native menu setter without sending', async () => {
-    const f = fixture({ current: true })
+    const f = fixture({ current: 'latest' })
     f.service.bardModeService.Ca.next('THINKING_LEVEL_STANDARD')
-    expect(await f.op('inspect')).toMatchObject({ ready: false })
+    expect(await f.op('inspect')).toMatchObject({ ready: true })
     expect(await f.op('configure')).toEqual({ ok: true })
     expect(f.service.bardModeService.setterCalls).toBe(1)
     expect(f.service.calls).toBe(0)
-    expect(await f.op('inspect')).toMatchObject({ ready: true })
+    expect(await f.op('inspect')).toMatchObject({
+      ready: true,
+      thinking: 'THINKING_LEVEL_EXTENDED',
+    })
     await prepare(f)
     await f.op('send')
     f.service.receive('<p>Current native answer</p>', { final: true, success: true })
@@ -986,19 +870,24 @@ describe('Gemini native runtime boundary', () => {
     expect(f.service.calls).toBe(1)
   })
 
-  it('does not apply thinking settings to a manual tab, switch models, or force unavailable High', async () => {
-    const f = fixture({ current: true })
+  it('does not apply thinking settings to a manual tab, and enforces strict model/thinking only when requested', async () => {
+    const f = fixture({ current: 'latest' })
     f.service.bardModeService.Ca.next('THINKING_LEVEL_STANDARD')
     f.win.location.hash = ''
     expect(await f.op('configure')).toMatchObject({ code: 'GEMINI_OWNED_TAB_REQUIRED' })
     expect(f.service.bardModeService.setterCalls).toBeUndefined()
     f.win.location.hash = '#chatgptbox-gemini-owner'
     f.service.bardModeService.oa.next({ id: 'other', description: '4 Argon' })
-    expect(await f.op('configure')).toMatchObject({ code: 'GEMINI_MODEL_MISMATCH' })
+    expect(await f.op('configure')).toEqual({ ok: true })
+    expect(await f.op('configure', { requireModel: '4 Neon' })).toMatchObject({
+      code: 'GEMINI_MODEL_MISMATCH',
+    })
     expect(f.service.bardModeService.setterCalls).toBeUndefined()
     f.service.bardModeService.oa.next({ id: 'native-neon', description: '4 Neon' })
     f.service.bardModeService.availableThinking = ['THINKING_LEVEL_STANDARD']
-    expect(await f.op('configure')).toMatchObject({ code: 'GEMINI_MODEL_MISMATCH' })
+    expect(await f.op('configure', { requireThinking: 'THINKING_LEVEL_EXTENDED' })).toMatchObject({
+      code: 'GEMINI_MODEL_MISMATCH',
+    })
     expect(f.service.bardModeService.Ca.value).toBe('THINKING_LEVEL_STANDARD')
     expect(f.service.calls).toBe(0)
   })
@@ -1115,17 +1004,17 @@ describe('Gemini native runtime boundary', () => {
     expect((await f.op('observe', { requestId: 'second' })).answer).toBe('<p>New answer</p>')
   })
 
-  it('refuses unknown code, mock instances, changed ownership, drafts and wrong model/depth before invoking', async () => {
+  it('refuses missing submit function, drafts, changed ownership, and strict model mismatch before invoking', async () => {
     const f = fixture()
     const original = f.input.kNa
-    f.input.kNa = () => {}
+    f.input.kNa = null
     expect(await f.op('connect')).toMatchObject({
       code: 'GEMINI_RUNTIME_UNSUPPORTED',
       dispatched: false,
     })
     f.input.kNa = original
     f.service.bardModeService.Ca.next('THINKING_LEVEL_STANDARD')
-    expect(await f.op('connect')).toMatchObject({
+    expect(await f.op('connect', { requireThinking: 'THINKING_LEVEL_EXTENDED' })).toMatchObject({
       code: 'GEMINI_MODEL_MISMATCH',
       dispatched: false,
     })
@@ -1208,7 +1097,7 @@ describe('Gemini native runtime boundary', () => {
     })
   })
 
-  it('preserves native code/lists/tables and refuses unknown content instead of fabricating a final answer', async () => {
+  it('preserves native code/lists/tables and renders text fallback for unknown block types', async () => {
     const f = fixture()
     await prepare(f)
     await f.op('send')
@@ -1230,11 +1119,12 @@ describe('Gemini native runtime boundary', () => {
     f.service.receive('', {
       final: true,
       success: true,
-      content: { children: [{ nodeType: 999, text: 'Unknown' }] },
+      content: { children: [{ nodeType: 999, text: 'Unknown <raw>' }] },
     })
     expect(await f.op('observe')).toMatchObject({
-      ok: false,
-      code: 'GEMINI_NATIVE_OPERATION_FAILED',
+      ok: true,
+      completed: true,
+      answer: 'Unknown &lt;raw&gt;',
     })
     expect(f.service.calls).toBe(1)
   })

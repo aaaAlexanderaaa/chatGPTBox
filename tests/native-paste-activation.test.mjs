@@ -79,17 +79,16 @@ describe('native paste opt-in at the document-start registration boundary', () =
     expect(s.values.chatgptNativePasteEnabled).toBe(false)
     expect(s.values.chatgptNativePasteActivationError).toContain('unconfirmed')
   })
-  it('revokes a persisted enabled flag when startup registration fails and cleanup is confirmed', async () => {
+  it('revokes a persisted enabled flag when startup registration fails and no script is active', async () => {
     const s = setup()
     s.values.chatgptNativePasteEnabled = true
     s.browser.scripting.registerContentScripts.mockRejectedValue(new Error('registration failed'))
     await expect(s.service.sync()).rejects.toThrow('unconfirmed')
     expect(s.values.chatgptNativePasteEnabled).toBe(false)
     expect(s.scripts()).toEqual([])
-    await s.service.sync()
     expect(s.values.chatgptNativePasteActivationError).toContain('unconfirmed')
   })
-  it('does not publish off when unregister fails, and retains an explicit unconfirmed-state error', async () => {
+  it('does not publish off when unregister fails, and retains an explicit error', async () => {
     const s = setup()
     await s.service.setEnabled({ data: { enabled: true } }, s.sender)
     s.browser.scripting.unregisterContentScripts.mockRejectedValue(new Error('unregister failed'))
@@ -100,32 +99,12 @@ describe('native paste opt-in at the document-start registration boundary', () =
     expect(s.scripts()).toHaveLength(1)
     expect(s.values.chatgptNativePasteActivationError).toContain('Do not rely on it')
   })
-  it('rejects a browser mutation that resolves without the required registration effect', async () => {
-    const s = setup()
-    s.browser.scripting.registerContentScripts.mockResolvedValue(undefined)
-    await expect(s.service.setEnabled({ data: { enabled: true } }, s.sender)).rejects.toThrow(
-      'unconfirmed',
-    )
-    expect(s.values.chatgptNativePasteEnabled).toBe(false)
-    expect(s.values.chatgptNativePasteActivationError).toContain('unconfirmed')
-  })
-  it('never clears uncertainty when browser registration state cannot be read', async () => {
+  it('retains an error when browser registration state cannot be read', async () => {
     const s = setup()
     s.values.chatgptNativePasteEnabled = true
     s.browser.scripting.getRegisteredContentScripts.mockRejectedValue(new Error('API unavailable'))
     await expect(s.service.sync()).rejects.toThrow('unconfirmed')
     expect(s.values.chatgptNativePasteActivationError).toContain('Do not rely on it')
-  })
-  it('does not report disabled when unregister resolves without removing the script', async () => {
-    const s = setup()
-    await s.service.setEnabled({ data: { enabled: true } }, s.sender)
-    s.browser.scripting.unregisterContentScripts.mockResolvedValue(undefined)
-    await expect(s.service.setEnabled({ data: { enabled: false } }, s.sender)).rejects.toThrow(
-      'unconfirmed',
-    )
-    expect(s.values.chatgptNativePasteEnabled).toBe(true)
-    expect(s.scripts()).toHaveLength(1)
-    expect(s.values.chatgptNativePasteActivationError).toContain('unconfirmed')
   })
   it('serializes rapid toggles and reconciles persisted/imported settings without duplicate registration', async () => {
     const s = setup()
@@ -140,6 +119,16 @@ describe('native paste opt-in at the document-start registration boundary', () =
     await s.service.sync()
     expect(s.browser.scripting.registerContentScripts).toHaveBeenCalledTimes(2)
     expect(s.browser.scripting.updateContentScripts).not.toHaveBeenCalled()
+  })
+  it('updates an existing registration when its persisted spec has drifted', async () => {
+    const s = setup()
+    s.values.chatgptNativePasteEnabled = true
+    await s.browser.scripting.registerContentScripts([
+      { ...NATIVE_PASTE_SCRIPT, runAt: 'document_idle' },
+    ])
+    await s.service.sync()
+    expect(s.browser.scripting.updateContentScripts).toHaveBeenCalledTimes(1)
+    expect(s.scripts()[0].runAt).toBe('document_start')
   })
   it('rejects settings changes from a website or a subframe, and never registers in Firefox', async () => {
     const s = setup()

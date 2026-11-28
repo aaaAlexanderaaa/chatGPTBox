@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import Browser from 'webextension-polyfill'
-import { getUserConfig } from '../src/config/storage.mjs'
+import {
+  EXCLUDED_TRANSFER_KEYS,
+  getUserConfig,
+  sanitizeImportedConfig,
+} from '../src/config/storage.mjs'
 import {
   CHATGPT_WEB_DEFAULT_MODEL_KEY,
   CHATGPT_WEB_DEFAULT_MODEL_SLUG,
@@ -253,5 +257,42 @@ describe('getUserConfig migrations', () => {
     expect('customScript' in persistedExtractors[0]).toBe(false)
     // the readability one is untouched.
     expect(persistedExtractors[1].method).toBe('readability')
+  })
+
+  it('strips credentials, runtime state, and external gateway grants during config import', () => {
+    expect(EXCLUDED_TRANSFER_KEYS.has('apiServerEnabled')).toBe(true)
+    expect(EXCLUDED_TRANSFER_KEYS.has('engineExposure')).toBe(true)
+    expect(EXCLUDED_TRANSFER_KEYS.has('chatgptAccountId')).toBe(true)
+    expect(EXCLUDED_TRANSFER_KEYS.has('chatgptWebAccountModels')).toBe(true)
+    expect(EXCLUDED_TRANSFER_KEYS.has('grokWebAccountModels')).toBe(true)
+
+    const sanitized = sanitizeImportedConfig({
+      themeMode: 'dark',
+      accessToken: 'secret-token',
+      apiServerBridgeToken: 'bridge-secret',
+      apiServerApiToken: 'api-secret',
+      apiServerEnabled: true,
+      engineExposure: { chatgptweb: { externalEnabled: true } },
+      chatgptAccountId: 'acct-123',
+      chatgptNativePasteTerms: ['internal.example.com'],
+      l1Providers: [{ id: 'custom', name: 'Custom', format: 'openai-compat', models: [] }],
+    })
+    expect(sanitized.themeMode).toBe('dark')
+    expect(sanitized.accessToken).toBeUndefined()
+    expect(sanitized.apiServerBridgeToken).toBeUndefined()
+    expect(sanitized.apiServerApiToken).toBeUndefined()
+    expect(sanitized.apiServerEnabled).toBeUndefined()
+    expect(sanitized.engineExposure).toBeUndefined()
+    expect(sanitized.chatgptAccountId).toBeUndefined()
+    expect(sanitized.providerSchemaVersion).toBe(2)
+    expect(sanitized.chatgptNativePasteTerms).toEqual([
+      { pattern: 'internal\\.example\\.com', flags: '', replacement: '[REDACTED]' },
+    ])
+
+    expect(() =>
+      sanitizeImportedConfig({
+        chatgptNativePasteTerms: [{ pattern: '(?<=bad)', flags: '', replacement: 'x' }],
+      }),
+    ).toThrow(/RE2/)
   })
 })

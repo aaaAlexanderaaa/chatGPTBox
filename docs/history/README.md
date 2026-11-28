@@ -2,35 +2,31 @@
 doc_type: guide
 status: current
 authority: guidance
-last_reconciled: 2026-10-23
+last_reconciled: 2026-11-28
 ---
 
 # Historical material
 
-Read these records for a decision's origin, a rejected alternative, or recovery.
-Use [the current map](../README.md) for normal implementation. Historical status
-does not revoke a still-applicable decision that has been reconciled into its
-current owner.
+Read these records for provenance, rejected alternatives, or recovery. For
+current rules and procedures, start at the [documentation map](../README.md).
 
 - [August product definition](2026-08-15-product-definition.md) and
   [feature expectations](2026-08-15-feature-contracts.md) preserve the original
-  text before reconciliation with the approved browser assistant direction.
+  text prior to the browser assistant direction.
 - [Browser assistant engineering exploration](2026-10-21-browser-assistant-engineering-exploration.md)
-  and its fixtures describe a candidate configuration system. They do not
-  specify the current import format or authorize building the proposed runtime.
+  and its fixtures preserve an earlier candidate configuration exploration.
 - [Original assistant/skills/MCP design](architecture-and-task-deliverables.md)
-  and [task review log](task-review-log.md) concern a removed extension runtime.
-  Their `Passed` entries are document/syntax audit claims, not current product
-  tests. The deleted `docs/agents-runtime-v2.md` cannot serve as current authority.
-- [September 23](../chatgpt-web-2026-09-23.md) and
-  [September 25](../chatgpt-web-2026-09-25.md) preserve dated ChatGPT Web protocol
-  observations, alongside the [stream study](../chatgpt-web-stream-resume.md).
-  Recheck current code and captures for new adaptation work.
-- The [decision log](../product/decisions.md), [August roadmap](../product/roadmap.md),
-  and [June architecture diagnosis](../architecture-improvement-plan.md) retain
-  their existing paths for incoming references. Their metadata controls status;
-  their directory or imperative wording does not make them current instructions.
+  and [task review log](task-review-log.md) document a removed extension runtime
+  (their `Passed` entries reflect dated document/syntax audits).
+- [September 23](../chatgpt-web-2026-09-23.md),
+  [September 25](../chatgpt-web-2026-09-25.md), and the
+  [stream study](../chatgpt-web-stream-resume.md) preserve dated ChatGPT Web
+  protocol observations; recheck current source and captures before new
+  adaptation work.
+- [Decision log](../product/decisions.md), [August roadmap](../product/roadmap.md),
+  and [June architecture diagnosis](../architecture-improvement-plan.md) stay at
+  their original paths for incoming links; their frontmatter marks them
+  `historical`.
 
-Historical prose is preserved even where it points to unavailable chat IDs,
-retired files, or local captures. The checker reports broken historical links as
-advisories; this keeps evidence limits visible without inventing replacements.
+Historical files stay unmodified even when they reference deleted drafts or old
+chat IDs; `npm run docs:check` reports broken historical links as advisories.

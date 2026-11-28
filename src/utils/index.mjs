@@ -1,7 +1,6 @@
 export * from './change-children-font-size'
 export * from './create-element-at-position'
-// crop-text.mjs pulls @nem035/gpt-3-encoder (~1.5MB). Import that file at
-// the content-script call sites that need it; do not re-export it here.
+// Import crop-text.mjs directly at call sites rather than through this barrel.
 export * from './ends-with-question-mark'
 export * from './fetch-sse'
 export * from './get-client-position'
@@ -11,7 +10,6 @@ export * from './get-possible-element-by-query-selector'
 export * from './is-edge'
 export * from './is-firefox'
 export * from './is-mobile'
-export * from './is-safari'
 export * from './limited-fetch'
 export * from './open-url'
 export * from './parse-float-with-clamp'

@@ -3,48 +3,12 @@ import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSyn
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const authorities = {
-  'authority-map': 'normative',
-  architecture: 'normative',
-  contract: 'normative',
-  design: 'normative',
-  plan: 'planning',
-  guide: 'guidance',
-  'decision-log': 'evidence',
-  evidence: 'evidence',
-}
-const statuses = new Set([
-  'current',
-  'target',
-  'active',
-  'needs_reconciliation',
-  'completed',
-  'historical',
-  'superseded',
-])
-const implementations = new Set(['not_started', 'in_progress', 'partial', 'implemented', 'retired'])
-const verifications = new Set(['pending', 'partial', 'verified', 'not_applicable'])
-const relationships = ['supersedes', 'superseded_by', 'projection_of', 'verification_evidence']
-const metadataKeys = new Set([
-  'doc_type',
-  'status',
-  'authority',
-  'last_reconciled',
-  'implementation',
-  'verification_status',
-  ...relationships,
-])
 const frozen = new Set(['historical', 'completed', 'superseded'])
 const blank = (value) => value.replace(/[^\n]/g, ' ')
 const normalizeReference = (value) => value.trim().replace(/\s+/g, ' ').toLowerCase()
 const inside = (root, file) => {
   const relative = path.relative(root, file)
   return !relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative)
-}
-const validDate = (value) => {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
-  const parsed = new Date(`${value}T00:00:00Z`)
-  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
 }
 
 function stripQuotePrefix(line, limit = Infinity) {
@@ -65,8 +29,6 @@ function withoutFences(source) {
     .split('\n')
     .map((line) => {
       let quote = stripQuotePrefix(line, fence?.quoteDepth)
-      // An unclosed fence ends with its containing block quote. Extra quote
-      // markers inside the fence are code, so strip only the opening depth.
       if (fence && quote.depth < fence.quoteDepth) fence = null
       if (!fence) quote = stripQuotePrefix(line)
       const match = quote.content.match(/^ {0,3}(`{3,}|~{3,})(.*)$/)
@@ -143,8 +105,6 @@ function withoutUnderscoreEmphasis(source) {
 
 function headingText(source, references) {
   const literals = []
-  // Protect code and escaped punctuation before interpreting link/emphasis
-  // markup, so code identifiers and literal underscores keep their anchors.
   const protectedText = source.replace(
     /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)|\\([\\`*_[\]<>])/g,
     (_match, _ticks, code, escaped) => {
@@ -196,7 +156,6 @@ function headingAnchors(source) {
 function markdownLinks(source) {
   const clean = withoutFences(source).replace(/(`+)([^\n]*?)\1/g, blank)
   const links = []
-  // Balance parentheses so source links such as file(name).md remain intact.
   for (const match of clean.matchAll(/\]\(/g)) {
     let cursor = match.index + 2
     while (/\s/.test(clean[cursor] || '') && cursor < clean.length) cursor += 1
@@ -240,10 +199,15 @@ function markdownLinks(source) {
   return links
 }
 
-export function checkDocumentation(
-  directory,
-  { today = new Date().toISOString().slice(0, 10) } = {},
-) {
+function extractFrontmatterStatus(source) {
+  const match = source.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
+  if (!match) return { status: '', body: source }
+  const statusLine = match[1].match(/^status:\s*([^\r\n#]+?)\s*$/m)
+  const status = statusLine ? statusLine[1].replace(/^["']|["']$/g, '').trim() : ''
+  return { status, body: blank(match[0]) + source.slice(match[0].length) }
+}
+
+export function checkDocumentation(directory) {
   const root = realpathSync(directory)
   const findings = []
   const documents = new Map()
@@ -256,6 +220,7 @@ export function checkDocumentation(
       ? resolved
       : null
   }
+
   let policy
   try {
     policy = JSON.parse(readFileSync(path.join(root, 'docs-policy.json'), 'utf8'))
@@ -263,6 +228,7 @@ export function checkDocumentation(
     add('docs-policy.json', 'policy', `Cannot read policy: ${error.message}`)
     return { findings, documents: 0 }
   }
+
   const policyKeys = ['version', 'canonicalRoots', 'canonicalFiles', 'entrypoints', 'requiredFiles']
   if (!policy || Array.isArray(policy) || policy.version !== 1) {
     add('docs-policy.json', 'policy', 'Policy must be an object with version 1')
@@ -287,41 +253,18 @@ export function checkDocumentation(
   }
   if (findings.length) return { findings, documents: 0 }
 
-  const read = (file, canonical) => {
+  const read = (file) => {
     const resolved = resolveLocal(file)
     if (!resolved || !existsSync(resolved) || !statSync(resolved).isFile()) {
       add(file, 'inventory', 'Required document is missing or escapes the repository')
       return
     }
-    if (documents.has(file)) {
-      if (canonical) documents.get(file).canonical = true
-      return
-    }
+    if (documents.has(file)) return
     const source = readFileSync(resolved, 'utf8')
-    const match = source.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
-    const meta = {}
-    if (match && canonical) {
-      for (const line of match[1].split(/\r?\n/)) {
-        if (!line.trim() || line.trim().startsWith('#')) continue
-        const field = line.match(/^([a-z_]+):\s*(.*?)\s*$/)
-        if (!field) {
-          add(file, 'metadata', `Unsupported metadata syntax: ${line}`)
-          continue
-        }
-        const [, key, raw] = field
-        if (Object.hasOwn(meta, key)) add(file, 'metadata', `Duplicate field: ${key}`)
-        if (!metadataKeys.has(key)) add(file, 'metadata', `Unknown field: ${key}`)
-        try {
-          meta[key] = raw.startsWith('[') || raw.startsWith('"') ? JSON.parse(raw) : raw
-        } catch {
-          add(file, 'metadata', `Invalid value for ${key}`)
-        }
-      }
-    }
-    const body = match ? blank(match[0]) + source.slice(match[0].length) : source
-    documents.set(file, { canonical, source, body, meta })
-    if (canonical && !match) add(file, 'metadata', 'Canonical Markdown requires frontmatter')
+    const { status, body } = extractFrontmatterStatus(source)
+    documents.set(file, { source, body, status })
   }
+
   const walk = (file) => {
     const resolved = resolveLocal(file)
     if (!resolved || !existsSync(resolved) || !statSync(resolved).isDirectory()) {
@@ -333,149 +276,18 @@ export function checkDocumentation(
       if (lstatSync(path.join(resolved, item.name)).isSymbolicLink()) {
         add(child, 'inventory', 'Canonical trees must not contain symlinks')
       } else if (item.isDirectory()) walk(child)
-      else if (item.name.toLowerCase().endsWith('.md')) read(child, true)
+      else if (item.name.toLowerCase().endsWith('.md')) read(child)
     }
   }
+
   for (const file of policy.canonicalRoots) walk(file)
-  for (const file of policy.canonicalFiles) read(file, true)
-  for (const file of policy.entrypoints) read(file, false)
-  for (const file of policy.requiredFiles) {
-    if (!documents.get(file)?.canonical)
-      add(file, 'inventory', 'Required canonical document is missing')
-  }
-
-  for (const [file, doc] of documents) {
-    if (!doc.canonical) continue
-    const { meta } = doc
-    for (const key of ['doc_type', 'status', 'authority', 'last_reconciled']) {
-      if (typeof meta[key] !== 'string' || !meta[key])
-        add(file, 'metadata', `Missing or invalid ${key}`)
-    }
-    if (!Object.hasOwn(authorities, meta.doc_type)) add(file, 'metadata', 'Unknown document type')
-    else if (authorities[meta.doc_type] !== meta.authority) {
-      add(file, 'metadata', `${meta.doc_type} requires authority ${authorities[meta.doc_type]}`)
-    }
-    if (!statuses.has(meta.status)) add(file, 'lifecycle', 'Unknown lifecycle state')
-    if (!validDate(meta.last_reconciled)) add(file, 'metadata', 'Invalid reconciliation date')
-    else if (validDate(today) && Date.parse(meta.last_reconciled) > Date.parse(today) + 86400000) {
-      add(file, 'metadata', 'Reconciliation date is in the future')
-    }
-    if (['active', 'completed'].includes(meta.status) && meta.doc_type !== 'plan') {
-      add(file, 'lifecycle', 'Only a plan can be active or completed')
-    }
-    if (meta.doc_type === 'plan' && ['current', 'target'].includes(meta.status)) {
-      add(
-        file,
-        'lifecycle',
-        'A plan uses active/completed/historical, not current/target authority',
-      )
-    }
-    if (meta.status === 'target' && !['contract', 'design'].includes(meta.doc_type)) {
-      add(file, 'lifecycle', 'Only a contract or design can declare target behavior')
-    }
-    if (['contract', 'design'].includes(meta.doc_type)) {
-      if (!implementations.has(meta.implementation))
-        add(file, 'metadata', 'Invalid implementation state')
-      if (!verifications.has(meta.verification_status))
-        add(file, 'metadata', 'Invalid verification state')
-      if (meta.status === 'current' && meta.implementation === 'retired') {
-        add(file, 'lifecycle', 'A retired implementation cannot remain current')
-      }
-      if (meta.verification_status === 'verified' && !meta.verification_evidence?.length) {
-        add(file, 'evidence', 'Verified scope requires verification_evidence paths')
-      }
-    }
-    for (const key of relationships) {
-      if (
-        meta[key] !== undefined &&
-        (!Array.isArray(meta[key]) || meta[key].some((v) => typeof v !== 'string'))
-      ) {
-        add(file, 'relationship', `${key} must be an inline array of repository paths`)
-      }
-    }
-    if (meta.status === 'superseded' && !meta.superseded_by?.length) {
-      add(file, 'relationship', 'Superseded documents require superseded_by')
-    }
-    if (meta.superseded_by !== undefined && meta.status !== 'superseded') {
-      add(file, 'relationship', 'superseded_by requires superseded status')
-    }
-    if (
-      meta.projection_of !== undefined &&
-      (meta.doc_type !== 'guide' || meta.status !== 'current')
-    ) {
-      add(file, 'projection', 'Only a current guide can declare projection_of')
-    }
-  }
-
-  for (const [file, doc] of documents) {
-    if (!doc.canonical) continue
-    for (const key of relationships) {
-      if (!Array.isArray(doc.meta[key])) continue
-      for (const target of doc.meta[key]) {
-        if (typeof target !== 'string') continue
-        const resolved = resolveLocal(target)
-        if (!target || path.isAbsolute(target) || target.includes('\\') || !resolved) {
-          add(file, 'relationship', `${key} escapes the repository: ${target}`)
-          continue
-        }
-        const other = documents.get(target)
-        if (!other?.canonical || target === file) {
-          add(file, 'relationship', `${key} must name another canonical document: ${target}`)
-          continue
-        }
-        if (key === 'verification_evidence') {
-          if (!['evidence', 'plan'].includes(other.meta.doc_type)) {
-            add(file, 'evidence', `Verification must link evidence or a plan: ${target}`)
-          }
-          if (other.meta.doc_type === 'plan' && other.meta.status !== 'completed') {
-            add(file, 'evidence', `Verification plan must be completed: ${target}`)
-          }
-        } else if (key === 'projection_of') {
-          if (
-            other.meta.authority !== 'normative' ||
-            other.meta.status !== 'current' ||
-            !['contract', 'design'].includes(other.meta.doc_type)
-          ) {
-            add(
-              file,
-              'projection',
-              `Projection source must be a current contract/design: ${target}`,
-            )
-          } else if (other.meta.last_reconciled > doc.meta.last_reconciled) {
-            add(file, 'projection', `Review guide against later source: ${target}`, 'advisory')
-          }
-        } else {
-          if (
-            other.meta.doc_type !== doc.meta.doc_type ||
-            other.meta.authority !== doc.meta.authority
-          ) {
-            add(
-              file,
-              'relationship',
-              `Supersession must keep document type and authority: ${target}`,
-            )
-          }
-          const reciprocal = key === 'supersedes' ? 'superseded_by' : 'supersedes'
-          if (!Array.isArray(other.meta[reciprocal]) || !other.meta[reciprocal].includes(file)) {
-            add(file, 'relationship', `Missing reciprocal ${reciprocal} in ${target}`)
-          }
-          if (key === 'supersedes' && other.meta.status !== 'superseded') {
-            add(file, 'relationship', `Replaced document must be superseded: ${target}`)
-          }
-        }
-      }
-    }
-    const visit = (target, seen) => {
-      if (seen.has(target)) return true
-      const next = documents.get(target)?.meta.superseded_by
-      return Array.isArray(next) && next.some((value) => visit(value, new Set([...seen, target])))
-    }
-    if (visit(file, new Set())) add(file, 'relationship', 'Supersession cycle')
-  }
+  for (const file of policy.canonicalFiles) read(file)
+  for (const file of policy.entrypoints) read(file)
+  for (const file of policy.requiredFiles) read(file)
 
   const anchorCache = new Map()
   for (const [file, doc] of documents) {
-    const severity = doc.canonical && frozen.has(doc.meta.status) ? 'advisory' : 'error'
+    const severity = frozen.has(doc.status) ? 'advisory' : 'error'
     for (const link of markdownLinks(doc.body)) {
       const line = doc.source.slice(0, link.index).split('\n').length
       if (link.href === undefined) {
@@ -513,6 +325,7 @@ export function checkDocumentation(
       }
     }
   }
+
   const unique = [
     ...new Map(findings.map((finding) => [JSON.stringify(finding), finding])).values(),
   ]

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'preact/hooks'
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useTranslation } from 'react-i18next'
 import Browser from 'webextension-polyfill'
 import {
@@ -12,7 +12,12 @@ import {
   Bot,
   Sparkles,
 } from 'lucide-react'
-import { defaultConfig, setUserConfig } from '../config/storage.mjs'
+import {
+  EXCLUDED_TRANSFER_KEYS,
+  defaultConfig,
+  sanitizeImportedConfig,
+  setUserConfig,
+} from '../config/storage.mjs'
 import { useSettingsConfig, useApplyAppearance } from '../hooks/use-settings-config.mjs'
 import { downloadJsonFile, pickJsonFile } from '../popup/file-transfer.mjs'
 import { cn } from '../utils/cn.mjs'
@@ -87,7 +92,7 @@ const ENGINE_SECTIONS = [
     id: 'grokweb',
     label: 'Grok Web',
     icon: Bot,
-    description: 'Grok Web account, models, and upcoming sync controls',
+    description: 'Grok Web account and model settings',
     enabled: (config) => config.grokWebEnabled === true,
     enableHint: 'Enable Grok Web on the Engines tab first.',
   },
@@ -103,13 +108,17 @@ const ENGINE_SECTIONS = [
     id: 'geminiweb',
     label: 'Gemini Web',
     icon: Sparkles,
-    description: 'Gemini account, 4 Neon / High, and interrupted requests',
+    description: 'Gemini account, models, and interrupted requests',
     enabled: (config) => config.geminiWebEnabled === true,
     enableHint: 'Enable Gemini Web on the Engines tab first.',
   },
 ]
 
 const SECTION_ALIASES = { features: 'sites' }
+const KNOWN_SECTION_IDS = new Set([
+  ...BASE_SECTIONS.map((section) => section.id),
+  ...ENGINE_SECTIONS.map((section) => section.id),
+])
 
 function sectionsForConfig(config) {
   const engineTabs = ENGINE_SECTIONS.filter((section) => section.enabled(config))
@@ -127,28 +136,45 @@ function SettingsCenter() {
   useApplyAppearance(config)
 
   const [enablePrompt, setEnablePrompt] = useState('')
-  const requestedTab = new URLSearchParams(window.location.search).get('tab')
+  const [importError, setImportError] = useState('')
+  const [initialTab] = useState(() => new URLSearchParams(window.location.search).get('tab'))
+  const initialTabAppliedRef = useRef(false)
 
   const sections = useMemo(() => sectionsForConfig(config), [config])
 
   const [activeSection, setActiveSection] = useState(() => {
-    const aliased = SECTION_ALIASES[requestedTab] || requestedTab
-    return aliased || 'general'
+    const aliased = SECTION_ALIASES[initialTab] || initialTab
+    return aliased && KNOWN_SECTION_IDS.has(aliased) ? aliased : 'general'
   })
 
   useEffect(() => {
-    const aliased = SECTION_ALIASES[requestedTab] || requestedTab
-    if (!aliased) return
-    const engineMeta = ENGINE_SECTIONS.find((section) => section.id === aliased)
-    if (engineMeta && !engineMeta.enabled(config)) {
-      setActiveSection('engines')
-      setEnablePrompt(t(engineMeta.enableHint))
+    if (configReadState !== 'ready') return
+    if (!initialTabAppliedRef.current) {
+      initialTabAppliedRef.current = true
+      const aliased = SECTION_ALIASES[initialTab] || initialTab
+      if (aliased) {
+        const engineMeta = ENGINE_SECTIONS.find((section) => section.id === aliased)
+        if (engineMeta && !engineMeta.enabled(config)) {
+          setActiveSection('engines')
+          setEnablePrompt(t(engineMeta.enableHint))
+          return
+        }
+        if (sections.some((section) => section.id === aliased)) {
+          setActiveSection(aliased)
+        } else {
+          setActiveSection('general')
+        }
+      }
       return
     }
-    if (sections.some((section) => section.id === aliased)) {
-      setActiveSection(aliased)
+    const currentEngine = ENGINE_SECTIONS.find((section) => section.id === activeSection)
+    if (currentEngine && !currentEngine.enabled(config)) {
+      setActiveSection('engines')
+      setEnablePrompt(t(currentEngine.enableHint))
     }
   }, [
+    configReadState,
+    activeSection,
     config.chatgptWebEnabled,
     config.grokWebEnabled,
     config.geminiWebEnabled,
@@ -172,19 +198,26 @@ function SettingsCenter() {
   const version = useMemo(() => Browser.runtime.getManifest().version || '', [])
 
   const handleExport = () => {
-    downloadJsonFile(config, 'chatgptbox-config.json')
+    const exportable = {}
+    for (const [key, value] of Object.entries(config)) {
+      if (!EXCLUDED_TRANSFER_KEYS.has(key)) exportable[key] = value
+    }
+    downloadJsonFile(exportable, 'chatgptbox-config.json')
   }
 
   const handleImport = () => {
     void pickJsonFile().then(async (file) => {
       if (!file) return
-      const text = await file.text()
+      setImportError('')
       try {
+        const text = await file.text()
         const imported = JSON.parse(text)
-        await setUserConfig(imported)
+        const filtered = sanitizeImportedConfig(imported)
+        await setUserConfig(filtered)
         window.location.reload()
       } catch (err) {
         console.error('Failed to import config:', err)
+        setImportError(t(err?.message || 'Failed to import config file.'))
       }
     })
   }
@@ -196,9 +229,9 @@ function SettingsCenter() {
     }
   }
 
-  const openEngineTab = (id) => {
+  const openEngineTab = (id, { forceEnabled = false } = {}) => {
     const engineMeta = ENGINE_SECTIONS.find((section) => section.id === id)
-    if (engineMeta && !engineMeta.enabled(config)) {
+    if (!forceEnabled && engineMeta && !engineMeta.enabled(config)) {
       setActiveSection('engines')
       setEnablePrompt(t(engineMeta.enableHint))
       return
@@ -224,6 +257,7 @@ function SettingsCenter() {
                   setEnablePrompt('')
                   setActiveSection(section.id)
                 }}
+                aria-label={t(section.label)}
                 aria-current={isActive ? 'page' : undefined}
                 title={t(section.description)}
                 className={cn('settings-nav-item', isActive && 'settings-nav-item--active')}
@@ -287,6 +321,7 @@ function SettingsCenter() {
               updateConfig={updateConfig}
               onExport={handleExport}
               onImport={handleImport}
+              importError={importError}
               onReset={handleReset}
             />
           )}

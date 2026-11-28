@@ -71,32 +71,17 @@ const maxWaitMs = Math.min(
 const pollMs = Math.max(10, positiveNumber(process.env.CHATGPT_MCP_POLL_MS, 10_000))
 const MAX_CONCURRENT_TURNS = 4
 const withTurnSlot = createTurnCallLimiter(MAX_CONCURRENT_TURNS)
-const externalResearcherDescription = [
-  'This HTTP MCP connects you to ChatGPT Web, an independent external researcher running in the cloud.',
-  "ChatGPT is fully isolated from the caller's local environment and project: it has no implicit knowledge of that project and cannot inspect the local repository or files, terminal, tools, private documents, or this coding agent's conversation or tool results.",
-  'Every call creates a NEW, isolated ChatGPT Web conversation. Calls are stateless, including consecutive calls.',
-  'ChatGPT cannot see previous questions or answers. Supply all task context explicitly in query, including necessary context and conclusions for a follow-up; a file reference does not include its contents, and local paths, hashes, labels, or references to earlier work do not supply context.',
-  'Account memory and personalization are not a task-context channel. Public web search or a similarly named public repository cannot establish missing local implementation facts; supply those facts or explicitly leave them unknown.',
-].join(' ')
-const questionGuidance = [
-  'Ask one clear, self-contained, natural-language question as if asking ChatGPT directly: explain the actual problem, relevant context, and desired outcome.',
-  'Understand and synthesize the material before asking. Include the facts, constraints, prior findings, and source or code excerpts needed for this question; provide enough background for complex questions without forwarding an unfiltered agent handoff, raw tool output, or a collection of files.',
-].join(' ')
 const serverInstructions = [
-  'ask_engine creates an independent generation on an explicitly authorized engine. get_engine_run only observes a known run and never creates a conversation. The following ChatGPT-specific instructions describe ask_chatgpt.',
-  externalResearcherDescription,
-  'Ask ChatGPT as a capable peer agent, not as a search API or a subordinate research workflow.',
-  questionGuidance,
-  'The user has already configured the ChatGPT Web model, thinking effort, custom instructions, memory, and personalization; do not try to override them.',
-  'Use ask_chatgpt when its own judgment would materially help, including open-ended or deep questions. Do not leave it unused merely because another search tool exists.',
-  'Let ChatGPT decide how to investigate and answer. Do not prescribe a multi-step research plan, source quotas, or a model setting.',
-  'Do not send keyword searches, trivial test questions, or connectivity checks; inspect the MCP tool list or local health instead.',
-  'The server automatically requests a text answer with reference links when available and no files, code, or images.',
+  'This HTTP MCP connects to the user’s local ChatGPTBox gateway.',
+  'ask_chatgpt starts a new, stateless ChatGPT Web conversation in the cloud; ask_engine starts a new, stateless conversation on an explicitly authorized engine; get_engine_run reads or recovers an existing run without creating a conversation.',
+  'Remote engines are isolated from your local environment, repository, terminal, tools, and previous calls. Put all required problem context, facts, constraints, code excerpts, and prior findings directly in query (file paths or earlier-turn references do not supply contents).',
+  'Treat ChatGPT as a peer researcher: ask one clear, self-contained natural-language question, keep the account’s existing model/thinking/memory settings, and let it decide how to investigate and answer. Do not send trivial test probes or connectivity checks.',
+  'For ask_chatgpt only, the server appends a short text-response instruction requesting inline text and reference links without downloadable files or generated images.',
 ].join(' ')
-const textOnlyResponseInstruction =
-  '\n\n请直接以文本回答；如有参考链接，请附上链接。请不要创建文件、代码或图片，我的浏览器无法在当前页面打开或加载这些内容。'
+const chatgptTextResponseInstruction =
+  '\n\n请直接以文本回答；如有参考链接，请附上链接。请不要创建需要下载的文件或图片。'
 const turnLimitDescription =
-  'At most 4 calls may run concurrently. Above the limit, the call fails before sending a message; wait for an active call to finish.'
+  'At most 4 calls may run concurrently; requests above the limit fail before sending.'
 
 const input = {
   query: z
@@ -104,7 +89,7 @@ const input = {
     .trim()
     .min(1)
     .describe(
-      'One self-contained, natural-language question for an independent external researcher running in the cloud through this HTTP MCP. ChatGPT is fully isolated from your local environment and project: it cannot inspect local files or see previous calls. Every call starts a NEW, isolated conversation. Explain the problem, relevant context, and desired outcome; synthesize necessary facts, constraints, source excerpts, and prior findings. Supply their content explicitly; paths and references to earlier work do not supply context. Let ChatGPT decide how to answer.',
+      'One self-contained natural-language question with all required context, facts, constraints, and code excerpts included inline. Each call starts a new, isolated conversation with no access to local files or previous calls.',
     ),
 }
 const result = (run, legacy = false) => ({
@@ -151,8 +136,9 @@ async function runTurn(ctx, engineId, args, legacy = false) {
       ack = await gateway.start(
         engineId,
         {
-          prompt: args.query + textOnlyResponseInstruction,
+          prompt: legacy ? args.query + chatgptTextResponseInstruction : args.query,
           modelId: args.model_id,
+          ...(args.thinking_effort ? { parameters: { thinkingEffort: args.thinking_effort } } : {}),
           ...(legacy ? { extensions: { chatgptweb: { historyDisabled: false } } } : {}),
         },
         ctx.mcpReq.signal,
@@ -188,7 +174,7 @@ const handler = createMcpHandler(
     server.registerTool(
       'ask_chatgpt',
       {
-        description: `${externalResearcherDescription} ${questionGuidance} Ask the user's configured ChatGPT Web and return its final text answer. Use the account's existing model and thinking settings. Let ChatGPT decide how to investigate and respond; do not script its research process. Use when its judgment would help, not for keyword search or trivial tests. The server asks for reference links when available and requests no files, code, or images. Structured output includes reported thinking time when available. ${turnLimitDescription}`,
+        description: `Ask the user's configured ChatGPT Web in a new, isolated conversation and return its final text answer (using the account's existing model, thinking, and memory settings). Use when ChatGPT's judgment helps—not for keyword search or connectivity tests. Structured output includes thinking duration when reported. ${turnLimitDescription}`,
         inputSchema: z.object(input).strict(),
       },
       (args, ctx) => runTurn(ctx, 'chatgptweb', args, true),
@@ -196,12 +182,13 @@ const handler = createMcpHandler(
     server.registerTool(
       'ask_engine',
       {
-        description: `Ask one explicitly authorized engine a self-contained question in a new isolated conversation and return only its verified final result. The engine has no implicit access to local files, tools or previous calls; include necessary context. Supported engines and model policies are supplied by the gateway; use its configured default when model_id is omitted. A wait timeout or cancelled MCP observation never resubmits the question. ${turnLimitDescription}`,
+        description: `Ask an authorized gateway engine (e.g. chatgptweb, grokweb, geminiweb) a self-contained question in a new isolated conversation and return its final result. Omit model_id and thinking_effort to use the engine's configured defaults. Wait timeouts or cancellations never resubmit. ${turnLimitDescription}`,
         inputSchema: z
           .object({
             engine_id: z.string().min(1),
             query: input.query,
             model_id: z.string().min(1).optional(),
+            thinking_effort: z.string().trim().min(1).optional(),
           })
           .strict(),
       },
@@ -211,7 +198,7 @@ const handler = createMcpHandler(
       'get_engine_run',
       {
         description:
-          'Read an existing gateway run shared by API and MCP. recover=true requests exact readonly recovery when the adapter supports it; this tool never submits a question or converts a preview into a final result.',
+          'Read an existing gateway run shared by API and MCP. Pass recover=true to run readonly recovery when supported.',
         inputSchema: z
           .object({ run_id: z.string().min(1), recover: z.boolean().optional() })
           .strict(),

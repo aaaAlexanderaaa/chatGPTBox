@@ -1,20 +1,29 @@
-import { WEB_ENGINE_DEFINITIONS, engineIsEnabled } from './catalog.mjs'
+import { WEB_ENGINE_DEFINITIONS, engineIsEnabled, operationIsImplemented } from './catalog.mjs'
 import { EngineError, EngineOperation as Op } from './contract.mjs'
 
-export const ENGINE_EXPOSURE_VERSION = 1
-const GENERATION_GRANTS = [Op.Generate, Op.Append]
+export const ENGINE_EXPOSURE_VERSION = 2
+
+function fullExternalOperations(definition) {
+  return [
+    ...Object.entries(definition.operations || {})
+      .filter(
+        ([name, capability]) =>
+          capability.implemented &&
+          ![Op.ReadRun, Op.RecoverRun, Op.CancelRun, Op.ReleaseRun].includes(name),
+      )
+      .map(([name]) => name),
+    ...(definition.externalExtensionOperations || []),
+  ]
+}
 
 export function defaultEngineExposure() {
-  return { externalEnabled: false, operations: [...GENERATION_GRANTS] }
+  return { externalEnabled: false }
 }
 
 export function normalizeEngineExposure(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return defaultEngineExposure()
   return {
     externalEnabled: value.externalEnabled === true,
-    operations: Array.isArray(value.operations)
-      ? [...new Set(value.operations.filter((item) => typeof item === 'string'))]
-      : [],
   }
 }
 
@@ -22,6 +31,7 @@ export function normalizeEngineExposure(value) {
 // settings read. Runtime readiness must not change a user's authorization.
 export function migrateEngineExposure(config, definitions = WEB_ENGINE_DEFINITIONS) {
   const current = config.engineExposureVersion === ENGINE_EXPOSURE_VERSION
+  const wasV1 = config.engineExposureVersion === 1
   const previous =
     config.engineExposure &&
     typeof config.engineExposure === 'object' &&
@@ -30,17 +40,25 @@ export function migrateEngineExposure(config, definitions = WEB_ENGINE_DEFINITIO
       : {}
   const exposure = {}
   for (const definition of definitions) {
-    if (current || Object.hasOwn(previous, definition.id)) {
+    if (current) {
       exposure[definition.id] = normalizeEngineExposure(previous[definition.id])
       continue
     }
-    const wasExternal = config.apiServerEnabled === true && engineIsEnabled(config, definition)
-    exposure[definition.id] = {
-      externalEnabled: wasExternal,
-      operations: wasExternal
-        ? [...(definition.legacyExternalOperations || GENERATION_GRANTS)]
-        : [...GENERATION_GRANTS],
+    if (Object.hasOwn(previous, definition.id)) {
+      const entry = previous[definition.id]
+      if (wasV1 && entry?.externalEnabled === true && Array.isArray(entry.operations)) {
+        // Never silently widen a restricted v1 operation list (e.g. generate-only)
+        // to full private history access without explicit re-opt-in.
+        const required = fullExternalOperations(definition)
+        const hadFullGrants = required.every((op) => entry.operations.includes(op))
+        exposure[definition.id] = { externalEnabled: hadFullGrants }
+      } else {
+        exposure[definition.id] = normalizeEngineExposure(entry)
+      }
+      continue
     }
+    const wasExternal = config.apiServerEnabled === true && engineIsEnabled(config, definition)
+    exposure[definition.id] = { externalEnabled: wasExternal }
   }
   return { engineExposureVersion: ENGINE_EXPOSURE_VERSION, engineExposure: exposure }
 }
@@ -68,7 +86,7 @@ export function assertEngineAdmission(config, definition, operation, caller) {
       'EXTERNAL_ACCESS_DISABLED',
       `External access to ${definition.label} is disabled. Enable it in Settings → Engines.`,
     )
-  if (!exposure.operations.includes(operation))
+  if (!operationIsImplemented(definition, operation))
     throw new EngineError(
       'OPERATION_NOT_EXPOSED',
       `${operation} is not exposed for ${definition.label}.`,
@@ -95,7 +113,7 @@ export function effectiveEngineOperations(config, definition, caller) {
       .map(([name]) => name),
     ...(definition.extensionOperations || []),
   ].filter((operation) => {
-    if ([Op.ReadRun, Op.RecoverRun, Op.CancelRun].includes(operation)) return false // inherited from a specific owned run
+    if ([Op.ReadRun, Op.RecoverRun, Op.CancelRun, Op.ReleaseRun].includes(operation)) return false // inherited from a specific owned run
     try {
       assertEngineAdmission(config, definition, operation, caller)
       return true

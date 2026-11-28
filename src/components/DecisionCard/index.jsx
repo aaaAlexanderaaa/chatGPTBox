@@ -130,14 +130,33 @@ function DecisionCard(props) {
                 )
               }
               return (
-                <p className="gpt-inner manual-btn" onClick={() => setTriggered(true)}>
-                  <span className="icon-and-text">
+                <div className="gpt-inner manual-btn">
+                  <button
+                    type="button"
+                    className="icon-and-text"
+                    style={{
+                      background: 'transparent',
+                      border: 'none',
+                      color: 'inherit',
+                      cursor: 'pointer',
+                      font: 'inherit',
+                      paddingRight: '36px',
+                      width: '100%',
+                    }}
+                    onClick={() => setTriggered(true)}
+                  >
                     <SearchIcon size="small" /> {t('Ask ChatGPT')}
-                  </span>
-                  <span className="gpt-dismiss" title={t('Dismiss')} onClick={dismissCard}>
+                  </button>
+                  <button
+                    type="button"
+                    className="gpt-dismiss"
+                    aria-label={t('Dismiss')}
+                    title={t('Dismiss')}
+                    onClick={dismissCard}
+                  >
                     <XCircleIcon size={16} />
-                  </span>
-                </p>
+                  </button>
+                </div>
               )
             case 'questionMark':
               if (endsWithQuestionMark(questionText)) {
@@ -161,14 +180,33 @@ function DecisionCard(props) {
                 )
               }
               return (
-                <p className="gpt-inner manual-btn" onClick={() => setTriggered(true)}>
-                  <span className="icon-and-text">
+                <div className="gpt-inner manual-btn">
+                  <button
+                    type="button"
+                    className="icon-and-text"
+                    style={{
+                      background: 'transparent',
+                      border: 'none',
+                      color: 'inherit',
+                      cursor: 'pointer',
+                      font: 'inherit',
+                      paddingRight: '36px',
+                      width: '100%',
+                    }}
+                    onClick={() => setTriggered(true)}
+                  >
                     <SearchIcon size="small" /> {t('Ask ChatGPT')}
-                  </span>
-                  <span className="gpt-dismiss" title={t('Dismiss')} onClick={dismissCard}>
+                  </button>
+                  <button
+                    type="button"
+                    className="gpt-dismiss"
+                    aria-label={t('Dismiss')}
+                    title={t('Dismiss')}
+                    onClick={dismissCard}
+                  >
                     <XCircleIcon size={16} />
-                  </span>
-                </p>
+                  </button>
+                </div>
               )
           }
         else

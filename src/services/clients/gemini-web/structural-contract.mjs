@@ -1,14 +1,32 @@
 import { parse } from 'acorn'
-import sha3 from 'js-sha3'
 import {
   GEMINI_WEB_MODEL_DESCRIPTION,
   GEMINI_WEB_THINKING_LEVEL,
 } from '../../../config/gemini-web.mjs'
-import { codeSymbol, visitCode } from './code-equivalence.mjs'
 
-// Static structural discovery and core-invariant verification for Gemini Web's
-// public core compilation units (runtime m=_b and app m=vLefie). Never executes
-// or evaluates website code. Any missing, ambiguous, or unsafe anchor refuses.
+const IGNORED_AST_KEYS = new Set(['start', 'end', 'loc', 'range', 'raw'])
+
+function visitCode(node, fn, parent = null) {
+  if (!node || typeof node !== 'object' || !node.type) return
+  fn(node, parent)
+  for (const [key, value] of Object.entries(node)) {
+    if (IGNORED_AST_KEYS.has(key)) continue
+    if (Array.isArray(value)) value.forEach((child) => visitCode(child, fn, node))
+    else if (value && typeof value === 'object') visitCode(value, fn, node)
+  }
+}
+
+function codeSymbol(node) {
+  if (node?.type === 'Identifier') return node.name
+  if (node?.type === 'MemberExpression' && !node.computed) {
+    const base = codeSymbol(node.object)
+    return base && node.property.type === 'Identifier' ? `${base}.${node.property.name}` : null
+  }
+  return null
+}
+
+// Static structural discovery for Gemini Web's public core compilation units
+// (runtime m=_b and app m=vLefie). Never executes website code.
 const MAX_BYTES = 8 * 1024 * 1024
 const IDENT = /^[A-Za-z_$][\w$]*$/
 const SAFE_KEY = (name) =>
@@ -229,11 +247,6 @@ function entryText(entry) {
 
 function unwrapClosureLines(text) {
   return text.replace(/([,;({[=:?&|!+\-*/<>.])\r?\n/g, '$1').replace(/\r?\n([,;)}\]=:?&|.])/g, '$1')
-}
-
-async function sha256Hex(text) {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
 function classMethods(index, classSymbol) {
@@ -604,7 +617,7 @@ export async function discoverStructuralGeminiContract(sources, version, options
   const state = stateRowsHit?.[1] || null
   const rows = stateRowsHit?.[3] || null
 
-  if (!historyServiceField || !actions || !prepareFunction || !state || !rows)
+  if (!actions || !prepareFunction || !state || !rows)
     return fail('Missing Gemini ConversationService field anchors.')
 
   // 3. prepareFunction fields & invariants
@@ -652,32 +665,60 @@ export async function discoverStructuralGeminiContract(sources, version, options
       }
     }
   }
-  if (listMatches.length !== 1 || readMatches.length !== 1 || attestMatches.length !== 1)
-    return fail('ConversationApi list, read, or attestation anchor is missing or ambiguous.')
-
-  const [listMethod, listEntry, listText] = listMatches[0]
-  const exactFilter = uniqueRegex(
-    listText,
-    /\(new _\.[A-Za-z_$][\w$]*,a\.pinned\),a\.([A-Za-z_$][\w$]*)\)/g,
-  )
-  const itemsField = uniqueRegex(
-    listText,
-    /=>\(\{([A-Za-z_$][\w$]*):_\.[A-Za-z_$][\w$]*\([^)]+\)\.map\(/g,
-  )
-
-  const [readMethod, readEntry, , readHelperName] = readMatches[0]
-  const readHelperEntry = getUniqueEntry(index.localFunctions, readHelperName)
-  if (!readHelperEntry) return fail('ConversationApi read converter helper not found.')
-  const rowsField = uniqueRegex(
-    unwrapClosureLines(entryText(readHelperEntry)),
-    /Object\.assign\(\{\},\{([A-Za-z_$][\w$]*):f,nextPageToken:/g,
-  )
-
+  if (attestMatches.length !== 1)
+    return fail('ConversationApi attestation anchor is missing or ambiguous.')
   const [attestationFunction, attestationEntry, attestationText] = attestMatches[0]
-  if (!exactFilter || !itemsField || !rowsField)
-    return fail('ConversationApi history field anchors are missing or ambiguous.')
 
-  // 5. thinkingSetter
+  // History anchors are optional so a list/read change does not break sending.
+  let history = null
+  let listEntry = null
+  let readEntry = null
+  let readHelperEntry = null
+  if (listMatches.length === 1 && readMatches.length === 1 && historyServiceField) {
+    const [listMethod, lEntry, listText] = listMatches[0]
+    const exactFilter = uniqueRegex(
+      listText,
+      /\(new _\.[A-Za-z_$][\w$]*,a\.pinned\),a\.([A-Za-z_$][\w$]*)\)/g,
+    )
+    const itemsField = uniqueRegex(
+      listText,
+      /=>\(\{([A-Za-z_$][\w$]*):_\.[A-Za-z_$][\w$]*\([^)]+\)\.map\(/g,
+    )
+    const [readMethod, rEntry, , readHelperName] = readMatches[0]
+    const helper = getUniqueEntry(index.localFunctions, readHelperName)
+    const rowsField = helper
+      ? uniqueRegex(
+          unwrapClosureLines(entryText(helper)),
+          /Object\.assign\(\{\},\{([A-Za-z_$][\w$]*):f,nextPageToken:/g,
+        )
+      : null
+    if (
+      exactFilter &&
+      itemsField &&
+      rowsField &&
+      assertNoDynamicCode(lEntry.node) &&
+      assertNoDynamicCode(rEntry.node) &&
+      assertNoDynamicCode(helper.node)
+    ) {
+      listEntry = lEntry
+      readEntry = rEntry
+      readHelperEntry = helper
+      history = {
+        apiClass,
+        serviceField: historyServiceField,
+        list: listMethod,
+        read: readMethod,
+        itemsField,
+        exactFilter,
+        rowsField,
+      }
+    }
+  }
+  void listEntry
+  void readEntry
+  void readHelperEntry
+
+  // 5. thinkingSetter (optional if Gemini changes thinking controls)
   const thinkingSetter = uniqueRegex(
     combined,
     /_\.([A-Za-z_$][\w$]*)=function\(a,b,c\)\{a\.[A-Za-z_$][\w$]*\(b\)&&a\.[A-Za-z_$][\w$]*\.pipe\(_\.[A-Za-z_$][\w$]*\(1\)\)\.subscribe\(d=>\{d\.length!==0&&\(d=a\.[A-Za-z_$][\w$]*\(d,b,c\)\)&&_\.[A-Za-z_$][\w$]*\(a,b,d\.routingVariantId\)\}\)\}/g,
@@ -685,8 +726,8 @@ export async function discoverStructuralGeminiContract(sources, version, options
   const thinkingEntry = thinkingSetter
     ? getUniqueEntry(index.functions, `_.${thinkingSetter}`)
     : null
-  if (!thinkingSetter || !thinkingEntry)
-    return fail('Gemini thinkingSetter anchor is missing or ambiguous.')
+  if (thinkingEntry && !assertNoDynamicCode(thinkingEntry.node))
+    return fail('Dynamic code construct found in thinkingSetter.')
 
   // 6. Input class fields & submit method
   const service = uniqueRegex(
@@ -704,41 +745,6 @@ export async function discoverStructuralGeminiContract(sources, version, options
     inputText,
     /this\.([A-Za-z_$][\w$]*)=_\.[A-Za-z_$][\w$]*\(_\.[A-Za-z_$][\w$]*\("Lz8rbb"\),!1\)/g,
   )
-  const genPrepHit = uniqueMatchObject(
-    inputText,
-    /=>this\.([A-Za-z_$][\w$]*)\(\)\?"Stop response":this\.([A-Za-z_$][\w$]*)\(\)\?"Cancel send":"Send message"/g,
-  )
-  const generating = genPrepHit?.[1] || null
-  const preparing = genPrepHit?.[2] || null
-
-  // Extract disableInput signal name from _.InputClass.Xa inputs metadata and confirm disabled signal
-  const inputMetaPos = combined.indexOf(`_.${inputClass}.Xa=`)
-  const inputMetaText = inputMetaPos >= 0 ? combined.slice(inputMetaPos, inputMetaPos + 2500) : ''
-  const disableInputProp = uniqueRegex(inputMetaText, /([A-Za-z_$][\w$]*):\[1,"disableInput"/g)
-  let disabled = null
-  if (disableInputProp && preparing) {
-    disabled = uniqueRegex(
-      inputText,
-      new RegExp(
-        `this\\.([A-Za-z_$][\\w$]*)=_\\.Y\\(\\(\\)=>this\\.${disableInputProp.replace(
-          '$',
-          '\\$',
-        )}\\(\\)\\|\\|this\\.[A-Za-z_$][\\w$]*\\(\\)\\|\\|this\\.${preparing.replace(
-          '$',
-          '\\$',
-        )}\\(\\)\\)`,
-        'g',
-      ),
-    )
-  }
-  const disabledFromLog = uniqueRegex(
-    combined,
-    /isEditingDisabled=\$\{a\.([A-Za-z_$][\w$]*)\(\)\}/g,
-  )
-  if (disabled && disabledFromLog && disabled !== disabledFromLog)
-    return fail('Input disabled signal conflicts with editing-disabled log anchor.')
-  disabled = disabled || disabledFromLog
-
   const editing = uniqueRegex(
     inputText,
     /this\.([A-Za-z_$][\w$]*)=this\.Ca\.Aa\?_\.Z\(this\.Ca\.Ca\.pipe\(_\.[A-Za-z_$][\w$]*\(([A-Za-z_$][\w$]*)=>\2\.Ia\)\)/g,
@@ -752,6 +758,63 @@ export async function discoverStructuralGeminiContract(sources, version, options
     /this\.([A-Za-z_$][\w$]*)=_\.Y\(\(\)=>this\.[A-Za-z_$][\w$]*\(\)\|\|this\.[A-Za-z_$][\w$]*\(\)\.size>0\|\|this\.[A-Za-z_$][\w$]*\(\)/g,
   )
   const feature = uniqueRegex(inputText, /featureMode:this\.([A-Za-z_$][\w$]*)\(\)/g)
+
+  // Match generating/preparing signals across English and localized builds.
+  const enGenPrepHit = uniqueMatchObject(
+    inputText,
+    /=>this\.([A-Za-z_$][\w$]*)\(\)\?"Stop response":this\.([A-Za-z_$][\w$]*)\(\)\?"Cancel send":"Send message"/g,
+  )
+  let generating = enGenPrepHit?.[1] || null
+  let preparing = enGenPrepHit?.[2] || null
+
+  const inputMetaPos = combined.indexOf(`_.${inputClass}.Xa=`)
+  const inputMetaText = inputMetaPos >= 0 ? combined.slice(inputMetaPos, inputMetaPos + 2500) : ''
+  const disableInputProp = uniqueRegex(inputMetaText, /([A-Za-z_$][\w$]*):\[1,"disableInput"/g)
+
+  if (!generating || !preparing) {
+    const localizedHits = [
+      ...inputText.matchAll(
+        /=>this\.([A-Za-z_$][\w$]*)\(\)\?"[^"]{1,80}":this\.([A-Za-z_$][\w$]*)\(\)\?"[^"]{1,80}":"[^"]{1,80}"/g,
+      ),
+    ]
+    const matched = localizedHits.filter((hit) => {
+      const prep = hit[2]
+      if (editing && inputText.includes(`else if(!this.${editing}())if(this.${prep}())`)) return true
+      if (
+        disableInputProp &&
+        new RegExp(
+          `this\\.${esc(disableInputProp)}\\(\\)\\|\\|this\\.[A-Za-z_$][\\w$]*\\(\\)\\|\\|this\\.${esc(
+            prep,
+          )}\\(\\)`,
+        ).test(inputText)
+      )
+        return true
+      return false
+    })
+    const picked = matched.length === 1 ? matched[0] : localizedHits.length === 1 ? localizedHits[0] : null
+    generating = picked?.[1] || null
+    preparing = picked?.[2] || null
+  }
+
+  let disabled = null
+  if (disableInputProp && preparing) {
+    disabled = uniqueRegex(
+      inputText,
+      new RegExp(
+        `this\\.([A-Za-z_$][\\w$]*)=_\\.Y\\(\\(\\)=>this\\.${esc(
+          disableInputProp,
+        )}\\(\\)\\|\\|this\\.[A-Za-z_$][\\w$]*\\(\\)\\|\\|this\\.${esc(preparing)}\\(\\)\\)`,
+        'g',
+      ),
+    )
+  }
+  const disabledFromLog = uniqueRegex(
+    combined,
+    /isEditingDisabled=\$\{a\.([A-Za-z_$][\w$]*)\(\)\}/g,
+  )
+  if (disabled && disabledFromLog && disabled !== disabledFromLog)
+    return fail('Input disabled signal conflicts with editing-disabled log anchor.')
+  disabled = disabled || disabledFromLog
 
   if (
     !service ||
@@ -854,45 +917,30 @@ export async function discoverStructuralGeminiContract(sources, version, options
     math,
     definitionTerm,
   }
-  const history = {
-    apiClass,
-    serviceField: historyServiceField,
-    list: listMethod,
-    read: readMethod,
-    itemsField,
-    exactFilter,
-    rowsField,
-  }
   const allIdentifiers = [
     viewMap,
     inputClass,
     serviceClass,
     prepareFunction,
     attestationFunction,
-    thinkingSetter,
-    ...Object.values(history),
+    ...(thinkingSetter ? [thinkingSetter] : []),
+    ...(history ? Object.values(history) : []),
     ...Object.values(fields),
   ]
   if (allIdentifiers.some((name) => !SAFE_KEY(name)))
     return fail('Discovered identifier failed safety validation.')
 
-  // 10. Core behavioral & security invariant verification on all 8 entry ASTs
+  // 10. Core behavioral & safety checks on discovered entry ASTs
   const coreEntries = {
     submit: submitEntry,
     send: sendEntry,
     prepare: prepareEntry,
     attestation: attestationEntry,
-    thinking: thinkingEntry,
-    historyClass: apiCls,
-    list: listEntry,
-    read: readEntry,
   }
   for (const [role, entry] of Object.entries(coreEntries)) {
     if (!assertNoDynamicCode(entry.node))
       return fail(`Dynamic code construct found in core ${role} function.`)
   }
-  if (!assertNoDynamicCode(readHelperEntry.node))
-    return fail('Dynamic code construct found in history read converter.')
   if (hasDirectNetworkCall(submitEntry.node))
     return fail('Input submit handler unexpectedly invokes direct network transport.')
   if (!reachesServiceSendRequest(submitEntry, service, index.localFunctions))
@@ -916,12 +964,6 @@ export async function discoverStructuralGeminiContract(sources, version, options
   if (!attestationText.includes('botguardResponse:') || !attestationText.includes('botguardSalt:'))
     return fail('Attestation function failed BotGuard invariant checks.')
 
-  // 11. Compute exact SHA-256 hashes of all 8 core entry functions
-  const hashes = {}
-  for (const [role, entry] of Object.entries(coreEntries)) {
-    hashes[role] = await sha256Hex(entryText(entry))
-  }
-
   const contract = {
     version,
     viewMap,
@@ -929,97 +971,13 @@ export async function discoverStructuralGeminiContract(sources, version, options
     serviceClass,
     prepareFunction,
     attestationFunction,
-    thinkingSetter,
+    ...(thinkingSetter ? { thinkingSetter } : {}),
     dictationIndicator: 'native-button-label',
-    history,
+    ...(history ? { history } : {}),
     fields,
     nodeTypes,
-    hashes,
     modelDescription: options.modelDescription || GEMINI_WEB_MODEL_DESCRIPTION,
     thinkingLevel: options.thinkingLevel || GEMINI_WEB_THINKING_LEVEL,
   }
   return options.returnDetails ? { contract, reason: null } : contract
-}
-
-// Offline cohort & Closure identity memoizer audit helper (used by scripts/adapt-gemini-build.mjs).
-export function auditReceiverCohort(sources) {
-  const parsed = sources.map((source) => ({
-    source,
-    ast: parse(source, { ecmaVersion: 'latest' }),
-  }))
-  const unitSha3 = sources.map((source) => sha3.sha3_256(source)).sort()
-  const bindings = new Map()
-  const calls = new Set()
-  const sourceOf = new WeakMap()
-  const add = (map, key, value) => {
-    if (!key || !value) return
-    if (!map.has(key)) map.set(key, [])
-    map.get(key).push(value)
-  }
-  for (const { ast, source } of parsed) {
-    visitCode(ast, (node) => {
-      if (
-        ['FunctionExpression', 'FunctionDeclaration', 'ArrowFunctionExpression'].includes(node.type)
-      )
-        sourceOf.set(node, source.slice(node.start, node.end))
-      if (node.type === 'AssignmentExpression') add(bindings, codeSymbol(node.left), node.right)
-      if (node.type === 'VariableDeclarator' && node.id.type === 'Identifier')
-        add(bindings, node.id.name, node.init)
-      if (node.type === 'FunctionDeclaration') add(bindings, node.id?.name, node)
-      const callee =
-        node.type === 'CallExpression'
-          ? node.callee
-          : node.type === 'TaggedTemplateExpression'
-          ? node.tag
-          : null
-      if (callee?.type === 'MemberExpression' && !callee.computed && callee.object?.name === '_')
-        calls.add(codeSymbol(callee))
-    })
-  }
-
-  const combined = sources.join('\n')
-  const unbound = [...calls].filter((name) => !bindings.has(name)).sort()
-  const deferredFeatures = []
-  for (const name of unbound) {
-    const short = name.slice(2)
-    const pos = combined.indexOf(`_.${short}(`)
-    const context = pos >= 0 ? combined.slice(Math.max(0, pos - 180), pos + 180) : ''
-    let kind = 'unknown'
-    if (context.includes('"cd9YRd"')) kind = 'document-library'
-    else if (context.includes('"VhtLzb"') || context.includes('"BrwYT"')) kind = 'video-playback'
-    else if (context.includes('"OBxpef"') || context.includes('window.wizbind'))
-      kind = 'optional-wiz'
-    deferredFeatures.push({ name, kind })
-  }
-
-  const jsonAlias = uniqueRegex(combined, /(_\.[a-z]{2})\.JSON\.parse\b/g)
-  const staticAllows = jsonAlias ? [`${jsonAlias}.JSON.parse`, `${jsonAlias}.JSON.stringify`] : []
-
-  let identityMemoizer = null
-  for (const [name, nodes] of bindings.entries()) {
-    if (nodes.length !== 1 || !sourceOf.has(nodes[0])) continue
-    const src = sourceOf.get(nodes[0])
-    if (!src.includes('a.apply(') || !src.includes('.get(') || !src.includes('.set(')) continue
-    const code = { [name]: sha3.sha3_256(src) }
-    let weakMapVar = null
-    const refs = [...new Set([...src.matchAll(/(?:_\.)?[A-Za-z_$][\w$]+/g)].map((m) => m[0]))]
-    for (const ref of refs) {
-      if (ref === name) continue
-      const rNodes = bindings.get(ref) || []
-      if (rNodes.length !== 1) continue
-      if (sourceOf.has(rNodes[0])) code[ref] = sha3.sha3_256(sourceOf.get(rNodes[0]))
-      else if (
-        rNodes[0].type === 'NewExpression' &&
-        rNodes[0].callee?.name === 'WeakMap' &&
-        !rNodes[0].arguments.length
-      )
-        weakMapVar = ref
-    }
-    if (weakMapVar && Object.keys(code).length >= 3) {
-      identityMemoizer = { wrapper: name, weakMapVar, code }
-      break
-    }
-  }
-
-  return { unitSha3, unavailableExports: unbound, deferredFeatures, staticAllows, identityMemoizer }
 }

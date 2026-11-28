@@ -2,15 +2,17 @@
 doc_type: guide
 status: current
 authority: guidance
-last_reconciled: 2026-11-24
+last_reconciled: 2026-11-28
 ---
 
 # Verification evidence
 
-Evidence records state what was inspected or run, the result, and its limits.
-They support decisions without redefining them. Temporary captures and account
-data stay in ignored local locations; commit only material appropriate for the
-repository's audience.
+Evidence records state what was inspected or run, the result, and its scope.
+Keep temporary captures and account data outside Git.
+
+- [2026-11-28 discipline alignment](2026-11-28-discipline-update.md)
+  records the `template-project` (`2026.11.6`) comparison, local carrier
+  decisions, prose cleanup, 8-phase simplification, and closed-loop review fixes.
 
 - [2026-11-24 ChatGPT continuation and models](2026-11-24-chatgpt-continuation-models.md)
   records the merged-answer parent mismatch, GPT-6.2 catalog and effort facts,
@@ -48,5 +50,5 @@ repository's audience.
   browser and real guest-editor checks, and the October 31 installed v4.3.0 delivery.
   Logged-in rich-editor and transition acceptance remain open.
 
-Existing dated implementation reports remain at their original linked paths;
-they are not relabeled as fresh tests by this directory's existence.
+Earlier dated implementation reports remain at their original linked paths as
+historical records.

@@ -20,16 +20,25 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-import { encode } from '@nem035/gpt-3-encoder'
 import { getUserConfig } from '../config/index.mjs'
 import { apiModeToModelName, modelNameToDesc } from './model-name-convert.mjs'
+
+export function estimateTokenCount(text) {
+  if (!text) return 0
+  let cjk = 0
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) > 0x2e7f) cjk++
+  }
+  const nonCjk = text.length - cjk
+  return Math.ceil(cjk * 1.5 + nonCjk / 4)
+}
 
 export async function cropText(
   text,
   maxLength = 8000,
   startLength = 800,
   endLength = 600,
-  tiktoken = true,
+  useTokenEstimate = true,
 ) {
   const userConfig = await getUserConfig()
   if (!userConfig.cropText) return text
@@ -44,7 +53,7 @@ export async function cropText(
   }
 
   const splits = text.split(/[,，。?？!！;；]/).map((s) => s.trim())
-  const splitsLength = splits.map((s) => (tiktoken ? encode(s).length : s.length))
+  const splitsLength = splits.map((s) => (useTokenEstimate ? estimateTokenCount(s) : s.length))
   const length = splitsLength.reduce((sum, length) => sum + length, 0)
 
   const cropLength = length - startLength - endLength

@@ -178,7 +178,7 @@ describe('API gateway compatibility contract', () => {
     expect(handler).not.toContain('requireIdempotencyKey: true')
   })
 
-  it('requires idempotency keys only on custom conversation write endpoints', () => {
+  it('makes idempotency keys optional on custom conversation write endpoints while preserving deduplication when provided', () => {
     const createHandler = sourceBetween(
       gatewaySource,
       'async function handleChatgptConversationCreate',
@@ -187,12 +187,13 @@ describe('API gateway compatibility contract', () => {
     const messageHandler = sourceBetween(
       gatewaySource,
       'async function handleChatgptConversationMessage',
-      '// ---------------------------------------------------------------------------\n// HTTP polling bridge endpoints',
+      'async function handleGrokConversationList',
     )
 
-    expect(createHandler).toContain('requireIdempotencyKey: true')
-    expect(messageHandler).toContain('requireIdempotencyKey: true')
-    expect(gatewaySource).toContain('idempotency_key_required')
+    expect(createHandler).toContain("beginWriteOperation(req, '/chatgpt/conversations', body)")
+    expect(createHandler).not.toContain('requireIdempotencyKey: true')
+    expect(messageHandler).toContain('beginWriteOperation(req, route, body)')
+    expect(messageHandler).not.toContain('requireIdempotencyKey: true')
   })
 
   it('implements the custom conversation idempotency contract in the Drafts client', () => {

@@ -7,10 +7,6 @@
 // values they return.
 
 import { findLastIndex } from 'lodash-es'
-// Import isSafari directly from its leaf module rather than the utils barrel,
-// so this pure-reducer file doesn't pull the full config/models graph into
-// every test that exercises it.
-import { isSafari } from '../utils/is-safari.mjs'
 import { ConversationItemData } from '../components/ConversationCard/conversation-item.mjs'
 
 // Map a raw upstream error code/string to the localized HTML the user sees.
@@ -18,20 +14,16 @@ export function formatErrorMessage(error, t) {
   switch (error) {
     case 'UNAUTHORIZED':
       return (
-        `${t('UNAUTHORIZED')}<br>${t('Please login at https://chatgpt.com first')}${
-          isSafari() ? `<br>${t('Then open https://chatgpt.com/api/auth/session')}` : ''
-        }<br>${t('And refresh this page or type you question again')}` +
+        `${t('UNAUTHORIZED')}<br>${t('Please login at https://chatgpt.com first')}` +
+        `<br>${t('And refresh this page or type you question again')}` +
         `<br><br>${t(
           'Consider creating an api key at https://platform.openai.com/account/api-keys',
         )}`
       )
     case 'CLOUDFLARE':
       return (
-        `${t('OpenAI Security Check Required')}<br>${
-          isSafari()
-            ? t('Please open https://chatgpt.com/api/auth/session')
-            : t('Please open https://chatgpt.com')
-        }<br>${t('And refresh this page or type you question again')}` +
+        `${t('OpenAI Security Check Required')}<br>${t('Please open https://chatgpt.com')}` +
+        `<br>${t('And refresh this page or type you question again')}` +
         `<br><br>${t(
           'Consider creating an api key at https://platform.openai.com/account/api-keys',
         )}`

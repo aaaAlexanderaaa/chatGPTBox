@@ -133,6 +133,8 @@ export async function dispatchEngineRequest(data, sender, { bridge = false } = {
       return service.recover(payload.runId, caller)
     case EngineMethod.Cancel:
       return service.cancel(payload.runId, caller)
+    case EngineMethod.Release:
+      return service.release(payload.runId, caller)
     case EngineMethod.ReadConversation:
       return service.history(payload.engineId, Op.ReadConversation, payload.query || {}, caller)
     case EngineMethod.ListConversations:
@@ -141,6 +143,8 @@ export async function dispatchEngineRequest(data, sender, { bridge = false } = {
       return service.setExposure(payload.engineId, payload.patch, caller)
     case 'engine.review':
       return service.review(payload.engineId, payload.query || {}, caller)
+    case 'engine.rebindAccount':
+      return service.rebindAccount(payload.engineId, caller)
     case 'engine.installation':
       return { installationId: await service.installation(), protocol: ENGINE_BRIDGE_PROTOCOL }
     case 'compat.control':

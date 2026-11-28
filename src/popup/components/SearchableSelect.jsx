@@ -1,7 +1,10 @@
 import PropTypes from 'prop-types'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useTranslation } from 'react-i18next'
 import { Check, ChevronDown, Search } from 'lucide-react'
 import { cn } from '../../utils/cn.mjs'
+
+let nextSelectId = 0
 
 export function SearchableSelect({
   value,
@@ -12,10 +15,14 @@ export function SearchableSelect({
   allowCustomValue = false,
   minWidth = '160px',
 }) {
+  const { t } = useTranslation()
+  const listboxId = useMemo(() => `searchable-select-${++nextSelectId}`, [])
   const containerRef = useRef(null)
+  const triggerRef = useRef(null)
   const inputRef = useRef(null)
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
+  const [activeIndex, setActiveIndex] = useState(0)
 
   const selected = useMemo(() => options.find((opt) => opt.value === value), [options, value])
 
@@ -36,6 +43,23 @@ export function SearchableSelect({
     const exists = options.some((opt) => opt.value === raw)
     return exists ? null : raw
   }, [allowCustomValue, options, query])
+
+  const selectableItems = useMemo(() => {
+    const items = []
+    if (customValue) items.push({ value: customValue, custom: true })
+    for (const opt of filteredOptions) items.push({ value: opt.value, opt })
+    return items
+  }, [customValue, filteredOptions])
+
+  useEffect(() => {
+    setActiveIndex(0)
+  }, [query, open])
+
+  useEffect(() => {
+    if (!open) return
+    const el = containerRef.current?.querySelector(`#${listboxId}-opt-${activeIndex}`)
+    el?.scrollIntoView?.({ block: 'nearest' })
+  }, [activeIndex, listboxId, open])
 
   useEffect(() => {
     if (!open) return
@@ -65,7 +89,10 @@ export function SearchableSelect({
   return (
     <div className="relative" ref={containerRef} style={{ minWidth }}>
       <button
+        ref={triggerRef}
         type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
         className={cn(
           'h-9 w-full pl-3 pr-8 text-sm bg-input border border-border rounded-lg',
@@ -85,17 +112,36 @@ export function SearchableSelect({
             <Search className="w-4 h-4 text-muted-foreground" />
             <input
               ref={inputRef}
+              role="combobox"
+              aria-label={searchPlaceholder}
+              aria-expanded={open}
+              aria-controls={listboxId}
+              aria-activedescendant={
+                selectableItems[activeIndex] ? `${listboxId}-opt-${activeIndex}` : undefined
+              }
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
+                if (e.isComposing || e.keyCode === 229) return
                 if (e.key === 'Escape') {
                   e.preventDefault()
                   setOpen(false)
                   setQuery('')
-                }
-                if (e.key === 'Enter' && customValue) {
+                  triggerRef.current?.focus()
+                } else if (e.key === 'ArrowDown' && selectableItems.length > 0) {
                   e.preventDefault()
-                  applyValue(customValue)
+                  setActiveIndex((index) => (index + 1) % selectableItems.length)
+                } else if (e.key === 'ArrowUp' && selectableItems.length > 0) {
+                  e.preventDefault()
+                  setActiveIndex(
+                    (index) => (index - 1 + selectableItems.length) % selectableItems.length,
+                  )
+                } else if (e.key === 'Enter') {
+                  const chosen = selectableItems[activeIndex]
+                  if (chosen) {
+                    e.preventDefault()
+                    applyValue(chosen.value)
+                  }
                 }
               }}
               placeholder={searchPlaceholder}
@@ -105,32 +151,43 @@ export function SearchableSelect({
             />
           </div>
 
-          <div className="max-h-64 overflow-auto">
+          <div id={listboxId} className="max-h-64 overflow-auto" role="listbox">
             {customValue && (
               <button
+                id={`${listboxId}-opt-0`}
                 type="button"
+                role="option"
+                aria-selected={false}
                 onClick={() => applyValue(customValue)}
-                className="w-full px-3 py-2 text-left text-sm hover:bg-secondary/60 transition-colors"
+                className={cn(
+                  'w-full px-3 py-2 text-left text-sm hover:bg-secondary/60 transition-colors',
+                  activeIndex === 0 ? 'bg-secondary/60' : undefined,
+                )}
               >
                 <div className="flex items-center justify-between gap-3">
-                  <span className="truncate">{`Use "${customValue}"`}</span>
+                  <span className="truncate">{t('Use "{{value}}"', { value: customValue })}</span>
                 </div>
               </button>
             )}
 
             {filteredOptions.length === 0 ? (
-              <div className="px-3 py-3 text-sm text-muted-foreground">{'No results'}</div>
+              <div className="px-3 py-3 text-sm text-muted-foreground">{t('No results')}</div>
             ) : (
-              filteredOptions.map((opt) => {
+              filteredOptions.map((opt, idx) => {
                 const isSelected = opt.value === value
+                const itemIndex = customValue ? idx + 1 : idx
                 return (
                   <button
+                    id={`${listboxId}-opt-${itemIndex}`}
                     type="button"
+                    role="option"
+                    aria-selected={isSelected}
                     key={opt.value}
                     onClick={() => applyValue(opt.value)}
                     className={cn(
                       'w-full px-3 py-2 text-left text-sm hover:bg-secondary/60 transition-colors',
                       isSelected ? 'bg-secondary/40' : undefined,
+                      activeIndex === itemIndex ? 'bg-secondary/60' : undefined,
                     )}
                   >
                     <div className="flex items-center justify-between gap-3">

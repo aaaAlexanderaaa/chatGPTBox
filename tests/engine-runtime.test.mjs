@@ -32,7 +32,6 @@ function fixture({
     enabledKey: 'fourthEnabled',
     defaultEnabled: false,
     operations: { [Op.Generate]: { implemented: true }, [Op.Append]: { implemented: true } },
-    legacyExternalOperations: [Op.Generate, Op.Append],
     execution: {
       concurrencyScope: conversationScope ? 'conversation' : 'engine',
       ...(maxConcurrent === undefined ? {} : { maxConcurrent }),
@@ -556,5 +555,111 @@ describe('common engine runtime', () => {
     const recovered = await f.runtime.recover(first.runId, api)
     expect(recovered.conversationRef).toBeNull()
     expect(await f.store.binding(first.conversationRef)).toBeNull()
+  })
+
+  it('lets the authenticated owner release a settled unknown run without replaying it', async () => {
+    const f = fixture({ failure: true })
+    const failed = await f.runtime.wait((await f.runtime.invoke(request(), api)).runId, api)
+    expect(failed).toMatchObject({ outcome: 'unknown', phase: 'settled' })
+    await expect(f.runtime.invoke(request('blocked'), api)).rejects.toMatchObject({
+      code: 'ENGINE_BUSY',
+    })
+    const released = await f.runtime.release(failed.runId, api)
+    expect(released).toMatchObject({ runId: failed.runId, outcome: 'unknown' })
+    expect(await f.store.get(failed.runId)).toMatchObject({
+      resolved: true,
+      disposition: { kind: 'caller-released' },
+    })
+    const next = await f.runtime.invoke(request('next'), api)
+    expect(next.runId).not.toBe(failed.runId)
+  })
+
+  it('does not cache a failed recovery attempt for 60 seconds', async () => {
+    const f = fixture()
+    let calls = 0
+    f.adapter.recover = vi.fn(async () => {
+      calls += 1
+      if (calls === 1) throw new Error('temporary network error')
+      return {
+        outcome: 'completed',
+        finalOutput: { format: 'markdown', content: 'Recovered on retry' },
+      }
+    })
+    const first = await f.runtime.wait((await f.runtime.invoke(request(), api)).runId, api)
+    await expect(f.runtime.recover(first.runId, api)).rejects.toThrow('temporary network error')
+    const recovered = await f.runtime.recover(first.runId, api)
+    expect(recovered.result.content).toBe('Recovered on retry')
+    expect(calls).toBe(2)
+  })
+
+  it('invokes adapter.releaseRun before releasing a settled unknown run and preserves protection if still busy', async () => {
+    const f = fixture({ failure: true })
+    let nativeBusy = true
+    f.adapter.releaseRun = vi.fn(async () => {
+      if (nativeBusy) throw new EngineError('ENGINE_BUSY', 'Turn is still streaming')
+    })
+    const failed = await f.runtime.wait((await f.runtime.invoke(request(), api)).runId, api)
+    await expect(f.runtime.release(failed.runId, api)).rejects.toMatchObject({
+      code: 'ENGINE_BUSY',
+    })
+    expect(await f.store.get(failed.runId)).toMatchObject({ resolved: false })
+    nativeBusy = false
+    const released = await f.runtime.release(failed.runId, api)
+    expect(released).toMatchObject({ runId: failed.runId, outcome: 'unknown' })
+    expect(await f.store.get(failed.runId)).toMatchObject({ resolved: true })
+    expect(f.adapter.releaseRun).toHaveBeenCalledTimes(2)
+  })
+
+  it('retires unresolved protections, leases, and bindings when rebindAccount reports accountChanged', async () => {
+    const f = fixture()
+    const completed = await f.runtime.wait(
+      (
+        await f.runtime.invoke(request('turn-1'), api)
+      ).runId,
+      api,
+    )
+    expect(await f.store.binding(completed.conversationRef)).not.toBeNull()
+    await f.store.claim({
+      runId: 'stale-hold',
+      fingerprint: 'stale-fp',
+      engineId: 'fourth',
+      modelId: 'chosen-model',
+      principal: 'gateway-api',
+      operation: Op.Generate,
+      capacity: { key: 'engine:fourth', limit: 1 },
+    })
+    await f.store.update('stale-hold', {
+      phase: 'settled',
+      submission: 'possibly_submitted',
+      outcome: 'unknown',
+    })
+    f.adapter.rebindAccount = vi.fn(async () => ({
+      ok: true,
+      rebound: true,
+      accountChanged: false,
+    }))
+    await f.runtime.rebindAccount('fourth', internal)
+    expect(await f.store.get('stale-hold')).toMatchObject({ resolved: false })
+    expect(await f.store.binding(completed.conversationRef)).not.toBeNull()
+
+    f.adapter.rebindAccount = vi.fn(async () => ({
+      ok: true,
+      rebound: true,
+      accountChanged: true,
+    }))
+    await f.runtime.rebindAccount('fourth', internal)
+    expect(await f.store.get('stale-hold')).toMatchObject({
+      resolved: true,
+      disposition: { kind: 'account-rebound-outcome-unconfirmed' },
+    })
+    expect((await f.store.snapshot()).leases).toEqual({})
+    expect(await f.store.binding(completed.conversationRef)).toBeNull()
+  })
+
+  it('persists ENGINE_EXPOSURE_VERSION (2) when toggling external access via setExposure', async () => {
+    const f = fixture()
+    await f.runtime.setExposure('fourth', { externalEnabled: false }, internal)
+    expect(f.config.engineExposureVersion).toBe(2)
+    expect(f.config.engineExposure.fourth).toEqual({ externalEnabled: false })
   })
 })

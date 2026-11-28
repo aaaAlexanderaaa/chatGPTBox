@@ -45,6 +45,7 @@ describe('shared YouTube material', () => {
       expect(createYouTubeSummaryPrompt(snapshot)).toContain(
         JSON.stringify({ material: prepared.material }),
       )
+      expect(createYouTubeSummaryPrompt(snapshot)).not.toContain('is not proof')
       const annotation = { ref: 'b1', quote: 'useful claim', reason: 'Evidence' }
       expect(annotationLocation(snapshot, annotation)).toEqual({ startSeconds: 65 })
       doc.querySelector('video').scrollIntoView = vi.fn()

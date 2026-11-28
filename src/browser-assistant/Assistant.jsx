@@ -72,7 +72,6 @@ export function BrowserAssistant({
   const snapshots = useRef(new Map())
   const templateVariables = useRef({})
   const [request, setRequest] = useState(null)
-  const [confirmedExtras, setConfirmedExtras] = useState(null)
   const [reading, setReading] = useState(null)
   const [readingAttempt, setReadingAttempt] = useState(0)
   const readingKey = useMemo(() => ({}), [context, fn.scope, readingAttempt])
@@ -174,15 +173,9 @@ export function BrowserAssistant({
     }
   }, [preparationKey])
   const readyRequest = request?.key === preparationKey ? request : null
-  const needsExtraConfirmation = !!readyRequest?.extras?.length
-  const extraKey = JSON.stringify([
-    context.url,
-    [...(readyRequest?.extras || [])].sort(([left], [right]) => left.localeCompare(right)),
-  ])
-  const extraConfirmed = confirmedExtras === extraKey
+  const hasExtras = !!readyRequest?.extras?.length
   const start = async () => {
-    if (starting.current || !readyRequest?.prepared || (needsExtraConfirmation && !extraConfirmed))
-      return
+    if (starting.current || !readyRequest?.prepared) return
     starting.current = true
     setBusy(true)
     setError('')
@@ -261,16 +254,15 @@ export function BrowserAssistant({
   }
   useEffect(() => {
     if (run) dialogRef.current?.focus({ preventScroll: true })
-    else if (!autoRun || needsExtraConfirmation)
-      instructionRef.current?.focus({ preventScroll: true })
-  }, [run?.id, needsExtraConfirmation])
+    else if (!autoRun) instructionRef.current?.focus({ preventScroll: true })
+  }, [run?.id])
   const autoStarted = useRef(false)
   useEffect(() => {
-    if (autoRun && readyRequest?.prepared && !needsExtraConfirmation && !autoStarted.current) {
+    if (autoRun && readyRequest?.prepared && !autoStarted.current) {
       autoStarted.current = true
       void start()
     }
-  }, [autoRun, readyRequest, needsExtraConfirmation])
+  }, [autoRun, readyRequest])
   return (
     <section
       className="box-assistant"
@@ -540,7 +532,7 @@ export function BrowserAssistant({
                 </button>
               )}
             </details>
-            {fn.scope === 'url' && !needsExtraConfirmation && (
+            {fn.scope === 'url' && !hasExtras && (
               <p className="box-assistant-note">
                 {t(
                   'Only the link is sent. Whether the AI can read it depends on the selected connection.',
@@ -559,7 +551,7 @@ export function BrowserAssistant({
                   t(readyRequest?.error || 'Preparing request preview...')}
               </pre>
             </details>
-            {needsExtraConfirmation && (
+            {hasExtras && (
               <div className="box-assistant-note" role="status">
                 <p>
                   {t('This template also reads page information beyond the selected material:')}
@@ -572,22 +564,12 @@ export function BrowserAssistant({
                     <pre>{value}</pre>
                   </details>
                 ))}
-                <label className="box-assistant-extra-consent">
-                  <input
-                    type="checkbox"
-                    checked={extraConfirmed}
-                    onChange={(event) => setConfirmedExtras(event.target.checked ? extraKey : null)}
-                  />
-                  {t('Include the additional page information shown above')}
-                </label>
               </div>
             )}
             <div className="box-assistant-actions box-assistant-primary-actions">
               <button
                 className="is-primary"
-                disabled={
-                  busy || !readyRequest?.prepared || (needsExtraConfirmation && !extraConfirmed)
-                }
+                disabled={busy || !readyRequest?.prepared}
                 onClick={start}
               >
                 <Play size={14} />

@@ -7,6 +7,7 @@ import { cn } from '../../utils/cn.mjs'
  * Matches the demo design system
  */
 function Toggle({
+  id,
   checked: controlledChecked,
   defaultChecked = false,
   onChange,
@@ -30,6 +31,7 @@ function Toggle({
 
   return (
     <button
+      id={id}
       type="button"
       role="switch"
       aria-label={ariaLabel}
@@ -52,6 +54,7 @@ function Toggle({
 }
 
 Toggle.propTypes = {
+  id: PropTypes.string,
   checked: PropTypes.bool,
   defaultChecked: PropTypes.bool,
   onChange: PropTypes.func,

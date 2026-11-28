@@ -19,8 +19,8 @@ function fixture(options = {}) {
     storage,
     dependencies,
     store: createEngineStore(dependencies),
-    fail: () => {
-      fail = true
+    fail: (next = true) => {
+      fail = next
     },
     time: (value) => {
       instant = value
@@ -195,8 +195,8 @@ describe('single background engine authority', () => {
     expect(results[1].reason.code).toBe('ENGINE_BUSY')
   })
 
-  it('keeps a tombstone after a result record is evicted', async () => {
-    const { store, persisted } = fixture({ maxResults: 1 })
+  it('stores protected runs in a single map without a duplicate runs mirror', async () => {
+    const { store, persisted } = fixture()
     for (const id of ['one', 'two']) {
       await store.claim(args(id))
       await store.update(
@@ -205,7 +205,8 @@ describe('single background engine authority', () => {
         { release: true },
       )
     }
-    expect(Object.keys(persisted[ENGINE_RUN_STORAGE_KEY].runs)).toHaveLength(1)
+    expect(persisted[ENGINE_RUN_STORAGE_KEY].runs).toBeUndefined()
+    expect(Object.keys(persisted[ENGINE_RUN_STORAGE_KEY].protections)).toEqual(['one', 'two'])
     expect((await store.claim(args('one'))).existing).toBe(true)
   })
 
@@ -236,12 +237,14 @@ describe('single background engine authority', () => {
     expect(Object.keys((await reset.snapshot()).protections)).toHaveLength(0)
   })
 
-  it('fails closed when the protection write is not acknowledged', async () => {
+  it('fails closed on a storage write error and recovers once storage succeeds again', async () => {
     const f = fixture()
     await f.store.installation()
-    f.fail()
+    f.fail(true)
     await expect(f.store.claim(args())).rejects.toMatchObject({ code: 'STORAGE_UNAVAILABLE' })
     expect(Object.keys(f.persisted[ENGINE_RUN_STORAGE_KEY].protections)).toHaveLength(0)
+    f.fail(false)
+    await expect(f.store.claim(args())).resolves.toMatchObject({ existing: false })
   })
 
   it('does not expire unresolved writes or evict protection at capacity', async () => {

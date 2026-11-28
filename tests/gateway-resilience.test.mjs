@@ -157,19 +157,6 @@ describe('gateway request isolation', () => {
     expect((await fetch(`${instance.base}/health`, { headers })).status).toBe(200)
   })
 
-  it('rejects invalid HTTP bridge messages without stopping subsequent requests', async () => {
-    const instance = await startGateway()
-    for (const body of ['null', '[]', 'true', '"text"', '{}']) {
-      const response = await fetch(`${instance.base}/bridge/respond`, {
-        method: 'POST',
-        headers: { 'X-Bridge-Token': 'resilience-bridge' },
-        body,
-      })
-      expect(response.status).toBe(400)
-    }
-    expect((await fetch(`${instance.base}/status`, { headers })).status).toBe(200)
-  })
-
   it('confines an unexpected WebSocket callback exception to that bridge', async () => {
     const instance = await startGateway({ failPong: true })
     const bridge = await connectBridge(instance)

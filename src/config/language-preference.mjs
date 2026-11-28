@@ -15,3 +15,11 @@ export function preferredLanguageKey(config, fallback = 'en') {
       : config.userLanguage || fallback,
   )
 }
+
+export function htmlLangForKey(value = 'en') {
+  const key = normalizeLanguageKey(value)
+  if (key === 'zhHant') return 'zh-Hant'
+  if (key === 'zh') return 'zh-Hans'
+  if (key === 'in') return 'id'
+  return key
+}

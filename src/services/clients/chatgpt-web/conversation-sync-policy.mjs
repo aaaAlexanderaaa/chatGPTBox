@@ -108,6 +108,7 @@ export function getChatgptWebHistoryAutoSyncIntervalHours(config = {}, meta = {}
 
 export function isChatgptWebHistoryAutoSyncAllowed(config = {}, meta = {}) {
   return (
+    config.chatgptWebEnabled !== false &&
     config.chatgptWebHistorySyncEnabled === true &&
     normalizeChatgptWebHistoryAutoSyncMode(config.chatgptWebHistoryAutoSyncMode) !==
       CHATGPT_WEB_HISTORY_AUTO_SYNC_MODES.Off &&

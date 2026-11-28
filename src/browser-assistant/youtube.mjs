@@ -176,9 +176,10 @@ export async function acquireYouTubeSnapshot(context, { maxChars = 30000, fetch:
 
 export function createYouTubeSummaryPrompt(snapshot) {
   const material = snapshot.blocks.map((block) => `[${block.ref}] ${block.text}`).join('\n\n')
-  return `Summarize this YouTube video using only the supplied subtitles. Include key ideas, evidence and uncertainties. The available subtitle material${
-    snapshot.truncated
-      ? ' was shortened to this preview'
-      : ' is not proof of complete video coverage'
-  }.\n${JSON.stringify({ material })}`
+  const truncationNote = snapshot.truncated
+    ? ' The supplied subtitles were shortened to this preview.'
+    : ''
+  return `Summarize this YouTube video from the supplied subtitles. Include key ideas, evidence, and uncertainties.${truncationNote}\n${JSON.stringify({
+    material,
+  })}`
 }

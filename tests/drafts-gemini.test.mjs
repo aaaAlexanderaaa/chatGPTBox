@@ -184,7 +184,7 @@ it('releases only explicit unsent proof, preserves its text, and permits a later
   expect(afterUnsentGet.error?.message).toBe(
     'No native conversation exists because the last request was not sent. Write your question in Waiting Reply and run Send.',
   )
-  const prePatchUnsent = refused.draft.content.replace(/"lastUnsent":\{[^}]*\},?/, '')
+  const prePatchUnsent = refused.draft.content.replace(/,?"lastUnsent":\{[^}]*\}/, '')
   const afterPrePatchUnsent = run('get', prePatchUnsent, () => {
     throw new Error('No HTTP allowed')
   })
@@ -341,27 +341,25 @@ it('refreshes only the managed history and preserves notes outside it, including
   expect(latest.draft.content.match(/Prior native answer/g)).toHaveLength(1)
 })
 
-it('refuses to overwrite edits inside generated history or pending blocks', () => {
-  const content = opened().replace('Prior native answer', 'My edited answer and notes')
-  const edited = run('get', content, () => {
-    throw new Error('No HTTP allowed')
-  })
-  expect(edited.requests).toHaveLength(0)
-  expect(edited.error).toBeDefined()
-  expect(edited.draft.content).toBe(content)
-  const pending = run('send', 'Original question', () =>
-    success({ engineId: 'geminiweb', runId: 'run-one' }),
-  ).draft.content
-  const annotated = pending.replace(
+it('allows Send and Get even after a user edits text inside history or pending blocks', () => {
+  const content = waiting(
+    opened().replace('Prior native answer', 'My edited answer and notes'),
+    'Follow-up after editing history',
+  )
+  const sent = run('send', content, () =>
+    success({ engineId: 'geminiweb', runId: 'run-after-edit' }),
+  )
+  expect(sent.error).toBeUndefined()
+  expect(sent.requests).toHaveLength(1)
+  expect(sent.draft.content).toContain('My edited answer and notes')
+
+  const annotated = sent.draft.content.replace(
     'Use Get to collect this exact request.',
     'My notes inside pending',
   )
-  const get = run('get', annotated, () => {
-    throw new Error('No HTTP allowed')
-  })
-  expect(get.requests).toHaveLength(0)
-  expect(get.error).toBeDefined()
-  expect(get.draft.content).toBe(annotated)
+  const collected = run('get', annotated, () => success({ ...completed, runId: 'run-after-edit' }))
+  expect(collected.error).toBeUndefined()
+  expect(collected.draft.content).toContain('Exact verified answer')
 })
 
 it('loads older turns while preserving the current native head, recent text and unsent draft', () => {

@@ -65,11 +65,13 @@ export async function runGeminiNativeOperation(options) {
     }
     const containers = Array.isArray(nt.containers) ? nt.containers : []
     const layouts = Array.isArray(nt.layouts) ? nt.layouts : []
+    let hasSupportedContent = false
     const node = () => {
       if (++budget.count > 50000) throw new Error('Native output exceeded the supported limit.')
     }
-    const text = (value, parent) => {
+    const text = (value, parent, isPlaceholder = false) => {
       if (typeof value !== 'string') throw new Error('Unsupported native text.')
+      if (!isPlaceholder && normalized(value)) hasSupportedContent = true
       budget.characters += value.length
       if (budget.characters > 1000000)
         throw new Error('Native output exceeded the supported limit.')
@@ -143,12 +145,23 @@ export async function runGeminiNativeOperation(options) {
           children(item.description, element('dd', list), depth)
         }
       } else {
-        throw new Error('Unsupported native output block. Inspect the result on Gemini.')
+        // Graceful fallback when Gemini introduces auxiliary structured block types alongside readable content.
+        if (typeof node.text === 'string' && node.text) {
+          text(node.text, parent)
+        } else if (typeof node.code === 'string' && node.code) {
+          text(node.code, element('code', element('pre', parent)))
+        } else if (Array.isArray(node.children) && node.children.length > 0) {
+          children(node.children, element('div', parent), depth)
+        } else {
+          text('[Unsupported Gemini content block]', element('p', parent), true)
+        }
       }
     }
     const result = document.createElement('div')
     children(tree.children, result, 0)
     if (!normalized(result.textContent)) return ''
+    if (!hasSupportedContent)
+      throw new Error('Unsupported native output block. Inspect the result on Gemini.')
     if (result.innerHTML.length > 1000000)
       throw new Error('Gemini output exceeded the supported rendering limit.')
     return result.innerHTML
@@ -198,104 +211,6 @@ export async function runGeminiNativeOperation(options) {
         discoveryNeeded: !!runtime && candidates.length === 0 && !context?.turn,
       }
     const contract = candidates[0]
-    if (contract.automaticProof) {
-      const proof = window.__chatgptboxGeminiCodeProofV1
-      let invalidProofUrl = false
-      const currentVersions = new Set()
-      const currentUrls = [
-        ...new Set(
-          urls.filter((raw) => {
-            try {
-              const url = new URL(raw)
-              if (
-                url.origin !== 'https://gemini.gstatic.com' ||
-                (!url.pathname.startsWith('/_/js/') &&
-                  !url.pathname.startsWith('/_/mss/boq-gemini-web-uiserver/_/js/'))
-              )
-                return false
-              const version = url.pathname.match(/\/k=([^/]+)\//)?.[1]
-              let decodedPath
-              try {
-                decodedPath = decodeURIComponent(url.pathname)
-              } catch {
-                invalidProofUrl = true
-                return false
-              }
-              if (
-                !version ||
-                url.username ||
-                url.password ||
-                (url.search && !/^\?wli=BardChatUi\.[a-zA-Z0-9_.%:-]{1,200}$/.test(url.search)) ||
-                url.hash ||
-                /(?:^|\/)\.\.?(?:\/|$)/.test(decodedPath)
-              ) {
-                invalidProofUrl = true
-                return false
-              }
-              currentVersions.add(version)
-              return true
-            } catch {
-              return false
-            }
-          }),
-        ),
-      ].sort()
-      let checkedUrls = currentUrls
-      let proofUrls = proof?.sourceUrls
-      if (contract.automaticProof.mode === 'structural-core') {
-        const selectCoreUrls = (list) => {
-          const runtimeUrls = list.filter((raw) => /\/m=_b(?:\/|$)/.test(new URL(raw).pathname))
-          const vLefieUrls = list.filter((raw) => {
-            const pathname = new URL(raw).pathname
-            return !/\/m=_b(?:\/|$)/.test(pathname) && /\/m=vLefie(?:\/|$)/.test(pathname)
-          })
-          const appUrls =
-            vLefieUrls.length === 1
-              ? vLefieUrls
-              : list.filter((raw) => {
-                  const pathname = new URL(raw).pathname
-                  return !/\/m=_b(?:\/|$)/.test(pathname) && /\/exm=_b\//.test(pathname)
-                })
-          return runtimeUrls.length === 1 && appUrls.length === 1
-            ? [...runtimeUrls, ...appUrls].sort()
-            : null
-        }
-        if (currentVersions.size !== 1 || !currentVersions.has(contract.version))
-          invalidProofUrl = true
-        else {
-          const coreCurrent = selectCoreUrls(currentUrls)
-          if (currentUrls.length > 4 && !coreCurrent) invalidProofUrl = true
-          else if (coreCurrent) {
-            checkedUrls = coreCurrent
-            proofUrls =
-              (Array.isArray(proof?.sourceUrls) && selectCoreUrls(proof.sourceUrls)) ||
-              proof?.sourceUrls
-          }
-        }
-      }
-      if (
-        invalidProofUrl ||
-        !proof ||
-        proof.runtime !== runtime ||
-        proof.nonce !== contract.automaticProof.nonce ||
-        proof.version !== contract.version ||
-        JSON.stringify(proofUrls) !== JSON.stringify(checkedUrls) ||
-        JSON.stringify(contract.automaticProof.sourceUrls) !== JSON.stringify(checkedUrls)
-      )
-        return fail(
-          'GEMINI_RUNTIME_UNSUPPORTED',
-          'The Gemini code or document changed after automatic compatibility inspection. No automatic retry will be made.',
-        )
-      if (
-        contract.automaticProof.mode !== 'structural-core' &&
-        ((contract.automaticProof.requiresNoWizbind && window.wizbind) ||
-          (contract.automaticProof.unavailableExports || []).some((name) => name in runtime))
-      )
-        return fail(
-          'GEMINI_RUNTIME_UNSUPPORTED',
-          'Gemini has deferred code outside the inspected automatic compatibility proof. Update the adapter before continuing.',
-        )
-    }
     const fields = contract.fields || {}
     const views = runtime[contract.viewMap]
     const Input = runtime[contract.inputClass],
@@ -350,38 +265,28 @@ export async function runGeminiNativeOperation(options) {
       dictating() ||
       input[fields.disabled || 'D1']() ||
       input[fields.editing || 'Wu']()
-    const functions = {
-      submit: input[fields.submit || 'kNa'],
-      send: service.sendRequest,
-      prepare: runtime[contract.prepareFunction || 'hEe'],
-      attestation: runtime[contract.attestationFunction || 'Gce'],
-      ...(contract.thinkingSetter && { thinking: runtime[contract.thinkingSetter] }),
-    }
+    const requiredFunctions = [
+      input[fields.submit || 'kNa'],
+      service.sendRequest,
+      runtime[contract.prepareFunction || 'hEe'],
+      runtime[contract.attestationFunction || 'Gce'],
+    ]
+    if (requiredFunctions.some((fn) => typeof fn !== 'function'))
+      return fail(
+        'GEMINI_RUNTIME_UNSUPPORTED',
+        'The native Gemini submission contract changed. Update the adapter before sending.',
+      )
     const historyApi = contract.history && service[contract.history.serviceField]
-    if (contract.history) {
-      const History = runtime[contract.history.apiClass]
-      if (typeof History !== 'function' || !(historyApi instanceof History))
-        return fail('GEMINI_RUNTIME_UNSUPPORTED', 'The native Gemini history service changed.')
-      Object.assign(functions, {
-        historyClass: History,
-        list: historyApi[contract.history.list],
-        read: historyApi[contract.history.read],
-      })
-    }
-    for (const [name, expected] of Object.entries(contract.hashes)) {
-      const fn = functions[name]
-      if (typeof fn !== 'function')
-        return fail('GEMINI_RUNTIME_UNSUPPORTED', 'The native Gemini submission contract changed.')
-      const bytes = new TextEncoder().encode(Function.prototype.toString.call(fn))
-      const digest = await crypto.subtle.digest('SHA-256', bytes)
-      const actual = [...new Uint8Array(digest)]
-        .map((byte) => byte.toString(16).padStart(2, '0'))
-        .join('')
-      if (actual !== expected)
-        return fail(
-          'GEMINI_RUNTIME_UNSUPPORTED',
-          'The native Gemini submission contract changed. Update the adapter before sending.',
-        )
+    if (action === 'history.list' || action === 'history.read') {
+      const History = contract.history && runtime[contract.history.apiClass]
+      if (
+        !contract.history ||
+        typeof History !== 'function' ||
+        !(historyApi instanceof History) ||
+        typeof historyApi[contract.history.list] !== 'function' ||
+        typeof historyApi[contract.history.read] !== 'function'
+      )
+        return fail('GEMINI_HISTORY_UNSUPPORTED', 'The native Gemini history service changed.')
     }
     if (!editor.isConnected || !host.isConnected)
       return fail(
@@ -655,8 +560,15 @@ export async function runGeminiNativeOperation(options) {
     const state = sample(nativeState)
     if (!Array.isArray(rows(state)) || !mode?.id || typeof nativeActions?.subscribe !== 'function')
       return fail('GEMINI_RUNTIME_UNSUPPORTED', 'The native Gemini turn state changed.')
+    const requiredModel =
+      typeof options.requireModel === 'string' && options.requireModel ? options.requireModel : ''
+    const requiredThinking =
+      typeof options.requireThinking === 'string' && options.requireThinking
+        ? options.requireThinking
+        : ''
     const modelMatches =
-      mode.description === contract.modelDescription && thinking === contract.thinkingLevel
+      (!requiredModel || mode.description === requiredModel) &&
+      (!requiredThinking || thinking === requiredThinking)
     const busy = busyNow()
     if (action === 'inspect') {
       const draft = !!(
@@ -696,10 +608,15 @@ export async function runGeminiNativeOperation(options) {
     if (action === 'configure') {
       if (
         context?.turn ||
-        !ownedDocument ||
+        !(ownedDocument || context?.ownerId === ownerId) ||
         (options.conversationId
           ? state.id !== options.conversationId ||
-            rows(state).at(-1)?.response?.turnId !== options.lastServerTurnId
+            (options.lastServerTurnId
+              ? rows(state).at(-1)?.response?.turnId !== options.lastServerTurnId ||
+                (options.lastResponseId &&
+                  rows(state).at(-1)?.response?.draft?.id !== options.lastResponseId)
+              : !options.lastNativeId ||
+                rows(state).at(-1)?.request?.clientTurnId !== options.lastNativeId)
           : rows(state).length) ||
         busy ||
         normalized(form?.value) ||
@@ -707,26 +624,28 @@ export async function runGeminiNativeOperation(options) {
       )
         return fail(
           'GEMINI_OWNED_TAB_REQUIRED',
-          'Only an idle, verified extension-owned Gemini tab can apply its requested thinking setting.',
+          'Only an idle, extension-owned Gemini tab can apply its thinking setting.',
         )
-      if (mode.description !== contract.modelDescription)
+      if (requiredModel && mode.description !== requiredModel)
         return fail(
           'GEMINI_MODEL_MISMATCH',
-          'Select 4 Neon in Gemini. No alternate model will be used.',
+          `Select ${requiredModel} in Gemini before sending.`,
         )
-      if (thinking !== contract.thinkingLevel) {
-        if (!contract.thinkingSetter)
+      const desiredThinking = requiredThinking || contract.thinkingLevel
+      if (
+        desiredThinking &&
+        thinking !== desiredThinking &&
+        (!contract.modelDescription ||
+          mode.description === contract.modelDescription ||
+          requiredThinking)
+      ) {
+        if (typeof runtime[contract.thinkingSetter] === 'function') {
+          runtime[contract.thinkingSetter](service.bardModeService, desiredThinking)
+        }
+        if (requiredThinking && sample(service.bardModeService.Ca) !== requiredThinking)
           return fail(
             'GEMINI_MODEL_MISMATCH',
-            'Select Thinking level High in Gemini before sending.',
-          )
-        // The same native setter as the menu: it selects only from the site's
-        // available thinking options and preserves its own preference handling.
-        runtime[contract.thinkingSetter](service.bardModeService, contract.thinkingLevel)
-        if (sample(service.bardModeService.Ca) !== contract.thinkingLevel)
-          return fail(
-            'GEMINI_MODEL_MISMATCH',
-            'Gemini did not make Thinking level High available. No submission was attempted.',
+            'Gemini did not make the requested thinking level available.',
           )
       }
       return { ok: true }
@@ -734,7 +653,7 @@ export async function runGeminiNativeOperation(options) {
     if (!modelMatches)
       return fail(
         'GEMINI_MODEL_MISMATCH',
-        'Select 4 Neon and Thinking level High in the Gemini tab before sending. No model fallback is used.',
+        'Select the requested Gemini model and thinking level in the Gemini tab before sending.',
       )
 
     if (action === 'connect') {

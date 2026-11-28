@@ -4,12 +4,8 @@ status: current
 authority: normative
 implementation: implemented
 verification_status: partial
-last_reconciled: 2026-11-12
+last_reconciled: 2026-11-28
 ---
-
-> The 2026-10-22 review classified this existing interface document and
-> checked its source ownership. It did not repeat live-account validation
-> of every protocol claim. Verification remains partial.
 
 # Conversation Cache Lifecycle
 
@@ -48,8 +44,8 @@ persistence before clearing their acknowledgement or reporting a page saved. A f
 does not poison subsequent queue entries. Delayed list/snapshot metadata cannot
 clear a newer locally acknowledged turn's running status.
 
-This serializes index changes across extension contexts; it does not make body,
-metadata, and continuation backups one atomic multi-key transaction. Import's
+This queue serializes index updates across extension contexts; body snapshots,
+metadata, and continuation backups are written as separate storage keys. Import's
 index merge reads the latest index inside that owner, while other imported keys
 retain the idle-use requirement below. Local Box records and remote binding
 snapshots have separate identities; cross-provider binding generations prevent
@@ -95,8 +91,8 @@ it does not retain prompts, answers or credentials. The background is its sole
 writer and serializes submission, page checks and recovery. It has no expiry
 that silently releases an uncertain write. The [Gemini contract](gemini-web.md)
 owns its checked-document and explicitly unconfirmed recovery paths; neither
-replays the old request. Clearing browser extension storage also clears this
-local protection and cannot prove an old upstream write failed.
+replays the old request. Clearing browser extension storage removes local protection records without
+canceling or confirming any upstream write.
 
 ## Long conversations
 
@@ -112,7 +108,8 @@ A 502, timeout, or Stop preserves successful pages. A subsequent read/body retry
 
 Only an unavailable initial pagination endpoint (HTTP 404/405) falls back to the legacy singular `/backend-api/conversation/:id` full-tree request. Auth errors, HTTP 429/502, and later-page failures do not trigger a full-tree fallback.
 
-Native pages cover **the current branch**, including messages carrying version indicators; those indicators do not mean that every alternate branch was downloaded. Legacy full-tree snapshots retain their original mapping. The formatted history, library viewer, Markdown export, and settings statistics distinguish partial snapshots and current-branch coverage. Incomplete snapshots remain eligible for body backup even if the list update time is unchanged. Message traversal uses cycle detection without the former 256-node cutoff.
+Native pages cover **the current branch**, including version indicators;
+alternate branches are fetched on demand rather than downloaded upfront. Legacy full-tree snapshots retain their original mapping. The formatted history, library viewer, Markdown export, and settings statistics distinguish partial snapshots and current-branch coverage. Incomplete snapshots remain eligible for body backup even if the list update time is unchanged. Message traversal uses cycle detection without the former 256-node cutoff.
 
 API reads with `userMessageId` or `assistantMessageId` select the requested branch using the native `include_message_id` parameter on the initial page. An explicit assistant ID takes precedence when both IDs are supplied, so regenerated answers remain selectable. A cache missing either requested ID is refreshed rather than reused, and cursor restarts preserve the selection. Anchored pages that exclude the server's current node do not replace the shared current-branch cache.
 
@@ -182,7 +179,9 @@ For one conversation, open **ChatGPT History Backup** in the ChatGPT Web setting
 
 - **Browser Storage**: The cache is stored in `Browser.storage.local`. If the browser's local storage is cleared, the cache will be lost.
 - **Data Freshness**: While sync intervals and event-driven invalidation help, the cache may still be out of sync if changes occur in another browser tab or on another device.
-- **Concurrent Import**: Import reads the existing cache and writes its merged result in batches. Import while history synchronization, content backup, and chats that update the cache are idle: a write between that read and the import write can be overwritten, including a newer body snapshot or continuation record. Index merges separately use the background owner described above. Import is not an atomic transaction across all keys; retain the original volume files if a write fails. This limitation concerns the local cache, not deletion of conversations on ChatGPT's server.
+- **Concurrent Import**: Import reads the existing cache and writes its merged result in batches. Import while history synchronization, content backup, and chats that update the cache are idle: a write between that read and the import write can be overwritten, including a newer body snapshot or continuation record. Index merges separately use the background owner described above. Import writes keys in batches rather than one atomic transaction, so keep the
+original volume files if a write fails; remote conversations on ChatGPT are
+unaffected.
 - **Mixed Timestamp Imports**: Index merging does not yet normalize numeric Unix timestamps and ISO dates to the same unit. Older or mixed-format backups without a newer `lastSeenAt` can prefer older titles, archive flags, or list update times. Snapshot revision comparison separately normalizes seconds and milliseconds. Retain the original backup and verify list metadata after importing such files; v4.3.2 does not fix this boundary.
 - **Performance**: File export measures records individually, then reads/writes one volume at a time, retaining the catalog and current volume. A single conversation or catalog can exceed the approximately 16 MiB target. Import and the explicit in-memory export helper still materialize their input; importing a very large cache can require substantial memory. The backup format is unchanged.
 - **API Limits**: Full sync is deliberately opt-in and RPM-limited. Use a conservative RPM and leave automatic sync off if another client already accesses the account frequently.

@@ -1,13 +1,14 @@
 import Browser from 'webextension-polyfill'
 import { getUserConfig, setUserConfig } from '../config/storage.mjs'
 import {
-  GEMINI_NATIVE_CONTRACTS,
   GEMINI_WEB_MAX_CONCURRENT,
   GEMINI_WEB_MAX_TABS,
   GEMINI_WEB_MODEL,
-  GEMINI_WEB_SELECTION,
   GEMINI_WEB_TIMEOUT_MS,
+  isGeminiWebModel,
+  resolveGeminiThinkingLevel,
 } from '../config/gemini-web.mjs'
+import { GEMINI_NATIVE_CONTRACTS } from '../services/clients/gemini-web/native-profiles.mjs'
 import { runGeminiNativeOperation } from '../services/clients/gemini-web/native-runtime.mjs'
 import { inspectGeminiPublicCompilation } from '../services/clients/gemini-web/runtime-inspection.mjs'
 import { resolveAutomaticGeminiContract } from '../services/clients/gemini-web/automatic-contract.mjs'
@@ -56,18 +57,9 @@ export function createGeminiWebService(deps = {}) {
   let stateQueue = Promise.resolve()
   let submissionQueue = Promise.resolve()
   let observedAccountPause = null
-  let storageUnavailable = false
 
   async function load() {
-    if (storageUnavailable)
-      throw new Error('Gemini safety storage is unavailable. No new write is allowed.')
-    let stored
-    try {
-      stored = await browser.storage.local.get(GEMINI_WEB_RUNTIME_KEY)
-    } catch (error) {
-      storageUnavailable = true
-      throw error
-    }
+    const stored = await browser.storage.local.get(GEMINI_WEB_RUNTIME_KEY)
     if (!stored || typeof stored !== 'object')
       throw notSent(
         'Gemini safety state could not be read. Check extension storage before sending.',
@@ -78,7 +70,6 @@ export function createGeminiWebService(deps = {}) {
         version: 2,
         tabs: [],
         holds: {},
-        hold: true,
         accountSalt: '',
         accountFingerprint: '',
       }
@@ -87,21 +78,24 @@ export function createGeminiWebService(deps = {}) {
       if (previous && (typeof previous !== 'object' || typeof previous.requestId !== 'string'))
         throw new Error('The legacy Gemini hold cannot be identified. Inspect its safety state.')
       const tab = value.tabs?.find((entry) => entry.tabId === previous?.tabId)
+      const { hold: _legacyHold, ...rest } = value
+      void _legacyHold
       value = {
-        ...value,
+        ...rest,
         version: 2,
         holds: previous
           ? { [previous.requestId]: { ...previous, binding: previous.binding || tab?.binding } }
           : {},
-        // Old native owners validate hold as an object. This deliberate v2
-        // fence makes them refuse instead of overlooking multiple protections.
-        hold: true,
       }
+    }
+    if (value && value.version === 2 && 'hold' in value) {
+      const { hold: _legacyFence, ...rest } = value
+      void _legacyFence
+      value = rest
     }
     if (
       !value ||
       value.version !== 2 ||
-      value.hold !== true ||
       !Array.isArray(value.tabs) ||
       value.tabs.length > GEMINI_WEB_MAX_TABS ||
       !value.holds ||
@@ -131,12 +125,7 @@ export function createGeminiWebService(deps = {}) {
     return structuredClone(value)
   }
   async function save(state) {
-    try {
-      await browser.storage.local.set({ [GEMINI_WEB_RUNTIME_KEY]: state })
-    } catch (error) {
-      storageUnavailable = true
-      throw error
-    }
+    await browser.storage.local.set({ [GEMINI_WEB_RUNTIME_KEY]: state })
   }
   function stateAction(change, write = false) {
     const pending = stateQueue
@@ -553,13 +542,13 @@ export function createGeminiWebService(deps = {}) {
     try {
       await enabled()
       if (
-        session.modelName !== GEMINI_WEB_SELECTION ||
+        !isGeminiWebModel(session.modelName) ||
         session.isRetry ||
         session.chatgptWebImagePointers?.length ||
         session.images?.length
       )
         throw notSent(
-          'Gemini Web supports 4 Neon / High text chat. Regeneration and attachments are not supported.',
+          'Gemini Web supports text chat. Regeneration and attachments are not supported.',
         )
       if (
         typeof session.question !== 'string' ||
@@ -610,10 +599,14 @@ export function createGeminiWebService(deps = {}) {
       }
       post(port, { session }) // binding only: not provider acceptance
       if (cancelled()) return
+      const requireThinking = resolveGeminiThinkingLevel(session.geminiWebThinkingEffortOverride)
+      const selectionRequirement = requireThinking ? { requireThinking } : {}
       const continuation = {
         conversationId: session.conversationId || '',
+        lastNativeId: session.geminiWebLastNativeId || '',
         lastServerTurnId: session.geminiWebServerTurnId || '',
         lastResponseId: session.geminiWebResponseId || '',
+        ...selectionRequirement,
       }
       const currentDocument = { ...entry, documentId: undefined }
       const inspected = await invokeHydrated(currentDocument, 'inspect', {}, cancelled)
@@ -633,10 +626,12 @@ export function createGeminiWebService(deps = {}) {
       // conversation URL. A tracked writer can reopen only after this fresh
       // account/conversation/head check; MAIN repeats the same native proof.
       continuation.verifiedReopen = !!(session.conversationId && session.geminiWebServerTurnId)
-      if (documentChanged) {
-        entry.documentId = currentDocument.documentId
-        entry.writerEpoch = (entry.writerEpoch || 0) + 1
-        await persistEntry(entry)
+      if (documentChanged || (requireThinking && inspected.thinking !== requireThinking)) {
+        if (documentChanged) {
+          entry.documentId = currentDocument.documentId
+          entry.writerEpoch = (entry.writerEpoch || 0) + 1
+          await persistEntry(entry)
+        }
         if (cancelled()) return
         const configured = await invoke(entry, 'configure', continuation)
         if (!configured.ok) throw nativeError(configured, true)
@@ -680,6 +675,7 @@ export function createGeminiWebService(deps = {}) {
         lastNativeId: session.geminiWebLastNativeId || '',
         lastServerTurnId: session.geminiWebServerTurnId || '',
         lastResponseId: session.geminiWebResponseId || '',
+        ...selectionRequirement,
       })
       if (!prepared.ok) {
         if (prepared.dispatched === false) {
@@ -694,7 +690,7 @@ export function createGeminiWebService(deps = {}) {
       if (cancelled()) return
       await checkAccountPause()
       if (cancelled()) return
-      invoked = true // executeScript failure cannot prove the native call was unsent
+      invoked = true // keep the submission hold if executeScript fails mid-call
       let result = await invoke(entry, 'send', { requestId })
       const deadline = now() + (deps.timeoutMs ?? GEMINI_WEB_TIMEOUT_MS)
       while (!cancelled()) {
@@ -814,7 +810,7 @@ export function createGeminiWebService(deps = {}) {
     }
   }
 
-  async function inspectImpl() {
+  async function inspectImpl({ rebind = false } = {}) {
     await enabled()
     let state = await stateAction((value) => value)
     const tabs = await browser.tabs.query({ url: 'https://gemini.google.com/app*' })
@@ -827,7 +823,7 @@ export function createGeminiWebService(deps = {}) {
         ok: false,
         ready: false,
         hold: holds(state).length > 0,
-        message: 'Open Gemini in this browser, sign in, and select 4 Neon / High.',
+        message: 'Open Gemini in this browser and sign in first.',
       }
     }
     if (!state.accountSalt) {
@@ -836,29 +832,58 @@ export function createGeminiWebService(deps = {}) {
         return value
       })
     }
-    const owned = state.tabs.find((item) => item.tabId === tab.id)
+    const owned = rebind ? null : state.tabs.find((item) => item.tabId === tab.id)
     const result = await invoke(
       owned
         ? { ...owned, documentId: undefined }
         : {
             tabId: tab.id,
             accountSalt: state.accountSalt,
-            accountFingerprint: state.accountFingerprint,
+            accountFingerprint: rebind ? '' : state.accountFingerprint,
           },
       'inspect',
     )
     if (result.accountBlocked) await pauseAccount(nativeError(result))
-    if (result.ok && result.ready && !state.accountFingerprint) {
+    let accountChanged = false
+    if (result.ok && result.ready && (rebind || !state.accountFingerprint)) {
       if (!/^[a-f0-9]{64}$/.test(result.accountFingerprint || ''))
         throw new Error('The Gemini account check returned no verifiable identity.')
+      accountChanged = Boolean(
+        rebind && state.accountFingerprint && state.accountFingerprint !== result.accountFingerprint,
+      )
+      if (accountChanged) {
+        // Only close idle tabs without unresolved holds; keep held tabs open on screen for user inspection.
+        const idleOldTabIds = [
+          ...state.tabs
+            .filter((item) => !reservedWriter(state, item.tabId))
+            .map((item) => item.tabId),
+          ...(state.readTab ? [state.readTab.tabId] : []),
+        ].filter((id) => id !== tab.id)
+        for (const id of idleOldTabIds) await browser.tabs.remove(id).catch(() => {})
+      }
       await mutate((value) => {
+        if (accountChanged) {
+          value.tabs = []
+          value.holds = {}
+          delete value.readTab
+        }
+        if (rebind) value.accountPause = null
         value.accountFingerprint = result.accountFingerprint
       })
+      if (rebind) observedAccountPause = null
     }
-    await setConfig({ geminiWebReady: result.ok && result.ready === true })
+    const latest = await stateAction((value) => value)
+    const effectiveReady =
+      result.ok && result.ready === true && !latest.accountPause && !observedAccountPause
+    await setConfig({ geminiWebReady: effectiveReady })
     const { accountFingerprint: _privateIdentity, ...publicResult } = result
     void _privateIdentity
-    return { ...publicResult, hold: holds(state).length > 0 }
+    return {
+      ...publicResult,
+      ready: effectiveReady,
+      hold: holds(latest).length > 0,
+      ...(rebind ? { accountChanged } : {}),
+    }
   }
   async function inspect() {
     if (maintenance || reading || activeRuns.size)
@@ -875,6 +900,59 @@ export function createGeminiWebService(deps = {}) {
       maintenance = false
     }
   }
+  async function rebindAccount() {
+    if (maintenance || reading || activeRuns.size)
+      throw new Error('Wait for active Gemini operations to finish before rebinding the account.')
+    maintenance = true
+    try {
+      const checked = await inspectImpl({ rebind: true })
+      if (!checked.ok) return checked
+      return {
+        ...checked,
+        rebound: checked.ready === true,
+        message: checked.ready
+          ? 'Gemini is now bound to the current Google account.'
+          : checked.message || 'Check the Gemini tab before sending.',
+      }
+    } finally {
+      maintenance = false
+    }
+  }
+  async function closeIdleTabs() {
+    if (maintenance || reading)
+      throw new Error('Wait for the active Gemini check to finish before closing idle tabs.')
+    maintenance = true
+    try {
+      let closedCount = 0
+      await mutate(async (state) => {
+        const kept = []
+        for (const entry of state.tabs) {
+          if (reservedWriter(state, entry.tabId)) {
+            kept.push(entry)
+            continue
+          }
+          await browser.tabs.remove(entry.tabId).catch(() => {})
+          closedCount += 1
+        }
+        state.tabs = kept
+        if (state.readTab && !reading) {
+          await browser.tabs.remove(state.readTab.tabId).catch(() => {})
+          delete state.readTab
+          closedCount += 1
+        }
+      })
+      return {
+        ok: true,
+        closedCount,
+        message:
+          closedCount > 0
+            ? `Closed ${closedCount} idle Gemini tab(s).`
+            : 'No idle Gemini tabs to close.',
+      }
+    } finally {
+      maintenance = false
+    }
+  }
   async function open() {
     await enabled()
     const state = await stateAction((value) => value)
@@ -887,24 +965,49 @@ export function createGeminiWebService(deps = {}) {
     await browser.tabs.create({ url: 'https://gemini.google.com/app', active: true })
     return { ok: true }
   }
-  async function review({ acknowledgeUnverified = false, protectedRuns = [] } = {}) {
-    if (maintenance || reading || activeRuns.size)
+  async function review({ protectedRuns = [], requestId, runId, allowAccountUnpause = true } = {}) {
+    if (maintenance || reading)
       throw new Error(
-        'Wait for the active Gemini operation to finish before allowing new requests.',
+        'Wait for the active Gemini check to finish before allowing new requests.',
       )
+    const singleTarget = !!(requestId || runId)
+    if (
+      (requestId && activeRuns.has(requestId)) ||
+      (runId && [...activeRuns.values()].some((control) => control.runId === runId))
+    )
+      throw new Error('Wait for this active Gemini request to finish before releasing it.')
+    const matchesTarget = (hold) =>
+      !singleTarget ||
+      (requestId && hold.requestId === requestId) ||
+      (runId && hold.runId === runId)
     maintenance = true
     try {
-      const checked = await inspectImpl()
-      if (!checked.ok || !checked.ready)
-        throw new Error(
-          checked.message ||
-            'Check Gemini, its model/High setting, draft and active generation before allowing new requests.',
-        )
       const state = await stateAction((value) => value)
+      const idleHolds = holds(state).filter(
+        (hold) => !activeRuns.has(hold.requestId) && matchesTarget(hold),
+      )
+      let inspectedReady = false
+      if (!activeRuns.size && !singleTarget && allowAccountUnpause !== false) {
+        const checked = await inspectImpl()
+        if (!checked.ok || !checked.ready)
+          throw new Error(
+            checked.message ||
+              'Check Gemini, its draft and active generation before allowing new requests.',
+          )
+        inspectedReady = true
+      }
       const reviewed = []
-      const targets = holds(state).map((hold) => ({ hold, native: true }))
+      const targets = idleHolds.map((hold) => ({ hold, native: true }))
       for (const record of protectedRuns) {
         const session = record.nativeRef?.session || {}
+        const targetRequestId = session.geminiWebRequestId || `unconfirmed:${record.runId}`
+        if (activeRuns.has(targetRequestId)) continue
+        if (
+          singleTarget &&
+          record.runId !== runId &&
+          (!requestId || targetRequestId !== requestId)
+        )
+          continue
         if (
           targets.some(
             ({ hold }) =>
@@ -919,7 +1022,7 @@ export function createGeminiWebService(deps = {}) {
         targets.push({
           native: false,
           hold: {
-            requestId: session.geminiWebRequestId || `unconfirmed:${record.runId}`,
+            requestId: targetRequestId,
             runId: record.runId,
             tabId: session.geminiWebTabId,
             ownerId: session.geminiWebOwnerId,
@@ -948,24 +1051,14 @@ export function createGeminiWebService(deps = {}) {
           else {
             if (result && !['GEMINI_DOCUMENT_CHANGED', 'GEMINI_TURN_CHANGED'].includes(result.code))
               throw nativeError(result)
-            // Read the CURRENT document only; never retarget a writer or Stop.
-            // Missing ownership cannot establish the old request's outcome.
             const current = await invoke({ ...entry, documentId: undefined }, 'inspect')
             if (!current.ok || !current.ready) throw nativeError(current)
           }
         }
-        if (unverified && acknowledgeUnverified !== true) {
-          return {
-            ok: false,
-            ready: true,
-            hold: true,
-            needsUnverifiedAcknowledgement: true,
-            message:
-              'The original Gemini document is unavailable or was reloaded. Inspect the old result on the website, then explicitly acknowledge that its outcome remains unconfirmed.',
-          }
-        }
         reviewed.push({ hold, unverified, native })
       }
+      let remainingHold = false
+      let accountStillPaused = false
       await submissionAction(async () => {
         await mutate((value) => {
           for (const { hold, unverified, native } of reviewed) {
@@ -979,13 +1072,15 @@ export function createGeminiWebService(deps = {}) {
               at: now(),
               outcome: unverified ? 'unconfirmed-user-reviewed' : 'document-reviewed',
             }
-            // Retire the uncertain writer binding, retaining its website page
-            // for inspection. A later append must read a fresh verified head.
+            delete value.holds[hold.requestId]
+          }
+          for (const { hold } of reviewed) {
+            const tabStillHeld = holds(value).some((other) => other.tabId === hold.tabId)
+            if (tabStillHeld) continue
             value.tabs = value.tabs.filter(
               (item) =>
                 item.tabId !== hold.tabId || (hold.ownerId && item.ownerId !== hold.ownerId),
             )
-            delete value.holds[hold.requestId]
           }
           value.lastReview = {
             at: now(),
@@ -995,11 +1090,14 @@ export function createGeminiWebService(deps = {}) {
               outcome: unverified ? 'unconfirmed-user-reviewed' : 'document-reviewed',
             })),
           }
-          value.accountPause = null
+          if (inspectedReady) value.accountPause = null
+          remainingHold = holds(value).length > 0
+          accountStillPaused = !!value.accountPause
         })
-        observedAccountPause = null
+        if (inspectedReady) observedAccountPause = null
+        accountStillPaused = accountStillPaused || !!observedAccountPause
       })
-      return { ok: true, ready: true, hold: false }
+      return { ok: true, ready: !accountStillPaused, hold: remainingHold }
     } catch (error) {
       await pauseAccount(error)
       throw error
@@ -1222,6 +1320,8 @@ export function createGeminiWebService(deps = {}) {
   return {
     run,
     inspect,
+    rebindAccount,
+    closeIdleTabs,
     open,
     review,
     listModels,

@@ -21,7 +21,7 @@ function SegmentedControl({
       aria-label={ariaLabel}
       className={cn('inline-flex gap-1 p-1 bg-secondary/60 rounded-lg', className)}
     >
-      {options.map((option) => {
+      {options.map((option, index) => {
         const Icon = option.icon
         const isActive = value === option.value
         return (
@@ -30,8 +30,23 @@ function SegmentedControl({
             type="button"
             role="tab"
             aria-selected={isActive}
+            aria-label={!showLabels && option.label ? option.label : undefined}
             title={!showLabels && option.label ? option.label : undefined}
             onClick={() => onChange(option.value)}
+            onKeyDown={(event) => {
+              if (!options.length) return
+              let nextIndex = -1
+              if (event.key === 'ArrowRight') nextIndex = (index + 1) % options.length
+              else if (event.key === 'ArrowLeft')
+                nextIndex = (index - 1 + options.length) % options.length
+              else if (event.key === 'Home') nextIndex = 0
+              else if (event.key === 'End') nextIndex = options.length - 1
+              if (nextIndex < 0) return
+              event.preventDefault()
+              onChange(options[nextIndex].value)
+              const tabs = event.currentTarget.parentElement?.querySelectorAll('[role="tab"]')
+              tabs?.[nextIndex]?.focus()
+            }}
             className={cn(
               'flex flex-1 items-center justify-center gap-1.5 rounded-md font-medium transition-all whitespace-nowrap',
               size === 'sm' ? 'px-2 py-1.5 text-xs' : 'px-3 py-2 text-sm',

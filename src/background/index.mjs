@@ -27,7 +27,6 @@ import { registerCommands } from './commands.mjs'
 import { executeApi as executeApiFromRegistry } from './providers/registry.mjs'
 import { appendChatgptWebDebugLog } from './chatgpt-proxy-service.mjs'
 import {
-  registerExecuteApi,
   hasActiveChatgptWebSessionRequests,
   syncChatgptWebConversationCacheWithFallback,
   stopChatgptWebConversationCacheSyncWithFallback,
@@ -80,10 +79,6 @@ const providerCtx = {
 async function executeApi(session, port, config) {
   await executeApiFromRegistry(session, port, config, providerCtx)
 }
-
-// chatgpt-proxy-service drives executeApi for the conversation create/send
-// flows; register the reference once at startup to break the import cycle.
-registerExecuteApi(executeApi)
 
 // --- chatgpt-web first-run detection (roadmap D / D-15) --------------------
 //
@@ -173,6 +168,10 @@ Browser.alarms?.onAlarm.addListener((alarm) => {
   if (alarm?.name !== CHATGPT_WEB_HISTORY_SYNC_ALARM) return
   void (async () => {
     const config = await getUserConfig().catch(() => defaultConfig)
+    if (config.chatgptWebEnabled === false || config.chatgptWebHistorySyncEnabled !== true) {
+      await Browser.alarms.clear(CHATGPT_WEB_HISTORY_SYNC_ALARM)
+      return
+    }
     if (
       config.chatgptWebHistorySyncOnlyWhenIdle !== false &&
       hasActiveChatgptWebSessionRequests()
@@ -193,6 +192,7 @@ const storageChanges = Browser.storage?.onChanged || Browser.storage?.local?.onC
 storageChanges?.addListener((changes) => {
   if (!changes) return
   const schedulingKeys = [
+    'chatgptWebEnabled',
     'chatgptWebHistorySyncEnabled',
     'chatgptWebHistoryAutoSyncMode',
     'chatgptWebHistorySyncIntervalHours',
@@ -202,12 +202,15 @@ storageChanges?.addListener((changes) => {
     changes.chatgptWebConversationMeta?.oldValue?.safetyLock?.reason !==
       changes.chatgptWebConversationMeta?.newValue?.safetyLock?.reason
   if (!schedulingKeys.some((key) => key in changes) && !safetyLockChanged) return
-  if (changes.chatgptWebHistorySyncEnabled?.newValue !== false) {
-    void ensureChatgptWebConversationSyncAlarm({ replaceExisting: true })
+  if (
+    changes.chatgptWebEnabled?.newValue === false ||
+    changes.chatgptWebHistorySyncEnabled?.newValue === false
+  ) {
+    void stopChatgptWebConversationCacheSyncWithFallback()
+    void Browser.alarms?.clear?.(CHATGPT_WEB_HISTORY_SYNC_ALARM)
     return
   }
-  void stopChatgptWebConversationCacheSyncWithFallback()
-  void Browser.alarms?.clear?.(CHATGPT_WEB_HISTORY_SYNC_ALARM)
+  void ensureChatgptWebConversationSyncAlarm({ replaceExisting: true })
 })
 
 void ensureChatgptWebConversationSyncAlarm()
@@ -277,6 +280,7 @@ async function fetchGrokProbeOnTab(tabId) {
 registerGrokProbe({
   cookiesApi: Browser.cookies,
   tabsApi: Browser.tabs,
+  storageApi: Browser.storage,
   fetchImpl: typeof fetch === 'function' ? fetch.bind(globalThis) : undefined,
   fetchOnTab: fetchGrokProbeOnTab,
   setUserConfig,
@@ -292,6 +296,7 @@ registerProtocolProbe({
   fetchImpl: typeof fetch === 'function' ? fetch.bind(globalThis) : undefined,
   storageApi: Browser.storage.local,
   notificationsApi: Browser.notifications,
+  getUserConfig,
 })
 
 // --- startup --------------------------------------------------------------

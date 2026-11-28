@@ -63,11 +63,39 @@ function run(action, content, responses, extras = {}) {
     files = extras.files || new Map()
   const draft = { content, update: vi.fn() },
     app = { displayErrorMessage: vi.fn(), displaySuccessMessage: vi.fn() }
+  const prompts = []
+  const Prompt = extras.promptAccept
+    ? {
+        create() {
+          const item = { title: '', message: '', buttons: [], buttonPressed: '' }
+          prompts.push(item)
+          return {
+            set title(v) {
+              item.title = v
+            },
+            set message(v) {
+              item.message = v
+            },
+            addButton(label) {
+              item.buttons.push(label)
+            },
+            show() {
+              item.buttonPressed = '清除旧标记'
+              return true
+            },
+            get buttonPressed() {
+              return item.buttonPressed
+            },
+          }
+        },
+      }
+    : undefined
   let error
   try {
     const runtime = vm.createContext({
       draft,
       app,
+      ...(Prompt ? { Prompt } : {}),
       Credential: draftsCredential,
       HTTP: {
         create: () => ({
@@ -102,7 +130,7 @@ function run(action, content, responses, extras = {}) {
   } catch (caught) {
     error = caught
   }
-  return { draft, requests, error, files, app }
+  return { draft, requests, error, files, app, prompts }
 }
 const ok = (payload, statusCode = 200) => ({ success: true, statusCode, responseData: payload })
 const job = (content) =>
@@ -423,4 +451,19 @@ it('keeps the next photos without replacing an acknowledged pending turn', () =>
   expect(result.error.message).toContain('still pending')
   expect(visible(result.draft.content)).toContain('Next lunch')
   expect(visible(result.draft.content)).toContain(photo.id)
+})
+it('prompts to clear a >7d expired photo operation while preserving attached photos and question text', () => {
+  const first = run(3, note('Expired lunch'), [ok({ phase: 'sending' }, 202)])
+  const expiredContent = first.draft.content.replace(
+    /"createdAt":"[^"]+"/,
+    `"createdAt":${JSON.stringify(new Date(Date.now() - 8 * 86_400_000).toISOString())}`,
+  )
+  const cleared = run(3, expiredContent, [], { promptAccept: true })
+  expect(cleared.error).toBeUndefined()
+  expect(cleared.requests).toEqual([])
+  expect(cleared.prompts).toHaveLength(1)
+  expect(cleared.draft.content).not.toContain('photo-operation:')
+  expect(cleared.draft.content).not.toContain('photo-status:')
+  expect(visible(cleared.draft.content)).toContain('Expired lunch')
+  expect(visible(cleared.draft.content)).toContain(photo.id)
 })

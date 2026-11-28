@@ -178,7 +178,6 @@ describe('Drafts engine prefix routing at the generated action boundary', () => 
         respond: (request, draft, saves) => {
           expect(saves.length).toBeGreaterThan(0)
           const header = meta(draft.content)
-          expect(header.gatewayUrl).toBe('http://127.0.0.1:18080')
           expect(header.version).toBe(gemini ? 3 : 2)
           if (gemini) {
             expect(header.pending.request).toEqual(request.data)
@@ -421,7 +420,7 @@ describe('Drafts engine prefix routing at the generated action boundary', () => 
     expect(recovered.draft.content).toContain(':c Future question')
   })
 
-  it('refuses to recover or send a saved operation through another gateway', () => {
+  it('follows the current gateway URL across devices when checking an existing note', () => {
     const pending = run('send', ':g Original question').draft.content
     const credential = {
       create: () => ({
@@ -429,12 +428,13 @@ describe('Drafts engine prefix routing at the generated action boundary', () => 
         getValue: (name) => (name === 'baseUrl' ? 'http://other-host:18080' : 'synthetic-token'),
       }),
     }
-    for (const action of ['get', 'send']) {
-      const result = run(action, pending, { credential })
-      expect(result.error?.message).toContain('different gateway')
-      expect(result.requests).toEqual([])
-      expect(result.draft.content).toBe(pending)
-    }
+    const result = run('get', pending, {
+      credential,
+      respond: () => ok({ engineId: 'geminiweb', runId: 'run-one', phase: 'running' }),
+    })
+    expect(result.error).toBeUndefined()
+    expect(result.requests).toHaveLength(1)
+    expect(result.requests[0].url).toBe('http://other-host:18080/runs/run-one')
   })
 
   it('collects an actual pre-migration v3 pending fixture through common Get, retaining its original run and future reply', () => {

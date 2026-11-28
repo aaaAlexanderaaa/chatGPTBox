@@ -9,7 +9,7 @@ export const MAX_CHATGPT_WEB_SESSION_SNAPSHOTS = 200
 export const MAX_CHATGPT_WEB_API_THREADS = 100
 
 async function getBrowserStorage() {
-  const { default: Browser } = await import('webextension-polyfill')
+  const { default: Browser } = await import(/* webpackMode: "eager" */ 'webextension-polyfill')
   return Browser.storage.local
 }
 

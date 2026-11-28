@@ -60,7 +60,11 @@
   --border: #425147;
   --muted-foreground: #a1b2a6;
   --secondary: #2d3931;
-  --primary-foreground: #11221a;
+  --primary: #4db88f;
+  --primary-foreground: #0c1f17;
+}
+[data-chatgptbox-assistant][data-theme='dark'] .box-assistant-error {
+  color: #fbbf24;
 }
 .box-assistant * {
   box-sizing: border-box;
@@ -311,15 +315,4 @@
     max-height: calc(100vh - 24px);
     max-height: calc(100dvh - 24px);
   }
-}
-
-[data-chatgptbox-assistant] .box-assistant-extra-consent {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-}
-[data-chatgptbox-assistant] .box-assistant-extra-consent input[type='checkbox'] {
-  width: auto;
-  flex: none;
-  margin-top: 4px;
 }

@@ -20,7 +20,8 @@ export function scanPaste(text, rules = [], namespace = 'local') {
   if (typeof text !== 'string' || text.length > PASTE_LIMITS.chars)
     return {
       complete: false,
-      reason: 'Paste is too long. Split it into parts of at most 20000 characters.',
+      reason:
+        'Paste exceeds 20,000 characters and was not scanned. Split it into smaller parts, or insert the original plain text once below.',
     }
   if (!/^[a-z0-9-]{1,40}$/i.test(namespace))
     return { complete: false, reason: 'The local check could not start. Paste again.' }
@@ -52,7 +53,7 @@ export function scanPaste(text, rules = [], namespace = 'local') {
           start: match.index,
           end: match.index + match[0].length,
           kind,
-          locked: kind === 'secret',
+          locked: false,
         })
       check()
     }
@@ -89,14 +90,14 @@ export function scanPaste(text, rules = [], namespace = 'local') {
     const identities = new Map(),
       counts = {}
     const matches = groups.map(({ start, end, items }, id) => {
-      const locked = items.some((item) => item.locked)
+      const hasSecret = items.some((item) => item.kind === 'secret')
       const own = items.filter((item) => item.kind === 'custom')
-      const usesRule = !locked && own.length === 1 && own[0].start === start && own[0].end === end
-      const conflict = !locked && own.length > 0 && !usesRule
-      const kind = locked ? 'secret' : own.length ? 'custom' : items[0].kind
+      const usesRule = !hasSecret && own.length === 1 && own[0].start === start && own[0].end === end
+      const conflict = !hasSecret && own.length > 0 && !usesRule
+      const kind = hasSecret ? 'secret' : own.length ? 'custom' : items[0].kind
       let replacement = '[SECRET REMOVED]'
       if (usesRule) replacement = own[0].replacement
-      else if (!locked) {
+      else if (!hasSecret) {
         const key = kind + ':' + text.slice(start, end)
         if (!identities.has(key)) identities.set(key, (counts[kind] = (counts[kind] || 0) + 1))
         replacement = '[' + kind.toUpperCase() + '_' + namespace + '_' + identities.get(key) + ']'
@@ -106,7 +107,7 @@ export function scanPaste(text, rules = [], namespace = 'local') {
         end,
         id,
         kind,
-        locked,
+        locked: false,
         replacement,
         conflict,
         ruleIndexes: own.map((item) => item.ruleIndex),
@@ -147,20 +148,31 @@ export function redactPaste(text, matches, selected = matches.map((item) => item
   )
     throw new Error('Invalid review selection.')
   const ids = new Set(selected)
+  const allowedSecretSpans = []
   let output = '',
     offset = 0
   for (const item of matches) {
-    if (!item.locked && !ids.has(item.id)) continue
-    output += text.slice(offset, item.start) + item.replacement
+    output += text.slice(offset, item.start)
+    if (ids.has(item.id)) {
+      output += item.replacement
+    } else {
+      const start = output.length
+      output += text.slice(item.start, item.end)
+      if (item.kind === 'secret') allowedSecretSpans.push([start, output.length])
+    }
     offset = item.end
   }
   output += text.slice(offset)
   if (output.length > PASTE_LIMITS.outputChars)
     throw new Error('Replacement output is too large. Simplify the rules or paste a smaller part.')
-  // Audit the actual selected result, including new secrets formed at replacement boundaries.
-  if (secretPattern().test(output))
-    throw new Error(
-      'The candidate contains a known key or token. Change the rules or selection before inserting.',
-    )
+  for (const found of output.matchAll(secretPattern())) {
+    const start = found.index,
+      end = start + found[0].length
+    const allowed = allowedSecretSpans.some(([s, e]) => s <= start && end <= e)
+    if (!allowed)
+      throw new Error(
+        'The candidate contains a known key or token. Change the rules or selection before inserting.',
+      )
+  }
   return output
 }

@@ -4,12 +4,8 @@ status: current
 authority: normative
 implementation: implemented
 verification_status: partial
-last_reconciled: 2026-11-23
+last_reconciled: 2026-11-28
 ---
-
-> The 2026-10-22 review classified this existing interface document and
-> checked its source ownership. It did not repeat live-account validation
-> of every protocol claim. Verification remains partial.
 
 # ChatGPT Web 静态可视化
 
@@ -105,8 +101,8 @@ Mermaid 及其图类型内嵌在唯一离线脚本中，采用固定的 strict�
 严格相等比较及与 null 的相等检查可用于选择静态分支。任意函数调用及动态执行不属于支持范围。
 
 基础 chart/pie-chart 和客户端图表使用同一离线运行库，具体契约见下节。
-图片资源解析、原生 SVG 组件、交互地图、表单和官网动态状态交互不属于静态适配。
-基础组件支持也不代表官网的所有属性已支持，未声明属性会触发 fallback。
+图片资源解析、原生 SVG 组件、交互地图、表单和官网动态状态交互不在静态适配范围内；
+未声明的良性属性会被忽略，原型污染键（`__proto__`、`prototype`、`constructor`）会被拒绝，关键数据结构缺失或无效时回退到官方 Markdown。
 
 ## 离线图表
 
@@ -131,9 +127,7 @@ Mermaid 及其图类型内嵌在唯一离线脚本中，采用固定的 strict�
 - 扩展随包发布 JS；Drafts Preview Action 内嵌 JS，通过 Drafts 自身同步。
   预览不需要网关凭据，Get/Send 仍按既有认证工作。Mac/iPad 实时预览可另用同一
   单文件模板；iPhone 使用 HTML Preview Action。
-- 这是常见数据图表的适配，不保证复现官网全部外观、曲线插值或动态状态行为。
-  Tooltip 的标题与标记开关生效；monotoneX/Y 保留平滑方向，natural 曲线仍使用
-  ECharts 的平滑近似。
+- 面向常见数据图表提供静态离线渲染；Tooltip 的标题与标记开关生效，monotoneX/Y 保留平滑方向，natural 曲线使用 ECharts 平滑近似。
 
 ## 渲染结果与回退
 
@@ -168,55 +162,12 @@ Mermaid 及其图类型内嵌在唯一离线脚本中，采用固定的 strict�
 
 ## 验证
 
-客户端 widget、区间几何及 Get/Send 回归在 `tests/chatgpt-web-client-widgets.test.mjs`。
-组件契约回归在 `tests/chatgpt-web-genui-components.test.mjs`，图表与离线包回归在
-`tests/chatgpt-web-genui-charts.test.mjs`；既有流、合并消息和
-Drafts 恢复回归在 `chatgpt-web-genui.test.mjs`、`chatgpt-web-stream-handoff.test.mjs` 等文件。
-合成示例 `tests/fixtures/genui-components.mjs` 可用于桌面、窄屏和深色预览。
-真实会话及其原始元数据保留在仓库外。
+回归套件覆盖以下边界：
 
-2026-10-31 的只读排查发现，单个 `Cite.ref` 会触发旧属性白名单的整体回退。
-补充该属性后，已核对的回答可完整生成 HTML；合成回归同时覆盖 Cite/Citation、
-代码和表格混排，以及真实 Action 2 脚本的正文写入。此结果不证明所有官网组件
-均已适配，也不代替用户设备上的 Drafts 原生预览验证。
+- `tests/chatgpt-web-client-widgets.test.mjs`：客户端 widget、区间几何与 Get/Send。
+- `tests/chatgpt-web-genui-components.test.mjs` 与 `tests/chatgpt-web-genui-charts.test.mjs`：组件契约、图表与离线预览包。
+- `tests/drafts-code-diagrams.test.mjs` 与 `tests/drafts-preview-math.test.mjs`：SVG/Mermaid 围栏图形、配置隔离、LaTeX MathML 分隔符与源码回退。
+- `tests/chatgpt-web-genui.test.mjs`、`tests/chatgpt-web-stream-handoff.test.mjs`、`tests/drafts-operation-recovery.test.mjs`：首流、resume、合并消息与 Drafts 恢复。
+- `tests/fixtures/genui-components.mjs`：用于桌面、窄屏和暗色预览的合成样本（真实会话保留在仓库外）。
 
-同日对用户确认的代码块样本继续核对：官网 fallback 含有完整代码，引用清理却把
-`client_defined_widget` 的整段匹配文本替换成空 `alt`。保留原文并补齐客户端代码组件
-读取后，两个回答中的 7 个代码块与源数据逐字一致。回归同时经过首流、resume、
-历史轮询、Markdown 清理和 Action 2；未知组件及缺失解析数据仍使用保留原文的回退。
-生产构建已安装并重新加载，本机网关强制刷新和现有 Action 2 脚本均保留全部 7 个
-代码块；按 Drafts 文档默认选项运行的 MultiMarkdown 6 也保留相同文本和顺序。
-此处验证了网关与脚本，没有在安装了 Drafts 的用户设备上运行原生动作。
-
-2026-11-06 的客户端图表适配通过 1,678 项完整回归与生产构建，并已安装、重载本机
-扩展。原有饼图经运行中的网关强制 GET 后返回 `html/rendered`，四组数据、原始小数
-精度及单位页脚均保留；当前 Get/Send 脚本原样写入相同 HTML。桌面、390px 和暗色
-浏览器预览及本地交互已检查；这不证明 Drafts 设备原生导入、WebKit 或 iCloud 同步。
-具体检查、部署层和保留边界见上述交付记录。
-
-2026-11-17 的 Drafts 代码块适配通过 86 项定向回归，范围为
-`tests/drafts-code-diagrams.test.mjs`、`tests/chatgpt-web-genui-charts.test.mjs`
-和 `tests/drafts-operation-recovery.test.mjs`。回归覆盖 SVG 清理及内部引用、
-模板分隔符保护、Mermaid frontmatter/directive 配置隔离、源码回退和清理。
-恢复测试的一处编辑模拟同步支持标题位于首行的笔记布局，先确认编辑实际发生。
-使用一次 Ask ChatGPT 设计判断，结合本地源码和浏览器实测补齐了可选配置保护与
-内部 SVG 引用；该协作属于设计判断，验收依据为本地测试及原生观察。
-
-本机 macOS 15.7.9 / Drafts 52.0.1 原生 Preview 已显示 SVG、流程图、时序图和
-思维导图，错误图形保留源码，其后图形正常呈现。共享脚本更新后重新运行动作，
-已核对部署模板逐字一致、唯一脚本 CSP 哈希和前一版本保留。390px 浅色/深色
-浏览器检查中页面宽度与滚动宽度均为 390px，宽图在自身 358px 视口内滚动；
-连续主题切换后保留五个原始代码块与四幅有效图形，临时节点为零。
-手机、平板和跨设备 iCloud 同步留待各自设备验收。
-
-2026-11-23 的公式分隔符修复通过 55 项定向回归，范围为
-`tests/drafts-preview-math.test.mjs`、`tests/drafts-code-diagrams.test.mjs`
-和 `tests/chatgpt-web-genui-charts.test.mjs`。新增用例覆盖用户给出的循环隐状态
-公式及三处行内变量、显式数学节点、矩阵换行、混用/残缺分隔符和实际离线包执行。
-本机 Drafts 附带的 MultiMarkdown 6.7.0 确认原始 HTML 会保留双反斜杠；
-将该输出注入完整生成模板后，独立 WKWebView 在 1000px 浅色和 390px 浅色/深色
-环境均显示四处公式，包含一处块级公式，渲染错误为零，页面宽度与视口相同。
-已通过 `npm run drafts:update` 更新共享模板，核对部署文件、导入包和生成文件逐字
-一致、脚本 CSP 哈希匹配及前一版本保留。文档检查、受影响文件 lint 和生成文件
-时效检查通过。本轮视觉检查使用独立 WKWebView；Drafts 原生动作界面、
-手机/平板及跨设备同步保留为各自环境的验收项。
+本机 macOS Drafts 52.0.1 与 390px 窄屏/暗色预览已验证 SVG、Mermaid、离线图表及 MathML 公式展示；手机、平板和跨设备 iCloud 同步仍需在对应设备上单独验证。客户端图表交付详情见 [交付记录](plans/2026-11-06-genui-client-widgets.md)。

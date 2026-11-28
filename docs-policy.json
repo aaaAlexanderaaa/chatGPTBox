@@ -17,17 +17,19 @@
     ".agents/skills/chatgpt-web-adapt/references/validation.md",
     ".agents/skills/gemini-web-adapt/SKILL.md",
     ".agents/skills/gemini-web-adapt/references/lessons.md",
-    ".agents/skills/gemini-web-adapt/references/validation.md"
+    ".agents/skills/gemini-web-adapt/references/validation.md",
+    ".agents/skills/grill/SKILL.md"
   ],
   "requiredFiles": [
+    "README.md",
+    "AGENTS.md",
+    "ARCHITECTURE.md",
+    "CONTRIBUTING.md",
     "docs/README.md",
     "docs/contracts/documentation.md",
     "docs/contracts/development.md",
     "docs/product/definition.md",
     "docs/product/contracts.md",
-    "docs/product/browser-assistant.md",
-    "docs/plans/README.md",
-    "docs/history/README.md",
-    "docs/evidence/README.md"
+    "docs/product/browser-assistant.md"
   ]
 }

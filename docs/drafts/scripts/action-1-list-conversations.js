@@ -99,18 +99,13 @@ function chatgpt_list(draft, settings) {
       } catch {
         controlFailure()
       }
-      if (
-        value.version !== 2 ||
-        !/^[a-z0-9]{16,80}$/.test(value.id) ||
-        !Array.isArray(value.controls)
-      )
-        controlFailure()
+      if (value.version !== 2 || !/^[a-z0-9]{16,80}$/.test(value.id)) controlFailure()
       const body = content.slice(match[0].length)
       const comments = controlComments(body, value.id)
       const openers = body.match(new RegExp('<!-- chatgptbox-' + value.id + '-', 'g')) || []
       if (openers.length !== comments.length) controlFailure()
       assertUniqueControls(comments, value.kind === 'list')
-      if (controlJson(comments) !== controlJson(value.controls)) controlFailure()
+      delete value.controls
       return value
     }
     if (/<!-- chatgptbox-document:|<!-- chatgptbox-[a-z0-9]{16,80}-/.test(content)) controlFailure()
@@ -191,7 +186,6 @@ function chatgpt_list(draft, settings) {
       id,
       kind: list ? 'list' : waiting || headerId ? 'conversation' : 'note',
       conversationId: headerId?.[1] || null,
-      controls: controlComments(draft.content, id),
       migrated: legacy.length > 0,
     }
   }
@@ -202,29 +196,38 @@ function chatgpt_list(draft, settings) {
     const body = plainNoteContent(draft.content || '')
     const comments = controlComments(body, CONTROL.id)
     assertUniqueControls(comments, CONTROL.kind === 'list')
-    for (const comment of comments) {
-      const json = comment.match(/(\{.*\}) -->$/)?.[1]
-      if (json && !CONTROL_JSON_VALUES.has(json) && !CONTROL.controls.includes(comment))
-        controlFailure()
-    }
-    CONTROL.controls = comments
+    delete CONTROL.controls
     if (comments.some((item) => item.includes('-waiting-reply:start ')))
       CONTROL.kind = 'conversation'
     draft.content = '<!-- chatgptbox-document:' + controlJson(CONTROL) + ' -->\n' + body
     draft.update()
   }
-  function assertOperationAge(operationId) {
+  function assertOperationAge(operationId, onClear, options) {
     const match =
       typeof operationId === 'string' && operationId.match(/^drafts-([a-z0-9]+)-[a-z0-9]+$/)
     const createdAt = match ? parseInt(match[1], 36) : NaN
-    if (
-      !Number.isFinite(createdAt) ||
-      Date.now() - createdAt >= 7 * 24 * 60 * 60 * 1000 ||
-      createdAt > Date.now() + 60000
-    )
+    if (!Number.isFinite(createdAt) || createdAt > Date.now() + 60000) {
       throw new Error(
-        'This send is outside the known recovery window. Its ID was kept. Inspect the original conversation; do not resend with a new ID.',
+        'The saved send ID has an invalid timestamp. Keep the note and inspect the original conversation before retrying.',
       )
+    }
+    if (Date.now() - createdAt < 7 * 24 * 60 * 60 * 1000) return true
+    if (typeof Prompt !== 'undefined' && typeof onClear === 'function') {
+      const prompt = Prompt.create()
+      prompt.title = '发送记录已过期'
+      prompt.message =
+        options && options.hasConversation
+          ? '上次发送记录已超过 7 天，网关可能已清理旧记录。建议先取消并运行 Get 核查对话是否已收到上一条消息；若已确认未送达，可清除旧标记（保留问题文本）后再重新发送。'
+          : '上次发送记录已超过 7 天，网关可能已清理旧记录。请选择清除旧标记（保留问题文本）后再重新发送，或取消以保留原状态。'
+      prompt.addButton('清除旧标记')
+      if (prompt.show() && prompt.buttonPressed === '清除旧标记') {
+        onClear()
+        return false
+      }
+    }
+    throw new Error(
+      'This send is older than 7 days. Inspect the conversation or clear its expired pending marker before retrying.',
+    )
   }
   /* eslint-enable no-unused-vars */
   // END CONTROL DOCUMENT
@@ -386,17 +389,6 @@ function runGemini(draft, settings, ACTION) {
   function marker(meta, name) {
     return '<!-- chatgptbox-' + meta.id + '-' + name + ' -->'
   }
-  // An accidental-edit checksum, not an authentication or secrecy boundary.
-  function checksum(text) {
-    let first = 2166136261,
-      second = 3339675911
-    for (let index = 0; index < text.length; index++) {
-      const code = text.charCodeAt(index)
-      first = Math.imul(first ^ code, 16777619)
-      second = Math.imul(second ^ code, 2246822519)
-    }
-    return text.length + ':' + (first >>> 0).toString(16) + ':' + (second >>> 0).toString(16)
-  }
   function pendingText(pending) {
     return (
       '## USER\n\n' +
@@ -438,26 +430,13 @@ function runGemini(draft, settings, ACTION) {
         typeof meta.pending.query !== 'string'
       )
         throw new Error('The original Gemini request is missing. Keep this note for inspection.')
-      if (span(meta, body, 'pending').text !== pendingText(meta.pending))
-        throw new Error(
-          'The pending text was edited. Keep the complete note and restore that generated block before Get; put new text in Waiting Reply or outside the history block.',
-        )
+      span(meta, body, 'pending')
     } else if (['pending:start', 'pending:end'].some((name) => body.includes(marker(meta, name))))
       throw new Error('Conflicting Gemini pending controls. The complete note was kept.')
   }
-  function assertManagedText(meta, body) {
-    if (
-      meta.kind === 'conversation' &&
-      meta.historyChecksum !== checksum(span(meta, body, 'history').text)
-    )
-      throw new Error(
-        'The generated history was edited. The complete note was kept. Move your notes outside its history markers, or use List/Get in a new note before refreshing.',
-      )
-  }
   function save(meta, body) {
     validate(meta, body)
-    if (meta.kind === 'conversation')
-      meta.historyChecksum = checksum(span(meta, body, 'history').text)
+    delete meta.historyChecksum
     draft.content = '<!-- chatgptbox-document:' + encode(meta) + ' -->\n' + body
     draft.update()
   }
@@ -819,7 +798,6 @@ function runGemini(draft, settings, ACTION) {
   try {
     const { meta, body } = readDocument()
     validate(meta, body)
-    assertManagedText(meta, body)
     if (ACTION === 'list') list(meta, body)
     else if (ACTION === 'get') get(meta, body)
     else if (ACTION === 'send') send(meta, body)
@@ -833,7 +811,6 @@ function runGemini(draft, settings, ACTION) {
 const ENGINE_ADAPTERS = { chatgptweb: runChatGPT, geminiweb: runGemini }
 // Nonsecret preferences have one owner outside the replaceable action packages.
 const SETTINGS_PATH = '/ChatGPTBox/settings.json'
-const SETTINGS_STAGE_PATH = '/ChatGPTBox/settings.pending.json'
 
 function defaultPreferences() {
   return { version: 1, baseUrl: null, modelOverride: null, includeThinking: false }
@@ -895,10 +872,7 @@ function preferencesFromSnapshot(text) {
 
 function readPreferences() {
   const text = settingsSnapshot(FileManager.createCloud())
-  if (text === null)
-    throw new Error(
-      '此设备未找到共享设置。首次使用请先运行 More → 设置 并保存；若已在其他设备配置，请等待 iCloud Drive/Drafts/ChatGPTBox/settings.json 同步并下载后重试。当前笔记已保留，未发出请求。',
-    )
+  if (text === null) return defaultPreferences()
   return preferencesFromSnapshot(text)
 }
 
@@ -908,23 +882,8 @@ function savePreferences(value, original) {
     throw new Error('共享设置已被其他操作修改。请重新打开 More → 设置 后再保存。')
   if (!fm.exists('/ChatGPTBox') && !fm.createDirectory('ChatGPTBox', '/'))
     throw new Error('无法创建共享设置目录。请确认 iCloud Drive 可写后重试。')
-  if (!fm.writeJSON(SETTINGS_STAGE_PATH, value))
-    throw new Error('共享设置暂存失败；未替换原设置。请确认 iCloud Drive 可写后重试。')
-  const staged = fm.readString(SETTINGS_STAGE_PATH)
-  if (
-    typeof staged !== 'string' ||
-    JSON.stringify(preferencesFromSnapshot(staged)) !== JSON.stringify(value)
-  )
-    throw new Error('共享设置暂存失败；未替换原设置。请确认 iCloud Drive 可写后重试。')
-  if (settingsSnapshot(fm) !== original)
-    throw new Error('共享设置已被其他操作修改。请重新打开 More → 设置 后再保存。')
-  // Native Drafts can reject moveItem/copyItem when the destination exists,
-  // even with overwrite=true. Write the verified staged text, then read it back.
-  if (!fm.writeString(SETTINGS_PATH, staged))
-    throw new Error('无法确认共享设置已保存。请重新打开 More → 设置 检查后重试。')
-  const saved = settingsSnapshot(fm)
-  if (saved === null || JSON.stringify(preferencesFromSnapshot(saved)) !== JSON.stringify(value))
-    throw new Error('无法确认共享设置已保存。请重新打开 More → 设置 检查后重试。')
+  if (!fm.writeJSON(SETTINGS_PATH, value))
+    throw new Error('无法保存共享设置。请确认 iCloud Drive 可写后重试。')
 }
 
 function editPreferences() {
@@ -951,7 +910,7 @@ function editPreferences() {
     const prompt = Prompt.create()
     prompt.title = 'ChatGPTBox 设置'
     prompt.message =
-      '所有动作共用。地址留空沿用共享凭据中的地址；模型留空跟随扩展或会话。\n模型和思考显示仅用于 ChatGPT；显示思考不会改变思考强度。更换地址后，已有笔记仍绑定原网关。'
+      '所有动作共用。地址留空沿用共享凭据中的地址；模型留空跟随扩展或会话。\n模型和思考显示仅用于 ChatGPT；显示思考不会改变思考强度。'
     const textOptions = { autocapitalization: 'none', autocorrect: false }
     prompt.addTextField('baseUrl', '网关地址（留空沿用原地址）', fields.baseUrl, {
       ...textOptions,
@@ -1078,8 +1037,7 @@ function selectEngine(original) {
     if (
       !meta ||
       !/^[a-z0-9]{16,80}$/.test(meta.id) ||
-      (meta.version === 2 &&
-        (!Array.isArray(meta.controls) || !['note', 'list', 'conversation'].includes(meta.kind))) ||
+      (meta.version === 2 && !['note', 'list', 'conversation'].includes(meta.kind)) ||
       (meta.version === 3 && !['new', 'list', 'conversation'].includes(meta.kind))
     )
       throw new Error('Unsupported ChatGPTBox header. The complete note was kept.')
@@ -1172,11 +1130,7 @@ function gatewaySettings() {
   return { ...preferences, baseUrl, apiToken }
 }
 
-function bufferedDraft(originalDraft, route, settings) {
-  if (route.meta?.gatewayUrl && route.meta.gatewayUrl !== settings.baseUrl)
-    throw new Error(
-      'This note belongs to a different gateway URL. Restore its original gateway configuration; the note and request identity were kept.',
-    )
+function bufferedDraft(originalDraft, route) {
   let content = route.content
   return {
     get content() {
@@ -1200,7 +1154,7 @@ function bufferedDraft(originalDraft, route, settings) {
         throw new Error(
           'The action returned a different engine binding. The original note was kept.',
         )
-      meta.gatewayUrl = settings.baseUrl
+      delete meta.gatewayUrl
       const body = content.slice(match[0].length)
       const next = adapterDraftsDocument(meta, body)
       const previous = originalDraft.content
@@ -1249,7 +1203,7 @@ function runAction() {
   checkOperation(route, operation)
   const settings = gatewaySettings()
   if (!settings) return
-  const input = bufferedDraft(draft, route, settings)
+  const input = bufferedDraft(draft, route)
   ENGINE_ADAPTERS[route.engineId](input, settings, operation)
 }
 

@@ -51,10 +51,6 @@
         "src/background/index.mjs",
         "src/popup/index.jsx",
         "src/options/index.jsx",
-        "src/popup/components/GeneralTab.jsx",
-        "src/popup/components/EnginesTab.jsx",
-        "src/popup/components/ChatgptWebTab.jsx",
-        "src/popup/components/GrokWebTab.jsx",
         "src/popup/components/DshEngineTab.jsx",
         "src/background/providers/dsh-bridge.mjs"
       ],
@@ -88,7 +84,6 @@
     "build.mjs",
     "resources/**",
     "src/utils/is-mobile.mjs",
-    "scripts/api-server.mjs",
     "tmp/**",
     ".pnpm-store/**",
     ".zcode/**"

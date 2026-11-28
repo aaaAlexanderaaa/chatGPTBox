@@ -65,13 +65,6 @@ export const WEB_ENGINE_DEFINITIONS = Object.freeze([
       'chatgptweb.message.feedback',
     ],
     externalExtensionOperations: chatgptExternalResources,
-    legacyExternalOperations: [
-      Op.Generate,
-      Op.Append,
-      Op.ReadConversation,
-      Op.ListConversations,
-      ...chatgptExternalResources,
-    ],
   },
   {
     id: 'grokweb',
@@ -95,12 +88,11 @@ export const WEB_ENGINE_DEFINITIONS = Object.freeze([
     cancellationGuarantee: 'local-observation',
     modelPolicy: 'account-catalog',
     extensionOperations: [],
-    legacyExternalOperations: [Op.Generate, Op.Append, Op.ReadConversation, Op.ListConversations],
   },
   {
     id: 'geminiweb',
     inputSchema: textInput(50000, 0),
-    parameterSchema: object({ thinkingEffort: { type: 'string', enum: ['high'] } }),
+    parameterSchema: object({ thinkingEffort: { type: 'string', enum: ['low', 'medium', 'high'] } }),
     extensionSchema: object({}),
     legacyModelPrefixes: ['gemini-'],
     label: 'Gemini Web',
@@ -122,9 +114,8 @@ export const WEB_ENGINE_DEFINITIONS = Object.freeze([
     execution: { concurrencyScope: 'engine', maxConcurrent: GEMINI_WEB_MAX_CONCURRENT },
     resultFormats: ['safe-html'],
     cancellationGuarantee: 'request-only',
-    modelPolicy: 'fixed-verified-selection',
+    modelPolicy: 'page-selection-with-default',
     extensionOperations: [],
-    legacyExternalOperations: [Op.Generate],
   },
 ])
 

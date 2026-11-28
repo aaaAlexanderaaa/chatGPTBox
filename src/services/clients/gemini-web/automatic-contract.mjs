@@ -1,38 +1,23 @@
-import references from '../../../config/gemini-code-references.json'
 import {
-  GEMINI_NATIVE_CONTRACTS,
   GEMINI_WEB_MODEL_DESCRIPTION,
   GEMINI_WEB_THINKING_LEVEL,
 } from '../../../config/gemini-web.mjs'
-import { extractNativeHashes, matchCodeReference } from './code-equivalence.mjs'
+import { GEMINI_NATIVE_CONTRACTS } from './native-profiles.mjs'
 import { discoverStructuralGeminiContract } from './structural-contract.mjs'
 
 export async function resolveAutomaticGeminiContract(inventory, options = {}) {
   const known = options.contracts || GEMINI_NATIVE_CONTRACTS
-  const seeds = options.references || references
   const fetcher = options.fetch || globalThis.fetch
-  const isCoreScope = inventory?.scope === 'core'
-  const canTryReference =
-    !isCoreScope && seeds.some((seed) => seed.units.length === inventory?.sourceUrls?.length)
-  const canTryStructural =
-    options.allowStructural !== false &&
-    Array.isArray(inventory?.sourceUrls) &&
-    inventory.sourceUrls.length >= 2 &&
-    inventory.sourceUrls.length <= 4
   if (
     inventory?.ok !== true ||
-    typeof inventory.nonce !== 'string' ||
-    !inventory.nonce ||
-    inventory.nonce.length > 100 ||
     !/^boq-gemini-web-uiserver\.BardChatUi\.[a-zA-Z0-9_.-]{1,180}$/.test(inventory.version || '') ||
     !Array.isArray(inventory.sourceUrls) ||
-    !inventory.sourceUrls.length ||
+    inventory.sourceUrls.length < 2 ||
     inventory.sourceUrls.length > 4 ||
-    new Set(inventory.sourceUrls).size !== inventory.sourceUrls.length ||
-    (inventory.scope !== undefined && inventory.scope !== 'core') ||
-    (!canTryReference && !canTryStructural)
+    new Set(inventory.sourceUrls).size !== inventory.sourceUrls.length
   )
     return null
+
   for (const raw of inventory.sourceUrls) {
     try {
       if (typeof raw !== 'string' || raw.length > 4096) return null
@@ -54,12 +39,30 @@ export async function resolveAutomaticGeminiContract(inventory, options = {}) {
       return null
     }
   }
+
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 12000)
   let total = 0
   try {
+    let targetUrls = inventory.sourceUrls
+    if (targetUrls.length > 2) {
+      const runtimeUrls = targetUrls.filter((raw) => /\/m=_b(?:\/|$)/.test(new URL(raw).pathname))
+      const vLefieUrls = targetUrls.filter((raw) => {
+        const pathname = new URL(raw).pathname
+        return !/\/m=_b(?:\/|$)/.test(pathname) && /\/m=vLefie(?:\/|$)/.test(pathname)
+      })
+      const exmUrls = targetUrls.filter((raw) => {
+        const pathname = new URL(raw).pathname
+        return !/\/m=_b(?:\/|$)/.test(pathname) && /\/exm=_b\//.test(pathname)
+      })
+      const appUrls = vLefieUrls.length === 1 ? vLefieUrls : exmUrls
+      if (runtimeUrls.length === 1 && appUrls.length === 1) {
+        targetUrls = [runtimeUrls[0], appUrls[0]]
+      }
+    }
+
     const sources = await Promise.all(
-      inventory.sourceUrls.map(async (url) => {
+      targetUrls.map(async (url) => {
         const response = await fetcher(url, {
           method: 'GET',
           credentials: 'omit',
@@ -93,95 +96,13 @@ export async function resolveAutomaticGeminiContract(inventory, options = {}) {
         }
       }),
     )
-    const matches = []
-    if (canTryReference) {
-      for (const seed of seeds) {
-        const profile = known.find((item) => item.version === seed.referenceVersion)
-        if (!profile?.history) continue
-        const match = matchCodeReference(sources, seed)
-        if (!match) continue
-        const rename = (value) => match.names.fields.get(value) || value
-        const namespace = (value) => match.names.namespace.get(value) || value
-        const contract = {
-          ...profile,
-          version: inventory.version,
-          fields: Object.fromEntries(
-            Object.entries(profile.fields).map(([key, value]) => [key, rename(value)]),
-          ),
-          history: Object.fromEntries(
-            Object.entries(profile.history).map(([key, value]) => [
-              key,
-              key === 'apiClass' ? namespace(value) : rename(value),
-            ]),
-          ),
-        }
-        for (const key of [
-          'viewMap',
-          'inputClass',
-          'serviceClass',
-          'prepareFunction',
-          'attestationFunction',
-          'thinkingSetter',
-        ])
-          contract[key] = namespace(profile[key])
-        contract.hashes = await extractNativeHashes(match.ordered, contract)
-        contract.automaticProof = {
-          mode: 'complete',
-          nonce: inventory.nonce,
-          version: inventory.version,
-          sourceUrls: [...inventory.sourceUrls].sort(),
-          referenceVersion: profile.version,
-          unavailableExports: (seed.receiverContract.unavailableExports || []).map(namespace),
-          requiresNoWizbind: seed.receiverContract.requiresNoWizbind === true,
-        }
-        matches.push(contract)
-      }
-      if (matches.length === 1) return matches[0]
-      if (matches.length > 1) return null
-    }
-    if (canTryStructural) {
-      const targetModel = known[0]?.modelDescription || GEMINI_WEB_MODEL_DESCRIPTION
-      const targetThinking = known[0]?.thinkingLevel || GEMINI_WEB_THINKING_LEVEL
-      let structuralSources = sources
-      let structuralUrls = [...inventory.sourceUrls].sort()
-      if (inventory.sourceUrls.length > 2) {
-        const runtimeIndices = []
-        const vLefieIndices = []
-        const exmIndices = []
-        inventory.sourceUrls.forEach((raw, idx) => {
-          const pathname = new URL(raw).pathname
-          if (/\/m=_b(?:\/|$)/.test(pathname)) runtimeIndices.push(idx)
-          else {
-            if (/\/m=vLefie(?:\/|$)/.test(pathname)) vLefieIndices.push(idx)
-            if (/\/exm=_b\//.test(pathname)) exmIndices.push(idx)
-          }
-        })
-        const appIndices = vLefieIndices.length === 1 ? vLefieIndices : exmIndices
-        if (runtimeIndices.length === 1 && appIndices.length === 1) {
-          const pair = [runtimeIndices[0], appIndices[0]]
-          structuralSources = pair.map((idx) => sources[idx])
-          structuralUrls = pair.map((idx) => inventory.sourceUrls[idx]).sort()
-        }
-      }
-      const structural = await discoverStructuralGeminiContract(
-        structuralSources,
-        inventory.version,
-        {
-          modelDescription: targetModel,
-          thinkingLevel: targetThinking,
-        },
-      )
-      if (structural) {
-        structural.automaticProof = {
-          mode: 'structural-core',
-          nonce: inventory.nonce,
-          version: inventory.version,
-          sourceUrls: structuralUrls,
-        }
-        return structural
-      }
-    }
-    return null
+
+    const targetModel = known[0]?.modelDescription || GEMINI_WEB_MODEL_DESCRIPTION
+    const targetThinking = known[0]?.thinkingLevel || GEMINI_WEB_THINKING_LEVEL
+    return await discoverStructuralGeminiContract(sources, inventory.version, {
+      modelDescription: targetModel,
+      thinkingLevel: targetThinking,
+    })
   } catch {
     return null
   } finally {

@@ -4,13 +4,10 @@ status: target
 authority: normative
 implementation: partial
 verification_status: partial
-last_reconciled: 2026-10-23
+last_reconciled: 2026-11-28
 ---
 
-> Target design with existing partial implementation. The original
-> acceptance scope has not been revalidated in full. Its accepted behavior
-> and safety limits remain relevant to changes in this boundary;
-> "target" does not mean no code exists or that acceptance has passed.
+> Target design (partially implemented; full acceptance pending). Changes in this boundary follow its behavior and safety limits.
 
 # Grok Web 引擎（v1）
 
@@ -65,7 +62,7 @@ last_reconciled: 2026-10-23
 
 ## 架构
 
-运行时留在 core。设置只盖模块屋顶（对标 `modules/chatgptweb/`）。
+运行时留在 core，设置页位于 `src/popup/components/GrokWebTab.jsx`。
 
 四块：
 
@@ -95,12 +92,12 @@ last_reconciled: 2026-10-23
 | `src/services/apis/grok-web.mjs` | 薄适配，转调 client |
 | `src/config/models.mjs` 等 | `grokWebModelKeys`、Models、predicate |
 | `src/config/storage.mjs` | `grokWebSignedIn`、`grokWebAccountModels`、`grokWebAccountTier` |
-| `src/modules/grokweb/` | 设置卡屋顶 |
+| `src/popup/components/GrokWebTab.jsx` | Grok Web 账号、模型开关与桥接设置入口 |
 | `src/pages/ApiServer/App.jsx` | slug 分流 + grok control actions |
 | `scripts/api-server.mjs` | `/grok/conversations*`、`/v1/models` 追加 slug |
 | `src/protocol/messages.mjs` | Grok 代理 / 控制消息 |
 
-Content script 已对所有 https 注入，只加 Grok 代理消息处理。`cookies` 和 `<all_urls>` 已有，不新开权限模型。
+Grok 代理脚本通过限定在 `https://grok.com/*` 的 `grok-proxy.js` 注入并处理代理消息。`cookies` 和 `<all_urls>` 已有，不新开权限模型。
 
 ## 模型
 
@@ -210,7 +207,7 @@ Grok 请求不套 ChatGPT 的 thinking 续聊、`chatgptWebModelSlugOverride`、
 | `POST` | `/grok/conversations/:id/messages` | 跟一条 |
 | `POST` | `/grok/conversations/:id/refresh` | 再 get 一次快照 |
 
-写操作必须带 `Idempotency-Key`（接受 `X-Idempotency-Key`），账本与 ChatGPT 写路径同一套 at-most-once 语义，key 空间用路径前缀分开，避免和 `/chatgpt/*` 撞。
+写操作支持可选 `Idempotency-Key`（接受 `X-Idempotency-Key`）用于调用方去重，账本与 ChatGPT 写路径同一套 at-most-once 语义，key 空间用路径前缀分开，避免和 `/chatgpt/*` 撞。
 
 `model` 用 `grok-chat-*` 表；省略则用账号默认档。
 

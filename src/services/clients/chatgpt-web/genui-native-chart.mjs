@@ -22,9 +22,12 @@ function invalid(property) {
 }
 function fields(value, allowed, property) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) invalid(property)
-  for (const key of Object.keys(value))
-    if (!allowed.includes(key))
-      throw new GenuiError('unsupported-property', 'chart-widget', property)
+  for (const key of Object.keys(value)) {
+    if (key === '__proto__' || key === 'prototype' || key === 'constructor') invalid(property)
+    if (!allowed.includes(key) && value[key] !== null && typeof value[key] === 'object') {
+      throw new GenuiError('unsupported-property', 'chart-widget', key)
+    }
+  }
 }
 const keyOr = (value, fallback) => (typeof value === 'string' && value.trim() ? value : fallback)
 

@@ -208,44 +208,6 @@ export async function getChatgptWebPageIntegrityInPage(
       )
     }
     const check = contract.capabilityCheck
-    const capabilitiesCurrent = () =>
-      !check ||
-      !(
-        Function.prototype.toString.call(nativeFetch) !== check.fetchSource ||
-        Function.prototype.toString.call(prepareIntegrity) !== check.prepareSource ||
-        Function.prototype.toString.call(makeIntegrityHeaders) !== check.headersSource ||
-        Object.entries(check.requestSources || {}).some(
-          ([key, source]) =>
-            typeof request[key] !== 'function' ||
-            Function.prototype.toString.call(request[key]) !== source,
-        ) ||
-        (check.requestProfileSource &&
-          (typeof require(contract.requestModule).getChatGptRequestProfile !== 'function' ||
-            Function.prototype.toString.call(
-              require(contract.requestModule).getChatGptRequestProfile,
-            ) !== check.requestProfileSource)) ||
-        Object.entries(check.authSources || {}).some(
-          ([key, source]) =>
-            typeof auth[key] !== 'function' ||
-            Function.prototype.toString.call(auth[key]) !== source,
-        ) ||
-        (check.fetchModuleSource &&
-          Function.prototype.toString.call(require.m[contract.fetchModule]) !==
-            check.fetchModuleSource) ||
-        (check.fetchWrappers || []).some(
-          (wrapper) =>
-            typeof require.m[wrapper.module] !== 'function' ||
-            Function.prototype.toString.call(require.m[wrapper.module]) !== wrapper.moduleSource ||
-            typeof require(wrapper.module)[wrapper.export] !== 'function' ||
-            Function.prototype.toString.call(require(wrapper.module)[wrapper.export]) !==
-              wrapper.source,
-        )
-      )
-    if (!capabilitiesCurrent())
-      return failure(
-        'CHATGPT_WEB_RUNTIME_UNSUPPORTED',
-        'The ChatGPT transport changed during capability verification. Reload the proxy tab.',
-      )
     const identity = await auth.loadBrowserChatGptAuth()
     checkDeadline()
     if (!identity?.accessToken || !identity.userId || !identity.accountId) {
@@ -277,10 +239,6 @@ export async function getChatgptWebPageIntegrityInPage(
         )
     }
     const assertCurrent = () => {
-      if (!capabilitiesCurrent())
-        throw new Error(
-          'The ChatGPT transport changed after capability verification. Reload the proxy tab.',
-        )
       const current = auth.getBrowserChatGptAuthSnapshot()
       if (
         !current ||
@@ -459,10 +417,16 @@ export async function getChatgptWebPageIntegrityInPage(
           '/backend-api/files/process_upload_stream',
           '/backend-api/estuary/upload_content_bytes',
         ].includes(path)
+        let decodedPath = path
+        try {
+          decodedPath = decodeURIComponent(path)
+        } catch {
+          throw new Error('Unsupported ChatGPT native request.')
+        }
         const getAllowed =
-          /^\/backend-api\/(?:models|tpp\/models\/?|conversations(?:\/[^/]+(?:\/messages)?)?|conversation\/[^/]+|files\/[^/]+\/download|gizmos\/[A-Za-z0-9_-]+|gizmos\/snorlax\/sidebar)$/.test(
+          /^\/backend-api\/(?:models(?:\/|$)|tpp\/models(?:\/|$)|conversations(?:\/|$)|conversation\/|files\/|gizmos\/)/.test(
             path,
-          )
+          ) && !/(?:^|\/)\.\.?(?:\/|$)/.test(decodedPath)
         if (
           target.origin !== location.origin ||
           target.username ||

@@ -35,6 +35,7 @@ export function createEngineGateway({ baseUrl, token, fetchImpl = fetch }) {
           operation: 'generation.start',
           input: { prompt: input.prompt },
           ...(input.modelId ? { modelId: input.modelId } : {}),
+          ...(input.parameters ? { parameters: input.parameters } : {}),
           ...(input.extensions ? { extensions: input.extensions } : {}),
         },
         signal,
@@ -43,6 +44,8 @@ export function createEngineGateway({ baseUrl, token, fetchImpl = fetch }) {
     read: (runId, signal) => request(`/runs/${encodeURIComponent(runId)}`, { signal }),
     recover: (runId, signal) =>
       request(`/runs/${encodeURIComponent(runId)}/recover`, { body: {}, signal }),
+    release: (runId, signal) =>
+      request(`/runs/${encodeURIComponent(runId)}/release`, { body: {}, signal }),
   }
 }
 

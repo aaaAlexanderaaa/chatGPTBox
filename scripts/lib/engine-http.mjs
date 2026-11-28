@@ -9,7 +9,7 @@ export async function handleEngineHttp(req, res, url, { call, readBody, begin, l
   const engine = /^\/engines\/([^/]+)(?:\/(models|runs|conversations)(?:\/([^/]+))?)?$/.exec(
     url.pathname,
   )
-  const run = /^\/runs\/([^/]+)(?:\/(recover|cancel))?$/.exec(url.pathname)
+  const run = /^\/runs\/([^/]+)(?:\/(recover|cancel|release))?$/.exec(url.pathname)
   if (url.pathname !== '/engines' && !engine && !run) return false
   const respond = (status, value) => {
     res.writeHead(status, { 'Content-Type': 'application/json', 'x-should-retry': 'false' })
@@ -25,7 +25,12 @@ export async function handleEngineHttp(req, res, url, { call, readBody, begin, l
         command = { method: EngineMethod.Read, payload: { runId } }
       else if (req.method === 'POST' && run[2])
         command = {
-          method: run[2] === 'recover' ? EngineMethod.Recover : EngineMethod.Cancel,
+          method:
+            run[2] === 'recover'
+              ? EngineMethod.Recover
+              : run[2] === 'release'
+              ? EngineMethod.Release
+              : EngineMethod.Cancel,
           payload: { runId },
         }
     } else if (engine) {
@@ -52,9 +57,7 @@ export async function handleEngineHttp(req, res, url, { call, readBody, begin, l
         if (body.engineId !== undefined && body.engineId !== engineId)
           throw new EngineError('INVALID_REQUEST', 'Path and body engine IDs must match.')
         const request = validateEngineRequest({ ...body, engineId })
-        const started = begin(req, `/${req.engineCallerRole || 'api'}${url.pathname}`, request, {
-          requireIdempotencyKey: true,
-        })
+        const started = begin(req, `/${req.engineCallerRole || 'api'}${url.pathname}`, request)
         if (started.kind !== 'new') {
           replay(res, started)
           return true

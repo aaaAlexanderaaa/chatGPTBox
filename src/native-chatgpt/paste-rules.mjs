@@ -2,6 +2,7 @@ import { RE2JS } from 're2js'
 
 export const PASTE_LIMITS = Object.freeze({
   chars: 20000,
+  maxReviewChars: 200000,
   matches: 200,
   rules: 100,
   patternChars: 512,

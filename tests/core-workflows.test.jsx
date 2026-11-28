@@ -110,7 +110,7 @@ beforeEach(async () => {
 })
 afterEach(() => act(() => render(null, root)))
 
-it('freezes extra template context, blocks autoRun until disclosure, and preserves 19k selected material', async () => {
+it('freezes extra template context, runs smoothly without a consent checkbox, and preserves 19k selected material', async () => {
   const material = 'a'.repeat(19000) + 'END_OF_SELECTION'
   const fn = {
     id: 'extra',
@@ -129,23 +129,12 @@ it('freezes extra template context, blocks autoRun until disclosure, and preserv
     )
   const context = captureContext({ selection: material })
   await mount(context, fn.id, true)
-  await act(tick)
-  expect(state.runs).toEqual([])
-  expect(button('Run').disabled).toBe(true)
-  expect(root.textContent).toContain('PREVIEW_HEADING')
-  expect(root.textContent).not.toContain('PASSWORD_SENTINEL')
-  document.querySelector('h2').textContent = 'LATER_HEADING'
-  await act(async () => {
-    root.querySelector('input[type="checkbox"]').click()
-    await tick()
-  })
-  await click('Run')
-  expect(state.runs).toHaveLength(1)
+  await vi.waitFor(() => expect(state.runs).toHaveLength(1))
   expect(state.runs[0]).toContain('END_OF_SELECTION')
   expect(state.runs[0]).toContain('PREVIEW_HEADING')
-  expect(state.runs[0]).not.toContain('LATER_HEADING')
+  expect(state.runs[0]).not.toContain('PASSWORD_SENTINEL')
 })
-it('keeps page-variable material and consent stable while editing an instruction', async () => {
+it('keeps page-variable material frozen while editing an instruction', async () => {
   state.config.browserAssistantFunctions = [
     {
       id: 'page-variables',
@@ -159,7 +148,6 @@ it('keeps page-variable material and consent stable while editing an instruction
   document.querySelector('article').insertAdjacentHTML('beforeend', '<h2>ORIGINAL_HEADING</h2>')
   await mount(captureContext({ selection: 'Selected material' }), 'page-variables')
   await act(async () => {
-    root.querySelector('input[type="checkbox"]').click()
     document.querySelector('article h2').textContent = 'LATER_HEADING'
     const instruction = root.querySelector('textarea')
     instruction.value += '\nUse short sentences.'
@@ -167,7 +155,7 @@ it('keeps page-variable material and consent stable while editing an instruction
     await tick()
   })
   await act(tick)
-  expect(root.querySelector('input[type="checkbox"]').checked).toBe(true)
+  expect(root.querySelector('input[type="checkbox"]')).toBeNull()
   await click('Run')
   expect(state.runs[0]).toContain('ORIGINAL_HEADING')
   expect(state.runs[0]).not.toContain('LATER_HEADING')

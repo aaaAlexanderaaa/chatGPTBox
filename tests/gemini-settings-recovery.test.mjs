@@ -32,8 +32,8 @@ const settingsSender = () => ({
   id: Browser.runtime.id,
   url: Browser.runtime.getURL('/options.html'),
 })
-const allow = (acknowledgeUnverified = false, sender = settingsSender()) =>
-  router({ type: RuntimeMessage.GeminiWebReview, data: { acknowledgeUnverified } }, sender)
+const allow = (sender = settingsSender()) =>
+  router({ type: RuntimeMessage.GeminiWebReview, data: {} }, sender)
 
 beforeEach(async () => {
   vi.resetModules()
@@ -52,9 +52,9 @@ beforeEach(async () => {
     apiServerEnabled: true,
     geminiWebEnabled: true,
     geminiWebReady: true,
-    engineExposureVersion: 1,
+    engineExposureVersion: 2,
     engineExposure: {
-      geminiweb: { externalEnabled: true, operations: ['generation.start'] },
+      geminiweb: { externalEnabled: true },
     },
     engineRuntimeV1: {
       version: 1,
@@ -110,7 +110,7 @@ afterEach(() => vi.restoreAllMocks())
 it('releases the common Gemini lease from its settings button without replaying or resolving the old outcome', async () => {
   await expect(runtime.invoke(request, api)).rejects.toMatchObject({ code: 'ENGINE_BUSY' })
   expect(await allow()).toEqual({ ok: true, ready: true, hold: false })
-  expect(review).toHaveBeenCalledWith(expect.objectContaining({ acknowledgeUnverified: false }))
+  expect(review).toHaveBeenCalledTimes(1)
   expect(run).not.toHaveBeenCalled()
   expect(stored.engineRuntimeV1.protections['geminiweb-old']).toMatchObject({
     outcome: 'unknown',
@@ -129,23 +129,6 @@ it('releases the common Gemini lease from its settings button without replaying 
   expect(run.mock.calls[0][0].session.question).toBe(request.input.prompt)
 })
 
-it('retains the common lease until the native review and required acknowledgement succeed', async () => {
-  const acknowledgement = {
-    ok: false,
-    ready: true,
-    hold: true,
-    needsUnverifiedAcknowledgement: true,
-  }
-  review.mockResolvedValueOnce(acknowledgement)
-  expect(await allow()).toEqual(acknowledgement)
-  await expect(runtime.invoke(request, api)).rejects.toMatchObject({ code: 'ENGINE_BUSY' })
-  expect(stored.engineRuntimeV1.protections['geminiweb-old'].resolved).toBe(false)
-  expect(await allow(true)).toMatchObject({ ok: true, hold: false })
-  expect(review).toHaveBeenLastCalledWith(expect.objectContaining({ acknowledgeUnverified: true }))
-  expect(stored.engineRuntimeV1.leases).not.toHaveProperty('engine:geminiweb')
-  expect(run).not.toHaveBeenCalled()
-})
-
 it('keeps both the old outcome and its lease when the native page refuses review', async () => {
   review.mockRejectedValue(new Error('Finish the active Gemini turn first.'))
   expect(await allow()).toEqual({
@@ -158,7 +141,7 @@ it('keeps both the old outcome and its lease when the native page refuses review
   expect(run).not.toHaveBeenCalled()
 })
 
-it('refuses review while the common owner is still observing a new execution', async () => {
+it('allows reviewing idle holds while keeping an active execution lease intact', async () => {
   await allow()
   review.mockClear()
   let release
@@ -172,12 +155,8 @@ it('refuses review while the common owner is still observing a new execution', a
   const receipt = await runtime.invoke(request, api)
   await vi.waitFor(() => expect(release).toBeTypeOf('function'))
   try {
-    expect(await allow()).toMatchObject({
-      ok: false,
-      ready: false,
-      message: expect.stringContaining('active observation'),
-    })
-    expect(review).not.toHaveBeenCalled()
+    expect(await allow()).toMatchObject({ ok: true, ready: true })
+    expect(review).toHaveBeenCalledTimes(1)
     expect(stored.engineRuntimeV1.leases[`engine:geminiweb#${receipt.runId}`].runId).toBe(
       receipt.runId,
     )
@@ -189,10 +168,10 @@ it('refuses review while the common owner is still observing a new execution', a
 
 it('does not let the API bridge or an ordinary website release the engine protection', async () => {
   expect(
-    await allow(true, { ...settingsSender(), url: Browser.runtime.getURL('ApiServer.html') }),
+    await allow({ ...settingsSender(), url: Browser.runtime.getURL('ApiServer.html') }),
   ).toMatchObject({ ok: false, ready: false, message: expect.stringContaining('settings') })
   expect(review).not.toHaveBeenCalled()
-  expect(() => allow(true, { ...settingsSender(), url: 'https://gemini.google.com/app' })).toThrow(
+  expect(() => allow({ ...settingsSender(), url: 'https://gemini.google.com/app' })).toThrow(
     'extension settings page',
   )
   await expect(runtime.invoke(request, api)).rejects.toMatchObject({ code: 'ENGINE_BUSY' })

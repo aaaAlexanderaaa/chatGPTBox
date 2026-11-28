@@ -2,89 +2,107 @@
 doc_type: authority-map
 status: current
 authority: normative
-last_reconciled: 2026-11-14
+last_reconciled: 2026-11-28
 ---
 
 # Project documentation
 
-Start with the document that owns the decision you need. A recent file, a long
-plan, or a successful test run does not acquire product authority.
+Start with the document that owns the decision you need. Every standing rule,
+interface contract, and architecture boundary has one authoritative file.
 
 ## Find the owner
 
 | Question | Read | Role |
 | --- | --- | --- |
-| What is ChatGPTBox for? | [Product definition](product/definition.md), then the [browser assistant direction](product/browser-assistant.md) | Accepted purpose, user outcomes, and scope |
-| What must a feature preserve? | [Product contracts](product/contracts.md) | Product behavior and failure boundaries |
-| What should an engine operation mean across pages, API and MCP? | [Engine contract](engine-contract.md) | Shared operation semantics, adapter interface, exposure rules and compatibility |
+| What is ChatGPTBox for? | [Product definition](product/definition.md), [Browser assistant direction](product/browser-assistant.md) | Accepted purpose, user outcomes, and scope |
+| What must a feature preserve? | [Product contracts](product/contracts.md) | Cross-feature behavior and failure boundaries |
+| What does an engine operation mean across UI, API, and MCP? | [Engine contract](engine-contract.md) | Shared operation semantics, adapter interface, exposure, and compatibility |
 | Where does code belong? | [Architecture](../ARCHITECTURE.md) | Runtime boundaries, state owners, and dependency direction |
-| How should a change be delivered? | [Development discipline](contracts/development.md) | Investigation, authority, implementation, and verification |
-| How are documents maintained? | [Documentation discipline](contracts/documentation.md) | Ownership, lifecycle, evidence, and checks |
-| How is an external discipline learned or updated? | [Read rules before judging fit](contracts/documentation.md#read-rules-before-judging-their-fit) | Complete source understanding, applicability judgments, and authorized local changes |
-| How do I develop and test? | [Contributing](../CONTRIBUTING.md) | Supported runtime and executable commands |
+| How should a change be delivered and verified? | [Development discipline](contracts/development.md) | Judgment, authority, frontend/backend concerns, verification, and review |
+| How are documents organized and maintained? | [Documentation discipline](contracts/documentation.md) | Single ownership, information organization, lifecycle, and checks |
+| How is an external discipline learned or updated? | [Read rules before judging fit](contracts/documentation.md#read-rules-before-judging-their-fit) | Full source reading, fact-based applicability, and local carrier rules |
+| How do I build, lint, and test? | [Contributing](../CONTRIBUTING.md) | Supported Node 22 runtime and executable commands |
 | How do I use page functions? | [Browser assistant guide](browser-assistant.md) | Current usage and portable function format |
 | How do I use the local gateway? | [API server](api-server.md), [MCP server](mcp-server.md), [Drafts](drafts/README.md) | Interfaces and operator procedures |
-| How does Gemini Web submit and recover? | [Gemini Web](gemini-web.md), [adaptation skill](../.agents/skills/gemini-web-adapt/SKILL.md) | Native website submission, model/readiness checks, account-safety holds and maintenance workflow |
-| How do ChatGPT Web recovery and rendering work? | [Gateway recovery](api-server.md#at-most-once-writes-and-bounded-recovery), [cache lifecycle](cache-lifecycle.md), [native visualizations](chatgpt-web-genui.md) | Current interface boundaries; [September stream study](chatgpt-web-stream-resume.md) is dated evidence |
-| Which execution records are still active? | [Plans](plans/README.md) | Explicit plan states; no implied backlog |
-| Why did a previous decision change? | [Historical records](history/README.md), [verification evidence](evidence/README.md) | Provenance and observations |
+| How does Gemini Web submit and recover? | [Gemini Web](gemini-web.md), [adaptation skill](../.agents/skills/gemini-web-adapt/SKILL.md) | Native submission, compatibility tiers, holds, and maintenance workflow |
+| How do ChatGPT Web recovery and visualization work? | [Gateway recovery](api-server.md#at-most-once-writes-and-bounded-recovery), [Cache lifecycle](cache-lifecycle.md), [Static visualization](chatgpt-web-genui.md) | Current interface contracts; [September stream study](chatgpt-web-stream-resume.md) is dated reference |
+| Which execution plans exist? | [Plans](plans/README.md) | Explicit plan states and delivery summaries |
+| Why did an earlier decision change? | [Historical records](history/README.md), [Verification evidence](evidence/README.md) | Provenance and dated observations |
 
-## Authority and current state
+## Authority and lifecycle states
 
-The user owns product direction, priorities, and accepted trade-offs. An explicit
-new instruction can authorize reconciling the affected document. Contributors
-make ordinary reversible implementation choices within that scope.
+The user owns product direction, audience priority, aesthetic direction, and
+accepted risks. Contributors own technical architecture, specialist UX craft,
+and reversible implementation choices within that scope.
 
-Architecture owns structure; product and interface contracts own their stated
-behavior. Neither silently overrides the other. Reconcile a conflict at the
-affected owners before dependent implementation. Plans sequence work, guides
-explain it, and evidence supports claims. They cannot change a contract.
+Architecture owns structure; product and interface contracts own stated
+behavior. Plans sequence work, guides summarize it for readers, and evidence
+records observations. Reconcile any conflict at the owning contract or
+architecture file before dependent code changes.
 
-`current` describes an operative decision or procedure. `target` records accepted
-future behavior. `active` describes work actually in progress.
-`needs_reconciliation` exposes a known conflict or an unverified status.
-`completed`, `historical`, and `superseded` records are available for provenance
-and recovery; their old branch names, commands, and task lists are not startup
-instructions. Full state definitions live in the
-[documentation contract](contracts/documentation.md#lifecycle).
+- `current` — operative decision, contract, or guide.
+- `target` — accepted future behavior whose full implementation or acceptance is
+  still open (for example, the Grok and DeepSeek Harness designs). Existing code
+  and safety boundaries in those areas remain active.
+- `active` — plan currently in progress.
+- `needs_reconciliation` — known conflict or gap awaiting resolution at its owner.
+- `completed`, `historical`, `superseded` — frozen records kept for provenance
+  and recovery.
 
-An accepted product expectation and its implementation are separate facts.
-Contract metadata records implementation and verification separately. In
-particular, the dated Grok and DeepSeek Harness designs remain `target` while
-their full acceptance is unproved. This does not mean that their existing code
-is absent or that their accepted safety boundaries can be ignored.
+Full state and relationship definitions live in
+[documentation lifecycle](contracts/documentation.md#lifecycle).
 
 ## Reading for a task
 
-Establish the requested outcome, current code and evidence, decision authority,
-affected boundaries, and completion evidence. Follow only the relevant owners;
-do not read every archived plan before a local fix.
+Before changing behavior, read five facts from their owners:
 
-Read complete applicable owner sections, their dependencies, and exceptions
-before choices rely on them. Recover truncated text in parts; a manifest or
-summary alone is a locator. Use the [concern route](contracts/development.md#apply-the-concerns-the-change-actually-touches)
-and [execution depth](contracts/development.md#choose-execution-depth-by-consequences)
-for the actual task. An ordinary lookup needs no standalone plan or full survey.
+1. **Requested outcome** and any existing product or interface contract.
+2. **Current code** and the relevant section of [Architecture](../ARCHITECTURE.md).
+3. **Maturity and risk** (`prototype`, `usable`, or `stable`, plus security or
+   real-account write exposure).
+4. **Affected boundaries** from the
+   [concern table](contracts/development.md#apply-the-concerns-the-change-actually-touches)
+   and [execution depth](contracts/development.md#choose-execution-depth-by-consequences).
+5. **Completion evidence** needed to prove the promised behavior and absence of
+   unintended side effects.
 
-The product direction confirmed on 2026-10-21 is the entry for browser assistant
-work. Its engineering exploration is historical reference. A JSON example or
-passing schema check does not make that exploration an approved architecture.
+Read complete applicable owner sections, including their exceptions, before
+relying on them. Ordinary lookups and local fixes go straight to their owner.
 
-For ChatGPT Web protocol work, use the repository's
-[adaptation skill](../.agents/skills/chatgpt-web-adapt/SKILL.md) and current code.
-The dated September reports describe observations at that time.
+For browser assistant work, start at the 2026-10-21
+[product direction](product/browser-assistant.md) (earlier engineering
+exploration is archived under `docs/history/`). For ChatGPT Web or Gemini Web
+compatibility work, start at the matching skill under `.agents/skills/` and
+current source code.
+
+<a id="language-standard"></a>
+
+## Plain language standard
+
+Write docs, specs, guides, UI labels, and error messages so an unfamiliar reader
+or new AI session can understand and act immediately:
+
+1. **Follow each document's audience language**: Keep discipline contracts and
+   English interface docs in plain English; keep Chinese product docs and
+   maintenance skills in plain Chinese; maintain both `README.md` and
+   `README_CN.md`. Keep widely used technical terms natural rather than forcing
+   awkward translations.
+2. **Lead with direct explanation**: State what the object is, how it works,
+   and what problem it solves before background or edge cases. When request flow
+   matters, name the originating page, forwarding code, and destination API.
+3. **Use positive-first rules and natural wording**: State what good behavior
+   looks like and declare real scope boundaries plainly in one or two factual
+   sentences instead of stacking legalistic disclaimers. Translate internal enum
+   tokens into ordinary words on human-facing surfaces, and use exact UI labels
+   in procedures. Reserve long lists of unwanted writing habits for on-demand
+   cleanup skills rather than default-loaded rules.
 
 ## Maintaining this map
 
-Update the owner when a decision changes; update its links and affected usage
-guides in the same change. Add a document only for a distinct decision,
-procedure, execution record, or durable piece of evidence. The
-[documentation contract](contracts/documentation.md) owns metadata and closure
-requirements. [The October reconciliation](evidence/2026-10-22-documentation-discipline.md)
-records what was changed, the reference practices selected, and remaining limits.
-The [October 29 refresh](evidence/2026-10-29-discipline-refresh.md) records the
-complete rule comparison and the additional local discipline changes.
+Update the owning document when a decision changes, along with its links and
+affected guides in the same change. Add a new file only for a distinct decision,
+procedure, execution plan, or durable evidence record.
 
-Run `npm run docs:check` after documentation edits. It checks structure and local
-references. Semantic review still compares the prose with its sources and the
-requested outcome.
+Run `npm run docs:check` after documentation edits to verify required files,
+symlink containment, local links, and heading anchors. Semantic accuracy against
+code and user intent is verified by direct inspection.

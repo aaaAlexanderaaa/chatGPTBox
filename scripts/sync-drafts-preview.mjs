@@ -175,7 +175,33 @@ async function bundleRuntime() {
   }
 }
 
+export function computeDraftsPreviewInputHash() {
+  const files = [
+    'scripts/sync-drafts-preview.mjs',
+    'scripts/drafts/chatgptbox-preview.source.html',
+    'package.json',
+    'package-lock.json',
+  ]
+  function visit(directory, filter = null) {
+    for (const entry of fs.readdirSync(path.join(root, directory), { withFileTypes: true })) {
+      const file = path.posix.join(directory, entry.name)
+      if (entry.isDirectory()) visit(file, filter)
+      else if (!filter || filter(entry.name)) files.push(file)
+    }
+  }
+  visit('src/components/MarkdownRender')
+  visit('src/services/clients/chatgpt-web', (name) => /^genui.*\.mjs$/.test(name))
+  const hasher = createHash('sha256')
+  for (const file of files.sort()) {
+    hasher.update(file + '\0')
+    hasher.update(fs.readFileSync(path.join(root, file)))
+    hasher.update('\0')
+  }
+  return hasher.digest('hex')
+}
+
 export async function syncDraftsPreview({ check = false } = {}) {
+  const inputHash = computeDraftsPreviewInputHash()
   let source = fs.readFileSync(sourceTemplate, 'utf8')
   const begin = '/* chatgptbox-genui-styles:start */',
     end = '/* chatgptbox-genui-styles:end */'
@@ -197,7 +223,11 @@ export async function syncDraftsPreview({ check = false } = {}) {
   const script = await bundleRuntime()
   const hash = createHash('sha256').update(script).digest('base64')
   source = source.replace("default-src 'none';", `default-src 'none'; script-src 'sha256-${hash}';`)
-  source = source.replace('</body>', () => `<script>${script}</script>\n  </body>`)
+  source = source.replace(
+    '</body>',
+    () =>
+      `<script>${script}</script>\n    <!-- chatgptbox-preview-inputs:${inputHash} -->\n  </body>`,
+  )
   const action = JSON.stringify(createDraftsPreviewAction(source), null, 2) + '\n'
   if (
     fs.existsSync(template) &&

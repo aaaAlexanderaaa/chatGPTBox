@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { WEB_ENGINE_DEFINITIONS } from '../src/engines/catalog.mjs'
 import {
+  ENGINE_EXPOSURE_VERSION,
   assertEngineAdmission,
   assertRunAccess,
   migrateEngineExposure,
@@ -27,7 +28,7 @@ describe('engine external policy', () => {
       }),
     ).not.toThrow()
   })
-  it('uses the same external operation grants for API and MCP', () => {
+  it('uses the same external toggle for API and MCP across all implemented operations', () => {
     const config = {
       apiServerEnabled: true,
       chatgptWebEnabled: true,
@@ -35,11 +36,17 @@ describe('engine external policy', () => {
       geminiWebEnabled: true,
     }
     Object.assign(config, migrateEngineExposure(config))
-    expect(config.engineExposure.grokweb).toMatchObject({
+    expect(config.engineExposure.grokweb).toEqual({
       externalEnabled: true,
     })
     expect(config.engineExposure.chatgptweb).not.toHaveProperty('mcpEnabled')
-    expect(config.engineExposure.geminiweb.operations).toEqual([Op.Generate])
+    expect(config.engineExposure.geminiweb).toEqual({ externalEnabled: true })
+    expect(() =>
+      assertEngineAdmission(config, WEB_ENGINE_DEFINITIONS[2], Op.ReadConversation, {
+        kind: 'api',
+        principal: 'gateway-api',
+      }),
+    ).not.toThrow()
     expect(() =>
       assertEngineAdmission(config, WEB_ENGINE_DEFINITIONS[1], Op.Generate, {
         kind: 'mcp',
@@ -66,7 +73,7 @@ describe('engine external policy', () => {
 
   it('fails closed for malformed current grants and disabled engines', () => {
     const config = {
-      engineExposureVersion: 1,
+      engineExposureVersion: ENGINE_EXPOSURE_VERSION,
       engineExposure: { grokweb: { externalEnabled: 'true', operations: [Op.Generate] } },
       grokWebEnabled: true,
     }
@@ -84,6 +91,24 @@ describe('engine external policy', () => {
         principal: 'gateway-api',
       }),
     ).toThrow(/Grok Web is disabled/)
+  })
+
+  it('does not widen a restricted v1 operation list to full history access during migration', () => {
+    const restricted = migrateEngineExposure({
+      engineExposureVersion: 1,
+      chatgptWebEnabled: true,
+      geminiWebEnabled: true,
+      engineExposure: {
+        chatgptweb: { externalEnabled: true, operations: [Op.Generate] },
+        geminiweb: {
+          externalEnabled: true,
+          operations: [Op.Generate, Op.Append, Op.ListConversations, Op.ReadConversation],
+        },
+      },
+    })
+    expect(restricted.engineExposureVersion).toBe(ENGINE_EXPOSURE_VERSION)
+    expect(restricted.engineExposure.chatgptweb).toEqual({ externalEnabled: false })
+    expect(restricted.engineExposure.geminiweb).toEqual({ externalEnabled: true })
   })
 
   it('does not accept a body-provided surface as an authenticated caller', () => {

@@ -4,12 +4,8 @@ status: current
 authority: normative
 implementation: implemented
 verification_status: partial
-last_reconciled: 2026-11-17
+last_reconciled: 2026-11-28
 ---
-
-> The 2026-10-22 review classified this existing interface document and
-> checked its source ownership. It did not repeat live-account validation
-> of every protocol claim. Verification remains partial.
 
 # ChatGPTBox MCP Server
 
@@ -38,9 +34,9 @@ public MCP and bridge tokens do not need to change.
 Use `--data-dir` or `CHATGPT_GATEWAY_DATA_DIR` consistently when relocating token
 storage. Gateway port defaults to 18080 (`--gateway-port` or
 `CHATGPT_GATEWAY_PORT`); MCP port defaults to 18081 (`--port` or
-`CHATGPT_MCP_PORT`). In `Settings → Engines → External engine access`, the engine
-must be enabled and externally open for the requested operation. The same grant
-applies to API and MCP, including Grok/Gemini when enabled and externally open.
+`CHATGPT_MCP_PORT`). In `Settings → Engines → External engine access`, the engine must be enabled
+and `Allow external API access` must be turned on. That single per-engine toggle
+applies to API, MCP, and Drafts, including Grok and Gemini when enabled.
 
 To accept MCP clients on other devices, explicitly bind the MCP server to all IPv4 interfaces. For an API gateway already running on port 18081, start the MCP server on a different port:
 
@@ -57,9 +53,11 @@ browser bridge is ready; service status and engine readiness are separate.
 
 ## Generic tools
 
-- `ask_engine({engine_id, query, model_id?})` starts an independent run on an
-  authorized engine and waits for a verified final result. Omitted `model_id`
-  delegates to that adapter's configured default. Context must be explicit.
+- `ask_engine({engine_id, query, model_id?, thinking_effort?})` starts an
+  independent run on an authorized engine and waits for a verified final result,
+  forwarding `query` verbatim without appending a forced response-format suffix.
+  Omitted `model_id` and `thinking_effort` delegate to that adapter's configured
+  defaults. Context must be explicit.
 - `get_engine_run({run_id, recover?})` reads an existing gateway run shared with
   API clients. `recover: true` asks for exact readonly recovery where adapted;
   it never submits input. It does not grant native-history browsing.
@@ -71,10 +69,9 @@ A cancelled or timed-out wait can leave the original engine running. Continue
 by reading the known `run_id`, not by sending the question again. A completed run
 whose result body is no longer obtainable returns an explicit unavailable error.
 While its original writer is active, observation polls that writer's run and does
-not compete with it through native recovery. A refused read or recovery after
-registration cannot prove that generation was unsent: errors preserve the known
-run ID and report accepted/possibly-submitted state unless a terminal run itself
-supplies positive unsent proof. A busy readonly recovery can be observed again;
+not compete with it through native recovery. After registration, a refused read or recovery keeps the known run ID and
+retains `accepted` or `possibly_submitted` status until the run itself reports
+explicit unsent confirmation. A busy readonly recovery can be observed again;
 it never starts another question.
 
 ## Tool
@@ -109,9 +106,8 @@ of files. Let ChatGPT choose its investigation and answer structure.
 ChatGPT cannot see earlier calls or their answers. When following up, repeat the
 necessary context and prior conclusions. References such as “此前”,
 “我们的方案”, “这个项目”, a local path or a file hash do not convey that material.
-A public namesake or upstream repository found through web search cannot establish
-the private/local working tree's behavior. Supply the facts needed for that
-judgment, or explicitly retain the gap.
+Include the local implementation facts needed for the judgment (or mark missing
+facts unknown), because web search only covers public pages.
 
 For example, a self-contained review question supplies both the contract and
 the actual disputed code:
@@ -134,53 +130,27 @@ synthetic connectivity tests. The HTTP MCP accepts the question text only;
 paths and file references do not attach or read local files, and earlier results
 are not automatically included.
 
-`ask_chatgpt` accepts only `query`. The server automatically appends this response preference to the question: "请直接以文本回答；如有参考链接，请附上链接。请不要创建文件、代码或图片，我的浏览器无法在当前页面打开或加载这些内容。" Its ordinary text result contains only the final answer; `structuredContent` also contains the conversation and message IDs and `thought_duration_seconds` for diagnostics. The duration sums ChatGPT Web's reported `finished_duration_sec` values for the turn. It is `null` if ChatGPT does not report a duration; it is never inferred from the MCP call's elapsed time. The MCP server does not expose native conversation listing, continuation, or arbitrary native-turn lookup. `get_engine_run` observes only runs owned by its credential. The server generates an internal idempotency key for each dispatch; an ambiguous dispatch is reported as an error, not automatically resent.
+`ask_chatgpt` accepts only `query`. The server automatically appends this response preference to the question: "请直接以文本回答；如有参考链接，请附上链接。请不要创建需要下载的文件或图片。" Its ordinary text result contains only the final answer; `structuredContent` also contains the conversation and message IDs and `thought_duration_seconds` for diagnostics. The duration sums ChatGPT Web's reported `finished_duration_sec` values for the turn. It is `null` if ChatGPT does not report a duration; it is never inferred from the MCP call's elapsed time. The MCP server does not expose native conversation listing, continuation, or arbitrary native-turn lookup. `get_engine_run` observes only runs owned by its credential. The server generates an internal idempotency key for each dispatch; an ambiguous dispatch is reported as an error, not automatically resent.
 
 The server permits **four active generation calls across `ask_chatgpt` and `ask_engine`**. A fifth call returns a `concurrency_limit` error before sending a message to an engine. Wait for an active call to finish before retrying.
 
 ### Updating the advertised description
 
-[`scripts/mcp-server.mjs`](../scripts/mcp-server.mjs) owns the initialization
-instructions, `ask_chatgpt` description and `query` schema description. Keep all
-three explicit about the independent cloud researcher, isolation from the
-caller's local environment and project, isolated sessions, and synthesized,
-self-contained questions. Verify them through MCP `initialize` and `tools/list`;
-those metadata requests do not send a ChatGPT question. The HTTP regression
-checks their advertised contract. Client-specific local file handling is not a
-capability of this HTTP interface and must not be advertised as one.
+[`scripts/mcp-server.mjs`](../scripts/mcp-server.mjs) owns the shared
+initialization instructions (`serverInstructions`), concise tool descriptions
+(`ask_chatgpt`, `ask_engine`, `get_engine_run`), and the `query` schema
+description. Shared isolation and self-contained question rules live once in
+`serverInstructions`, while tool descriptions stay concise and specific to each
+tool's parameters. Verify changes through MCP `initialize` and `tools/list`
+without sending a ChatGPT question.
 
 Restart only the MCP process after changing those descriptions, preserving its
 working directory, Node runtime, bind address, ports and authentication settings.
 The gateway, extension and Drafts do not need redeployment for a metadata change.
-Clients that cache tool metadata need to reconnect/refetch before displaying the
-new description; a successful server restart alone does not prove a client's
-cached description changed. Do not send a model test prompt to check metadata.
-The [official MCP update guidance](https://developers.openai.com/plugins/build/mcp-server#plan-for-updates)
-likewise calls for refreshing the connection after metadata changes.
-
-On 2026-10-30, the isolated-session/self-contained-query wording was verified in
-both local HTTP regression cases, then deployed by restarting only the existing
-MCP process. Live authenticated `initialize` and `tools/list` returned the updated
-server instructions, tool description and parameter description. The existing
-bind address, ports, authentication files and gateway process were retained.
-Lint and documentation checks passed. No ChatGPT question was sent to verify
-this change. The active coding chat still exposed its old cached tool metadata;
-client reconnection was not completed because the computer-use tool disallowed
-controlling the Codex UI. Server deployment and active-client cache freshness
-are therefore recorded separately. Later prompt quality has not yet been observed.
-
-On 2026-11-11, all three advertised descriptions were updated to state the
-independent cloud researcher's isolation from the caller's environment and
-project, and to ask for synthesized, natural-language questions. Both controlled
-HTTP regression cases, lint and documentation checks passed on Node.js 22.
-The regression checks the advertised boundaries and excludes client-specific
-file expansion from the descriptions; it sends no questions to ChatGPT.
-Restarting only the existing MCP process then returned the updated instructions,
-tool description and query description through authenticated live `initialize`
-and `tools/list`. The Node runtime, bind address, ports and authentication files
-were preserved, and the gateway process was unchanged. No ChatGPT question was
-sent. Clients with cached metadata still need to reconnect/refetch; freshness
-of the active coding chat's cached description was not verified.
+Clients that cache tool metadata must reconnect or refetch after a restart to
+load the updated descriptions (see the
+[official MCP update guidance](https://developers.openai.com/plugins/build/mcp-server#plan-for-updates)).
+Verify updates via `initialize` and `tools/list` rather than sending a test prompt.
 
 ## Waiting and recovery
 
@@ -188,9 +158,9 @@ The MCP server sends one `POST /engines/:id/runs` with an idempotency key and
 receives a local run receipt. It waits on `GET /runs/:id`, every 10 seconds by
 default. Ordinary polls never read the provider. When the run is recoverable,
 exact readonly recovery is bounded to once per minute and shared by the
-background owner. ChatGPT supports it; Grok/Gemini report it as unadapted.
-Neither missing local output, bridge reconnection nor a lost acknowledgement
-causes another generation request.
+background owner. ChatGPT and Gemini support it; Grok reports it as unadapted.
+Missing local output, bridge reconnects, and lost acknowledgements never
+trigger another generation request.
 
 Only a common completed run with nonempty available final content ends a call
 successfully. A stale cache, preview or same-text older question cannot do so.
@@ -206,8 +176,8 @@ The runtime protects execution metadata separately from its 30 finished in-memor
 results. Worker restart can make a previously completed body unavailable; exact
 recovery may recover that body when supported. Unknown effects and native holds
 are not cleared by result eviction, toggles or upgrades. Manual review in Engines
-allows new work while retaining the original outcome as unconfirmed and retiring
-its old continuation binding. This does not make an uncertain run completed.
+allows new work while retiring the old continuation binding and keeping the
+earlier run marked unconfirmed.
 
 ## Access control
 

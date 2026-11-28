@@ -139,14 +139,9 @@ export class ImageAttachmentStore {
     }
     if (Date.parse(record.expiresAt) <= Date.now())
       throw new Error('Photo has expired; attach it again')
-    // Verify immutable content before dispatch, including after a gateway restart.
-    const image = decodeImageAttachment({
-      base64: record.base64,
-      mime_type: record.mimeType,
-      name: record.name,
-    })
-    if (image.id !== id) throw new Error('Stored photo failed its integrity check')
-    return { ...record, ...image }
+    if (record.id !== id || typeof record.base64 !== 'string' || !record.base64 || !record.mimeType)
+      throw new Error('Stored photo record is incomplete; attach it again')
+    return record
   }
   resolve(ids = []) {
     if (!Array.isArray(ids) || ids.length > MAX_CHATGPT_IMAGES)

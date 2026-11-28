@@ -24,8 +24,8 @@
 - 在任意页面使用浮动聊天、独立对话页面/窗口和侧边栏。
 - 选择工具支持翻译/摘要/解释/改写，以及用户自定义的选择提示词。
 - 网站集成支持搜索引擎和各类网站，包括 Google、GitHub、YouTube、Reddit、Stack Overflow、arXiv、Bilibili 和知乎。
-- Web 引擎：ChatGPT Web（默认，无需 API Key）和 Grok Web（未成熟）。通过 DeepSeek Harness 连接本机 agent，或配置 OpenAI 兼容、Anthropic、Ollama、Completions 和 Azure 提供商；默认提供商为 TokenDance。
-- 本地 API 服务桥接，通过 OpenAI 兼容的 `/v1/chat/completions` 端点暴露网页引擎，并支持缓存对话查看和跟进 API。
+- Web 引擎：ChatGPT Web（默认，无需 API Key）、Gemini Web 和 Grok Web（实验性）。通过 DeepSeek Harness 连接本机 agent，或配置 OpenAI 兼容、Anthropic、Ollama、Completions 和 Azure 提供商；默认提供商为 TokenDance。
+- 本地 API 服务桥接、MCP 服务（`ask_chatgpt`、`ask_engine`、`get_engine_run`）、macOS 登录自启管理（`npm run services`），以及统一支持 ChatGPT 和 Gemini（`:c ` / `:g ` 前缀）的 Drafts 动作。
 - Markdown 渲染支持代码块、语法高亮和 KaTeX。
 
 ## 截图
@@ -121,14 +121,14 @@ npm run build:extension # 生产构建并更新 ../browser-extensions/chatgptbox
 从扩展图标或扩展选项页面打开设置界面。
 
 - 工具栏弹出窗口是快速工作区：对话、默认引擎、主题、触发方式、语言，以及进入完整设置的入口。
-- 完整设置左侧选项卡：`常规`、`外观`、`引擎`、已启用的 `ChatGPT Web` / `Grok Web` / `DeepSeek Harness`、`行为`、`功能`、`站点`、`高级`。
+- 完整设置左侧选项卡：`常规`、`外观`、`引擎`、已启用的 `ChatGPT Web` / `Grok Web` / `Gemini Web` / `DeepSeek Harness`、`行为`、`功能`、`站点`、`高级`。
 
 完整设置工作区的主要区域：
 
 - **常规**：语言、触发方式、工具栏图标、右键菜单。
-- **引擎**：自定义 API 提供商（默认 TokenDance），以及 ChatGPT Web、Grok Web、DeepSeek Harness 的滑动启用。
-- **ChatGPT Web / Grok Web / DeepSeek Harness**：启用后的分引擎选项。Grok 尚未成熟，历史同步只是占位。
-- **站点**：站点适配器（全部可关）和按站点覆盖引擎。
+- **引擎**：自定义 API 提供商（默认 TokenDance）、网页引擎开关（ChatGPT Web、Grok Web、Gemini Web、DeepSeek Harness）以及各引擎的外部访问总开关。
+- **ChatGPT Web / Grok Web / Gemini Web / DeepSeek Harness**：启用后的账号、模型与恢复选项。
+- **站点**：站点适配器（全部可关）、按站点覆盖引擎与可选的 ChatGPT 官网增强。
 - **高级**：网页引擎的 API 服务桥接，以及导出/导入/重置。
 
 提供商说明：
@@ -170,23 +170,20 @@ chrome.tabs.create({ url: chrome.runtime.getURL('ApiServer.html') })
 桥接工作原理：
 
 - 客户端向 [`scripts/api-server.mjs`](./scripts/api-server.mjs) 中的本地 Node.js 网关发送 HTTP 请求。
-- 网关通过 WebSocket 或 HTTP 轮询将请求转发到 [`src/pages/ApiServer/App.jsx`](./src/pages/ApiServer/App.jsx) 中的扩展页面。
-- 该页面要求扩展后台通过 ChatGPT Web 流程发送提示词。
-- 响应以 OpenAI 兼容格式流式传回客户端。
+- 网关通过 WebSocket 将请求转发到 [`src/pages/ApiServer/App.jsx`](./src/pages/ApiServer/App.jsx) 中的扩展页面。
+- 该页面要求扩展后台通过所选网页引擎发送请求。
+- 响应以 OpenAI 兼容格式流式传回客户端，或通过 `/engines/:engineId/runs` 与 `/runs/:runId` 跟踪。
 
 支持的端点：
 
-- `POST /v1/chat/completions`
-- `GET /v1/models`
-- `GET /status`
-- `GET /health`
-- `GET /chatgpt/conversations`
-- `GET /chatgpt/conversations/:id`
-- `GET /chatgpt/conversations/:id/turns/:messageId`（只读取本地状态）
-- `POST /chatgpt/conversations/:id/messages`
-- `POST /chatgpt/conversations/:id/refresh`
+- `POST /v1/chat/completions`、`GET /v1/models`
+- `GET /engines`、`GET /engines/:engineId/models`、`POST /engines/:engineId/runs`
+- `GET /runs/:runId`、`POST /runs/:runId/recover`、`POST /runs/:runId/cancel`、`POST /runs/:runId/release`
+- `GET /engines/:engineId/conversations`、`GET /engines/:engineId/conversations/:ref`
+- `GET /status`、`GET /health`
+- ChatGPT 与 Grok 兼容端点（`/chatgpt/conversations*`、`/grok/conversations*`）
 
-MCP 客户端还需启动 `npm run mcp-server`，使用 Streamable HTTP 地址 `http://127.0.0.1:18081/mcp` 和 `~/.chatgptbox/mcp-token` 中的 Bearer token。MCP 服务只暴露 `ask_chatgpt`，它会等待最终答案，平时轮询扩展里的本地状态，恢复检查可能读取远端的已知轮次；恢复不会重发问题。详见 [`docs/mcp-server.md`](./docs/mcp-server.md)。
+MCP 客户端还需启动 `npm run mcp-server`（或用 `npm run services -- install` 安装 macOS 登录自启服务），使用 Streamable HTTP 地址 `http://127.0.0.1:18081/mcp` 和 `~/.chatgptbox/mcp-token` 中的 Bearer token。MCP 服务暴露 `ask_chatgpt`、`ask_engine` 和 `get_engine_run`，等待最终答案且不重发不确定的写请求。详见 [`docs/mcp-server.md`](./docs/mcp-server.md)。
 
 网关配置：
 
@@ -202,6 +199,7 @@ MCP 客户端还需启动 `npm run mcp-server`，使用 Streamable HTTP 地址 `
 - 完整列表同步会逐页立即保存，不会预下载每个会话的正文。自动同步默认关闭；启用后每次只获取最新 100 个会话。
 - 自动及批量历史请求受设置中的 RPM 限制。收到 HTTP 429 后会停止并锁定所有自动历史任务，直到用户检查设置并手动解除锁定。
 - `GET /chatgpt/conversations/:id` 返回标准化的对话快照。添加 `think=true` 可包含推理相关节点，`force_refresh=true` 可立即获取最新快照。
+- `POST /chatgpt/conversations`、`POST /chatgpt/conversations/:id/messages` 与 `POST /engines/:engineId/runs` 支持可选的 `Idempotency-Key` 请求头用于客户端去重；Drafts 动作会在发送前自动生成并保存该键。
 - `POST /chatgpt/conversations/:id/messages` 向现有 ChatGPT 对话发送后续消息并返回确认；可通过本地轮次状态接口等待最终答案。
 - `POST /chatgpt/conversations/:id/refresh` 刷新对话，可选择恢复待处理的助手输出。
 
@@ -224,10 +222,11 @@ ChatGPTBox 运行在浏览器中，也可配合本地网关和 MCP 进程使用�
 
 ### 尚未发布
 
-- 将 Gemini Web 默认模型切换为 **4 Neon / High**（`gemini-4-neon-high`、`THINKING_LEVEL_EXTENDED`），适配登录态 `en.rF38EnUYaoQ.2018.O`、`en.NcE3BnbhJwQ.2018.O`、`en.c3ZkJFn_XPs.2018.O` 及公开 `en_US` `/_/mss/` 编译；新增两层自动兼容（Tier 1 完整 Format-4 与面向登录态多模块页面的 Tier 2 `structural-core` 核心静态不变量校验）、设置页公开构建诊断、旧只读标签页自动退换、`npm run gemini:adapt` 一键离线适配与 `npm run build:extension:fast` 单目标快速构建。详见[兼容边界](docs/gemini-web.md#automatic-compatibility-for-identifier-changes)。
-- 新增本地 API 网关与 MCP 的 macOS LaunchAgent 管理命令（`npm run services`），改进 Gemini Drafts 未发出草稿与过期会话引用的只读恢复提示，并新增手动触发的 [GitHub Release 发版流程](RELEASING.md)（`scripts/release-prepare.mjs` 与 `.github/workflows/release.yml`）。
-- 修复将公共运行编号直接作为原生消息 UUID 导致的 ChatGPT Web 请求体拒绝；保留公共运行保护，历史索引与恢复使用原生消息身份。
-- ChatGPT 原生改写结果按纯正文预览与回填，保留段落及字面 HTML 源码。已安装 Brave 返回 HTTP 200 并成功应用，官网 Cmd+Z 恢复原文；扩展 Undo 在该富文本编辑器上仍拒绝撤销。详见[验收记录](docs/plans/2026-10-30-chatgpt-native-input.md#november-14-request-body-repair-and-installed-rewrite-verification)。
+- 精简 Gemini Web 兼容机制为单层结构锚点校验（`structural-core`），默认模型为 **4 Neon / High**（未显式指定时跟随页面当前选择，API/MCP/引擎请求可按次指定 `low` / `medium` / `high` 思考档位），支持一键恢复、按运行释放、重新绑定账号与清理空闲标签页。
+- 简化外部引擎访问为每引擎一个总开关，新增 `POST /runs/:runId/release`，使网关写入的 `Idempotency-Key` 对临时调用可选，`npm run services` 新装默认端口对齐 18080/18081，并移除闲置的 HTTP 轮询桥接代码。
+- 减少 Drafts 与原生粘贴摩擦：缺失 `settings.json` 时使用默认配置、解除笔记的网关地址绑定以支持 Mac/iPhone 跨设备续聊、取消 Gemini 笔记的校验和编辑锁、7 天过期改为弹窗确认清理；原生粘贴对 20,000 字符内无命中纯文本直接插入，对带格式富文本、规则命中或不超过 200,000 字符的长文本打开粘贴审查，允许取消误报密钥并统一写入纯文本。
+- 将 ChatGPT 与 Grok 代理脚本拆分到各自域名（`chatgpt-proxy.js`、`grok-proxy.js`），用零依赖 token 估算替换 `@nem035/gpt-3-encoder`，移除废弃 Kimi 抓取、限制管理消息仅扩展页可调，并补齐键盘导航、暗色对比度与中文文案。
+- 修复 ChatGPT Web 原生消息 UUID 映射与纯文本改写应用，新增 `npm run services` 与手动触发的 [GitHub Release 发版流程](RELEASING.md)。
 
 ### v4.3.5
 

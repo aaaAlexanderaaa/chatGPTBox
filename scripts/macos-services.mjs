@@ -122,8 +122,8 @@ function status() {
 async function install(options) {
   const old = services.map(readPlist)
   const host = options['--host'] || argument(old[0], '--host', '127.0.0.1')
-  const apiPort = Number(options['--api-port'] || argument(old[0], '--port', '18081'))
-  const mcpPort = Number(options['--mcp-port'] || argument(old[1], '--port', '18082'))
+  const apiPort = Number(options['--api-port'] || argument(old[0], '--port', '18080'))
+  const mcpPort = Number(options['--mcp-port'] || argument(old[1], '--port', '18081'))
   if (!['127.0.0.1', '0.0.0.0'].includes(host)) throw new Error('Host must be 127.0.0.1 or 0.0.0.0')
   if (
     ![apiPort, mcpPort].every((port) => Number.isInteger(port) && port > 0 && port < 65536) ||
@@ -197,7 +197,7 @@ async function main() {
   const [action = 'status', ...args] = process.argv.slice(2)
   if (['--help', '-h', 'help'].includes(action)) {
     console.log(
-      'Usage: npm run services -- install|start|stop|restart|status|uninstall\nInstall options: --host 127.0.0.1|0.0.0.0 --api-port 18081 --mcp-port 18082',
+      'Usage: npm run services -- install|start|stop|restart|status|uninstall\nInstall options: --host 127.0.0.1|0.0.0.0 --api-port 18080 --mcp-port 18081',
     )
     return
   }

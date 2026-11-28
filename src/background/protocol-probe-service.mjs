@@ -127,6 +127,7 @@ function createProtocolProbeRuntime(injected = {}) {
       injected.fetchImpl || (typeof fetch === 'function' ? fetch.bind(globalThis) : undefined),
     storageApi: injected.storageApi || Browser.storage?.local,
     notificationsApi: injected.notificationsApi || Browser.notifications,
+    getUserConfig: injected.getUserConfig,
     now: injected.now || (() => Date.now()),
     delay: injected.delay || ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
     specs: injected.specs || getProtocolProbeSpecs(),
@@ -137,6 +138,12 @@ function createProtocolProbeRuntime(injected = {}) {
   }
 
   const inFlight = new Set()
+
+  async function isChatgptWebEnabled() {
+    if (typeof deps.getUserConfig !== 'function') return true
+    const config = await deps.getUserConfig().catch(() => null)
+    return config !== null && config.chatgptWebEnabled !== false
+  }
 
   async function persistAndNotify(report, previous) {
     await writeProtocolProbeReport(deps.storageApi, report)
@@ -235,6 +242,7 @@ function createProtocolProbeRuntime(injected = {}) {
   }
 
   async function handleSnapshot(data) {
+    if (!(await isChatgptWebEnabled())) return { ran: false, reason: 'disabled' }
     const spec = specFromSnapshot(deps.specs, data)
     if (!spec) return { ran: false, reason: 'no_spec' }
     if (inFlight.has(spec.id)) return { ran: false, reason: 'busy' }
@@ -299,6 +307,7 @@ function createProtocolProbeRuntime(injected = {}) {
   }
 
   async function runOnOpenTabs({ trigger = 'manual' } = {}) {
+    if (!(await isChatgptWebEnabled())) return { ran: false, reason: 'disabled', count: 0 }
     if (!deps.tabsApi?.query) return { ran: false, reason: 'no_tabs_api', count: 0 }
     let tabs = []
     try {
@@ -317,9 +326,12 @@ function createProtocolProbeRuntime(injected = {}) {
     return { ran: false, reason: 'collect_failed', count: 0 }
   }
 
-  function scheduleTabCollect(tab, trigger) {
-    if (!tab?.id || !specForTabUrl(deps.specs, tab.url)) return Promise.resolve()
-    return deps.delay(deps.tabSettleMs).then(() => requestCollectOnTab(tab, trigger))
+  async function scheduleTabCollect(tab, trigger) {
+    if (!tab?.id || !specForTabUrl(deps.specs, tab.url)) return
+    if (!(await isChatgptWebEnabled())) return
+    await deps.delay(deps.tabSettleMs)
+    if (!(await isChatgptWebEnabled())) return
+    return requestCollectOnTab(tab, trigger)
   }
 
   async function ensureAlarm() {

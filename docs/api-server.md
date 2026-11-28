@@ -4,12 +4,8 @@ status: current
 authority: normative
 implementation: implemented
 verification_status: partial
-last_reconciled: 2026-11-24
+last_reconciled: 2026-11-28
 ---
-
-> The 2026-10-22 review classified this existing interface document and
-> checked its source ownership. It did not repeat live-account validation
-> of every protocol claim. Verification remains partial.
 
 # API Server Bridge
 
@@ -41,23 +37,26 @@ or current extension code.
 
 ## Common engine interface
 
-Enable a web engine in `Settings → Engines`, then use `External engine access`
-to grant external access and the required operations. API and MCP share the
-gateway API token, caller identity and engine grants. Turning external access or the engine off blocks new
-operations; the original caller can still read/stop/recover its existing runs.
+Enable a web engine in `Settings → Engines`, then toggle `Allow external API access`
+under `External engine access` for that engine. API, MCP, and Drafts share the
+gateway API token, caller identity, and that per-engine external access switch
+(internal-only operations like delete/feedback remain extension-only). Turning
+external access or the engine off blocks new operations; the original caller can
+still read/stop/recover/release its existing runs.
 The bridge connection, engine adaptation and account/page readiness are distinct.
 
 | Request | Behavior |
 | --- | --- |
 | `GET /engines` | Registered externally visible engines, supported operations, schemas, shared grants, caller-specific `effectiveOperations` and known readiness; no login probe |
 | `GET /engines/:id/models?refresh=true` | Adapter model catalog with source, freshness and availability |
-| `POST /engines/:id/runs` | Register independent generation or explicit append; requires `Idempotency-Key`; returns `202` and `runId` |
+| `POST /engines/:id/runs` | Register independent generation or explicit append; accepts optional `Idempotency-Key` for deduplication; returns `202` and `runId` |
 | `GET /runs/:runId` | Local snapshot only, including whether the final body is still available |
 | `GET /operations/:id` | Read the original gateway operation by idempotency key or operation ID after a lost receipt; no submission. The old `/chatgpt/operations/:id` path remains an alias |
 | `POST /runs/:runId/recover` | Exact readonly recovery if adapted; never resubmits input |
 | `POST /runs/:runId/cancel` | Record local Stop and attempt the matching native cancellation once; remote cancellation is not assumed |
+| `POST /runs/:runId/release` | Release the write lease and native hold for a single unconfirmed/ended run without resending its prompt |
 | `GET /engines/:id/conversations` | Granted native history; list entries include an opaque reference |
-| `GET /engines/:id/conversations/:ref` | Fresh detail and a verified continuation reference/revision; list references alone cannot append |
+| `GET /engines/:id/conversations/:ref` | Fresh detail and a verified continuation reference/revision; appending requires a detail-verified reference |
 
 For example, POST `/engines/geminiweb/runs` with a fresh idempotency key:
 
@@ -89,7 +88,7 @@ The bridge uses `chatgptbox-engine/1` for both transports. Upgrade the gateway
 and extension together and reconnect: incompatible private wire messages are
 refused before submission. Old public HTTP clients do not need to implement
 this bridge protocol. Queued writes retain their original installation identity;
-clearing/reinstalling extension storage does not authorize replay.
+clearing or reinstalling extension storage never permits replay.
 
 `/v1/models` uses the same enabled/exposed adapter catalogs, with source and
 availability metadata. It no longer invents an available static fallback.
@@ -110,7 +109,7 @@ npm run api-server
 5. Copy the `Bridge token` the server prints on startup into the `Bridge token` field on the bridge page.
 6. Read the separate API token from `~/.chatgptbox/gateway-api-token` and configure your HTTP client to send `Authorization: Bearer <API token>`.
    Paste the same API token into the bridge page's `API token` field so its Server Health and ChatGPT Conversations panels can make authenticated HTTP requests.
-7. In `Engines → External engine access`, review the engine and operation grants. Existing bridge-enabled configurations migrate only their previous scope.
+7. In `Engines → External engine access`, toggle `Allow external API access` for each web engine you want to expose. Existing bridge-enabled configurations keep their prior enabled engines.
 8. Keep the bridge page open.
 9. Sign in to the websites of the web engines you want to use. The default examples below use ChatGPT Web.
 
@@ -120,15 +119,16 @@ After pairing the bridge and starting API/MCP once to create their token files,
 install both as per-user LaunchAgents:
 
 ```bash
-npm run services -- install --api-port 18081 --mcp-port 18082
+npm run services -- install
 npm run services -- status
 ```
 
-New installations bind to `127.0.0.1`. For an explicitly chosen remote-client
-setup, add `--host 0.0.0.0`, following the authentication and trusted-network
-requirements below. Service ports default to 18081/18082, separately from the
-manual server defaults above. Reinstalling without options retains the
-installed host and ports and refreshes the absolute Node and checkout paths.
+Fresh installations bind to `127.0.0.1` on ports `18080` (API) and `18081` (MCP),
+matching the manual server defaults (override with `--api-port` / `--mcp-port`).
+For an explicitly chosen remote-client setup, add `--host 0.0.0.0`, following
+the authentication and trusted-network requirements below. Reinstalling without
+options retains any previously installed host and ports and refreshes the
+absolute Node and checkout paths.
 Run the installer again after moving the checkout or removing its Node version.
 
 [`scripts/macos-services.mjs`](../scripts/macos-services.mjs) installs
@@ -154,40 +154,22 @@ resending an uncertain write. Each service writes private console logs to
 `~/.chatgptbox/<api|mcp>-service.<out|err>.log`; these console logs are not
 automatically rotated. The existing bounded gateway process log remains in use.
 
-These services start after login, not before login. Browser-based operations
-still require the browser, enabled bridge page and logged-in engine websites.
-An API `/health` response of `503` can therefore mean the process is running
-while the browser bridge has not connected yet.
-
-On 2026-11-17, the login services were installed on ports 18081/18082. The user
-explicitly authorized retaining other-device access, so the final bindings are
-`0.0.0.0`. Both jobs were enabled, their plist and console-log modes were `0600`,
-and existing tokens stayed unchanged. Controlled stop/start and reinstall
-checks reloaded both jobs; reinstall without options retained the host and ports.
-The installer now waits for the old registration to disappear before loading
-its replacement. Terminating both final processes with `SIGTERM` produced new
-launchd-owned processes and a reconnected bridge.
-
-Authenticated API health and MCP `initialize`/`tools/list` succeeded through
-loopback, physical LAN and VPN addresses on this host; unauthenticated requests
-returned `401`. One additional virtual-adapter address returned `EADDRNOTAVAIL`;
-it was not part of the successful LAN/VPN check. The two selected API/MCP
-authentication HTTP regressions passed; their all-interface fixture was skipped.
-Lint and documentation checks passed. No model question was sent. Access from
-another physical device and an actual machine reboot/login cycle remain untested.
+These services start after user login. Browser-based operations still require
+the browser, an enabled bridge page, and logged-in engine websites. An API
+`/health` response of `503` means the Node process is running while the browser
+bridge is offline.
 
 ### Unexpected exits and bridge disconnections
 
 `Extension bridge disconnected (WebSocket)` means the browser connection closed.
 The Node.js server keeps listening, and the extension can reconnect. `/health`
-returns `503` while the bridge is absent and `200` when it is connected. A failed
-health probe alone does not establish that the process exited.
+returns `503` while the bridge is absent and `200` when it is connected.
 
 Malformed request URLs or encoded conversation IDs return `400`. Invalid bridge
-messages are ignored over WebSocket and return `400` over HTTP polling. An
-unexpected HTTP handler failure ends that request; an unexpected WebSocket
-message-handler failure closes that bridge. Neither restarts the server or
-replays an upstream write. Existing uncertain-write recovery still applies.
+messages are ignored over WebSocket. An unexpected HTTP handler failure ends
+that request; an unexpected WebSocket message-handler failure closes that
+bridge. Neither restarts the server or replays an upstream write. Existing
+uncertain-write recovery still applies.
 
 On startup the server prints its PID, Node.js version and process-log location.
 `~/.chatgptbox/gateway-process.log` records startup, listening, catchable termination
@@ -205,17 +187,17 @@ To investigate another failure, retain the last lifecycle records and terminal
 output, compare the PID with the startup record, and check whether the HTTP port
 still accepts connections. `SIGINT`, `SIGTERM` and `SIGHUP` are logged before normal
 signal termination. Fatal exceptions remain fatal; diagnostics do not keep a
-possibly damaged process running. `SIGKILL`, power loss and some memory failures
-cannot reliably leave an in-process exit record. A startup with no preceding
-exit record therefore does not identify the cause. A manually launched process
-does not restart automatically; the optional macOS login services above do.
+possibly damaged process running. `SIGKILL`, power loss, and OOM kills terminate the process before an in-process
+exit record can be written; if a startup has no preceding exit record, check OS
+or power logs. Manually launched processes stay exited until restarted; the
+optional macOS login services above restart automatically via launchd.
 
 The [November 6 investigation](evidence/2026-11-06-gateway-process-exits.md)
 records controlled crash reproductions and the limits of the historical diagnosis.
 
 ## Bridge Authentication
 
-The bridge channel carries every prompt and every answer, so it is gated on a shared token: without it the gateway refuses the WebSocket upgrade and the HTTP polling endpoints with `401`, and any web page that tries to connect to `ws://127.0.0.1:18080/bridge` is rejected on its `Origin` as well.
+The bridge channel carries every prompt and every answer, so it is gated on a shared token: without it the gateway refuses the WebSocket upgrade with `401`, and any web page that tries to connect to `ws://127.0.0.1:18080/bridge` is rejected on its `Origin` as well.
 
 The token is generated on first run and stored in `~/.chatgptbox/gateway-bridge-token`, so it stays stable across restarts and only needs to be pasted into the bridge page once. To set it yourself:
 
@@ -244,7 +226,7 @@ chrome.tabs.create({ url: chrome.runtime.getURL('ApiServer.html') })
 ## Request Flow
 
 1. Your client sends an HTTP request to the local gateway.
-2. The gateway forwards the request to the extension bridge over WebSocket or HTTP polling.
+2. The gateway forwards the request to the extension bridge over WebSocket.
 3. The bridge forwards the versioned operation to the background engine runtime, which checks current authorization and invokes the selected adapter.
 4. The adapter reaches its native website transport; only a verified final result becomes a successful completion response. Standard SSE keeps the connection alive while the bridge observes that run.
 
@@ -270,9 +252,8 @@ HTTP and keeps the original note. A bound conversation cannot change engines.
 Use a new note for another engine. List accepts an empty/selector-only note or
 an existing generated list; it cannot overwrite a conversation or unsent text.
 Version 2 itself remains the implicit ChatGPT binding, without a new required
-field. New saves also retain the nonsecret `gatewayUrl`; a different configured
-URL is rejected before recovery or sending. Legacy copies require keeping their
-original gateway address and token during installation.
+field. Existing notes follow the currently configured gateway URL so the same
+note works seamlessly across Mac (`127.0.0.1`) and iPhone (LAN/VPN address).
 
 On 2026-11-16 the user requested readable note beginnings and a single command
 for frequent updates after initialization. New saves put the document's versioned
@@ -301,9 +282,9 @@ idempotency identity and pending-turn protection. Upgrade does not rewrite an
 unresolved request into another engine or protocol.
 
 Drafts actions send HTTP to this gateway, which forwards through
-`ApiServer.html` to the existing background/provider owner. This client-side
-selection changes neither gateway authorization nor native provider protocols.
-The [Drafts guide](drafts/README.md) owns installation and verification limits.
+`ApiServer.html` to the existing background/provider owner. Client-side prefix
+selection uses the existing gateway authorization and native provider protocols.
+The [Drafts guide](drafts/README.md) owns installation and usage steps.
 
 ### Drafts shared settings
 
@@ -324,32 +305,19 @@ must be entered once in the settings window. Import the common network actions
 together so an older copy cannot ignore the shared preferences.
 
 Opening, cancelling or saving settings makes no HTTP request and never changes
-the current note, its engine/gateway binding or frozen pending request. Changing
-the URL does not move an existing bound note to another gateway. Changing model
-or display preferences does not change a saved operation's original payload or
-key; Get/recovery continue to use the adapter's existing recovery semantics.
+the current note, its engine binding or frozen pending request. Existing notes
+follow the currently configured gateway URL so the same note works across Mac
+(`127.0.0.1`) and iPhone (LAN/VPN address). Changing model or display
+preferences does not change a saved operation's original payload or key;
+Get/recovery continue to use the adapter's existing recovery semantics.
 
-A missing settings file stops network actions and points to **More → 设置** for
-the first explicit save, or to downloading the existing iCloud settings on a new
-device. It cannot silently substitute defaults while sync is incomplete. The
-settings window offers the original defaults; only Save creates the file.
-Unreadable, malformed or unsupported settings also stop network actions visibly;
-they cannot silently choose another address/model. The settings window can
-explicitly replace malformed settings, and cancellation retains the file.
-Saving validates all fields, stages and reads back one bounded temporary file,
-checks that the original file has not changed, then writes the verified staged
-text over the settings file and reads it back. The bounded staging file remains
-for the next save. Native macOS Drafts 52.0.1 on November 16 rejected `moveItem`
-and `copyItem` with an existing destination despite passing `true` for overwrite;
-settings replacement uses the documented
-[`writeString` overwrite behavior](https://scripting.getdrafts.com/classes/FileManager#writeString)
-instead.
-Failed or unconfirmed storage does not report success. These are local file
-checks: iCloud synchronization and replacement atomicity are not guaranteed by
-the Drafts scripting API. Wait for file sync on another device; concurrent
-offline edits are not merged. Acceptance checks exercise the generated packages,
-shared reads, cancel/failure behavior, credential isolation and unchanged pending
-identities; native Drafts/device/iCloud acceptance remains a separate observation.
+When `settings.json` does not exist yet, network actions fall back to the
+default preferences (`http://127.0.0.1:18080` or the Credential's URL, extension
+default model, thinking blocks hidden) so first-time users can start immediately.
+Unreadable or malformed existing `settings.json` still stops visibly so corrupt
+files are not silently ignored; **More → 设置** can repair and replace them.
+Saving validates all fields and writes `settings.json` directly via Drafts'
+`FileManager.writeJSON` without leaving a staging file behind.
 
 ### Image inputs and ChatGPT Projects
 
@@ -378,8 +346,8 @@ For an OpenAI-compatible client, pass the usual user content array to
 The gateway validates the bytes and dimensions, then sends the images to the
 extension. The signed upload URL comes from ChatGPT; authentication stays in the
 ChatGPT page. The extension waits for `file.processing.file_ready` for the exact
-file before constructing a `multimodal_text` user message. A transferred file or
-an ended processing stream alone does not count as readiness. Signed blob uploads
+file before constructing a `multimodal_text` user message; readiness requires
+that exact event rather than EOF or upload completion. Signed blob uploads
 omit cookies and never receive the ChatGPT page's authentication headers.
 
 Upload compatibility (2026-10-16): the native uploader identifies AWS destinations
@@ -420,7 +388,7 @@ ID, so a lost upload acknowledgement can be retried. Staging works even while th
 extension is disconnected. `GET /chatgpt/attachments/:id` reads this metadata.
 
 Then send to a new or existing conversation, using the same custom endpoints and
-required `Idempotency-Key` as text sends:
+optional `Idempotency-Key` as text sends:
 
 ```text
 POST /chatgpt/conversations
@@ -537,10 +505,12 @@ Common errors:
 #### Gemini Web completions
 
 Enable `Gemini Web` under `Engines`, then use `Check Gemini page` in its settings
-after signing into Gemini and selecting **4 Neon / High**. Requests use
-`model: "gemini-4-neon-high"` (or `geminiweb/gemini-4-neon-high`). Omit effort,
-or pass `reasoning_effort: "high"` / `thinking_effort: "high"`. Other Gemini
-selectors, effort levels, images and Projects are rejected before dispatch.
+after signing into Gemini. Requests default to `model: "gemini-4-neon-high"` (or
+`geminiweb/gemini-4-neon-high`, and accept `gemini-*` / `geminiweb/*` selectors
+following the active model on the Gemini page). Omit effort to follow the active
+Gemini page selection (defaulting fresh dedicated tabs to High), or pass
+`thinkingEffort` / `reasoning_effort` / `thinking_effort` as `"low"`, `"medium"`,
+or `"high"`. Image and Project inputs are rejected before dispatch.
 
 The originating `ApiServer.html` page forwards this selector through the
 background Gemini provider to a dedicated native Gemini document. No ChatGPT
@@ -549,15 +519,15 @@ are formatted into one text prompt for a new independent completion. There is
 no history replay through this legacy completions route. Native history and
 explicit append use the common `/engines/geminiweb/conversations*` and run
 interfaces. The generic MCP `ask_engine` tool selects Gemini using the same
-external engine grants. Common Drafts actions route Gemini notes through these
+external engine toggle. Common Drafts actions route Gemini notes through these
 interfaces and ChatGPT notes through their retained ChatGPT compatibility
-endpoints. Their prefix and fixed-binding behavior is described above.
+endpoints. Their prefix and engine-binding behavior is described above.
 
 Common Gemini final results expose a valid native response instant as
 `result.metadata.responseTimestamp`; assistant history messages expose
 `responseTimestamp`. These are ISO timestamps, not official thinking durations.
 Live and subsequent native history values may differ for the same turn; see
-[Gemini timestamp limits](gemini-web.md#november-14-model-selection). Use native
+[Gemini timestamp limits](gemini-web.md#model-selection-timestamps-and-history). Use native
 turn identity to correlate results, not this time field.
 Run `createdAt` and `updatedAt` are local lifecycle timestamps.
 
@@ -577,7 +547,6 @@ the existing result on Gemini before explicitly allowing new requests. Do not
 change the dedicated tab's model during submission. At most three owned tabs
 are retained. New work may retire a hidden, unchanged completed writer after fresh
 account/head/idle/no-draft checks; otherwise close a finished tab explicitly.
-No successful local test guarantees future account safety or live compatibility.
 
 ### At-most-once writes and bounded recovery
 
@@ -590,9 +559,10 @@ The protocol contract is:
 - The gateway dispatches each inbound write request to ChatGPT Web at most once. It never
   automatically re-submits that write after a timeout, transport failure, bridge disconnect, or
   missing acknowledgement.
-- `/chatgpt/conversations*` is a custom protocol. Its conversation-create and follow-up writes
-  require `Idempotency-Key`; the same key and payload return the recorded result or uncertain state
-  without contacting ChatGPT Web again.
+- `/chatgpt/conversations*`, `/grok/conversations*`, and `/engines/:engineId/runs` accept an
+  optional `Idempotency-Key`; when supplied, the same key and payload return the recorded result or
+  uncertain state without contacting the web provider again. The Drafts actions always persist and
+  send an `Idempotency-Key` before HTTP submission.
 - A separate retry of a standard request is a new request and cannot be safely deduplicated by the
   gateway. Standard clients should decide explicitly whether to retry an `ambiguous_dispatch` error.
 
@@ -618,7 +588,8 @@ evicts a protected key. At saturation a new key fails with
 `OPERATION_LEDGER_FULL` before submission; existing keys can still recover. Wait
 for expiry or reconcile the original operations; do not clear the ledger or
 change keys to replay uncertain writes. Restart retains the same protection.
-Resolved-key retention is bounded; an unresolved effect never becomes safe to replay merely because time passed.
+Resolved keys expire after seven days; unresolved writes remain protected until
+reconciled.
 
 Custom conversation write state is persisted under `~/.chatgptbox/gateway-operations.json`.
 Standard unkeyed requests are not written to that ledger. The initial `/f/conversation` POST is the
@@ -768,10 +739,9 @@ Native paginated reads pass the requested message ID as `include_message_id` whe
 ChatGPT's numeric conversation async status is preserved as `asyncStatus`.
 `4` means `UNREAD`, not an active generation; legacy `2` means finished.
 Neither value makes `pending` true. Streaming/realtime values and unknown
-non-null statuses remain pending. A non-pending conversation still needs the
-exact user-message match and a nonempty final assistant reply before recovery
-or Drafts Get can release its awaited turn. An unread badge alone proves no
-answer or successful send. The November 16
+non-null statuses remain pending. A non-pending conversation still needs the exact user-message match and a
+nonempty final assistant reply before recovery or Drafts Get releases its
+awaited turn. The November 16
 [website module](https://chatgpt.com/cdn/assets/200429.b3f88f116c.js)
 declares `UNREAD: 4` separately from streaming/realtime
 and handles it in completion recovery; the older checked-in native reference
@@ -814,7 +784,7 @@ JSON body:
 
 When omitted, the extension uses its ChatGPT Web default from `src/config/limits.mjs`.
 
-Required header: `Idempotency-Key`. The Drafts client generates and persists this value before it
+Optional header: `Idempotency-Key` (recommended when retrying after network drops). The Drafts client generates and persists this value before it
 sends the request, so retrying the same Drafts action does not create another conversation.
 
 Example:
@@ -846,8 +816,8 @@ failure instead of branching from an old parent.
 For a completed merged answer at `currentNode`, its native
 `continuationMessageId` is the send parent. That visible node and its verified
 continuation identify the same head; an older anchored answer cannot authorize
-this substitution. A genuinely changed head still fails before submission.
-This does not lock the conversation against simultaneous changes by another client.
+this substitution. A genuinely changed head still fails before submission; concurrent edits from
+another client are detected on the next fresh read.
 
 Sends a follow-up user message into an existing ChatGPT conversation and returns as soon as ChatGPT acknowledges it. The answer keeps generating in the browser after the HTTP response returns. Collect its final answer with the local turn-status endpoint below.
 
@@ -857,7 +827,7 @@ JSON body:
 - `model` (optional, defaults to the conversation's default model when present)
 - `think` (accepted for compatibility, but ignored: this route returns an acknowledgement rather than a snapshot)
 
-Required header: `Idempotency-Key`. The Drafts client stores one key in the waiting-reply metadata
+Optional header: `Idempotency-Key` (recommended when retrying after network drops). The Drafts client stores one key in the waiting-reply metadata
 and reuses it if the same send action is retried.
 
 Example:
@@ -974,7 +944,7 @@ JSON body:
 - `query` or `message`
 - `model` (optional Grok slug such as `grok-chat-expert`; when omitted, the bridge uses `pickDefaultGrokWebKey` for the signed-in account tier)
 
-Required header: `Idempotency-Key` (or `X-Idempotency-Key`). Ledger keys are scoped under `/grok/conversations` and cannot collide with `/chatgpt/` writes.
+Optional header: `Idempotency-Key` (or `X-Idempotency-Key`). Ledger keys are scoped under `/grok/conversations` and cannot collide with `/chatgpt/` writes.
 
 Example:
 
@@ -988,7 +958,7 @@ curl -X POST http://127.0.0.1:18080/grok/conversations \
 
 ### `POST /grok/conversations/:id/messages`
 
-Sends a follow-up message into an existing Grok Web conversation. Same at-most-once write contract as create: Idempotency-Key required; no automatic replay after dispatch.
+Sends a follow-up message into an existing Grok Web conversation. Same at-most-once write contract as create: optional `Idempotency-Key` for caller deduplication; no automatic replay after dispatch.
 
 JSON body:
 
@@ -1019,13 +989,10 @@ curl -X POST http://127.0.0.1:18080/grok/conversations/<conversation-id>/refresh
   -d '{}'
 ```
 
-## Internal Bridge Endpoints
+## Internal Bridge Endpoint
 
-These are the HTTP polling fallback for the bridge transport, not the main client API. The extension page uses the WebSocket bridge, so nothing ships against these today; they exist for a client that cannot hold a socket open. All require the bridge token (see [Bridge Authentication](#bridge-authentication)):
+The extension bridge page connects to the local gateway over WebSocket using the bridge token (see [Bridge Authentication](#bridge-authentication)):
 
-- `GET /bridge/poll`
-- `POST /bridge/respond`
-- `POST /bridge/disconnect`
 - `WS /bridge`
 
 ## Conversation Endpoints
@@ -1049,4 +1016,9 @@ Grok Web:
 - `POST /grok/conversations/:id/messages`
 - `POST /grok/conversations/:id/refresh`
 
-The HTTP routing for them is in [`scripts/api-server.mjs`](../scripts/api-server.mjs). ChatGPT Web data-fetching lives in [`src/services/clients/chatgpt-web/conversation-api.mjs`](../src/services/clients/chatgpt-web/conversation-api.mjs); Grok Web uses the grok.com proxy tab and [`src/services/clients/grok-web/`](../src/services/clients/grok-web/).
+Gemini Web (via common engine routes):
+
+- `GET /engines/geminiweb/conversations`
+- `GET /engines/geminiweb/conversations/:ref`
+
+The HTTP routing for them is in [`scripts/api-server.mjs`](../scripts/api-server.mjs). ChatGPT Web data-fetching lives in [`src/services/clients/chatgpt-web/conversation-api.mjs`](../src/services/clients/chatgpt-web/conversation-api.mjs); Grok Web uses the grok.com proxy tab and [`src/services/clients/grok-web/`](../src/services/clients/grok-web/); Gemini Web uses [`src/background/gemini-web-service.mjs`](../src/background/gemini-web-service.mjs).

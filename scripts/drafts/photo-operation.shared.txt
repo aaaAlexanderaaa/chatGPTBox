@@ -127,10 +127,23 @@ function sendPhotoOperation(content, waitingReply) {
   }
   stagePhotoFiles(readPhotoMetadata(draft.content || ''))
   const createdAt = typeof job.createdAt === 'string' ? new Date(job.createdAt).getTime() : NaN
-  if (!Number.isFinite(createdAt))
+  if (!Number.isFinite(createdAt) || createdAt > Date.now() + 60000)
     fail('The saved send time is invalid. Run Get or inspect the original conversation; its send ID was kept.')
-  if (Date.now() - createdAt >= 7 * 24 * 60 * 60 * 1000)
+  if (Date.now() - createdAt >= 7 * 24 * 60 * 60 * 1000) {
+    if (typeof Prompt !== 'undefined') {
+      const prompt = Prompt.create()
+      prompt.title = '照片发送记录已过期'
+      prompt.message = '上次照片发送记录已超过 7 天，网关可能已清理旧记录。建议先取消并运行 Get 核查对话；若确认未送达，可清除旧照片发送标记（保留照片与问题文本）。'
+      prompt.addButton('清除旧标记')
+      if (prompt.show() && prompt.buttonPressed === '清除旧标记') {
+        draft.content = (draft.content || '').replace(PHOTO_OPERATION_RE, '').replace(PHOTO_STATUS_RE, '').trimEnd() + '\n'
+        saveControlDocument()
+        app.displaySuccessMessage('已清除过期照片发送标记，请先运行 Get 核查或重新运行 Send。')
+        return
+      }
+    }
     fail('This send is older than the gateway recovery window. Inspect the original conversation; its send ID was kept.')
+  }
   const status = requestJson(BASE_URL + job.path, 'POST', job.request, job.id)
   if (!finishPhotoOperation(status, job)) photoStatus(status)
 }

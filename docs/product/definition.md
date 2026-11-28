@@ -4,7 +4,7 @@ status: current
 authority: normative
 implementation: partial
 verification_status: partial
-last_reconciled: 2026-10-23
+last_reconciled: 2026-11-28
 supersedes: ["docs/history/2026-08-15-product-definition.md"]
 ---
 
@@ -56,14 +56,12 @@ API、网页连接或 agent 的名称不能替代实际能力判断；L1/L2/L3 �
 
 Grok Web 和 DeepSeek Harness 的专项设计分别见
 [Grok 目标](2026-08-17-grok-web-design.md)与
-[完整客户端目标](2026-08-18-dsh-full-client-design.md)。代码存在不代表真实
-账号兼容、页面级对等或人工终验已经完成。旧版首答 60 秒、审批 3 秒/2 次
+[完整客户端目标](2026-08-18-dsh-full-client-design.md)（两者均已有部分实现，完整验收待补充）。旧版首答 60 秒、审批 3 秒/2 次
 操作、设置可寻性等目标保留在[原始产品定义](../history/2026-08-15-product-definition.md)
-和[原始验收清单](roadmap.md)中；本文不把它们改写为本轮已经测得的结果。
+和[原始验收清单](roadmap.md)中。
 
-## 来源与本次整理
+## 来源
 
-本入口合并现有文档的适用关系，没有新增产品方向。8 月原文完整保留在
-[历史定义](../history/2026-08-15-product-definition.md)；旧决策与来源见
-[决策记录](decisions.md)。10 月方向的确认状态来自该文档的既有记录，
-原始产品对话未在本次检查中取得，不能将其措辞重新归因为用户逐字要求。
+本入口汇总当前产品文档的适用关系。8 月原文保留在
+[历史定义](../history/2026-08-15-product-definition.md)，早期决策记录见
+[决策记录](decisions.md)。

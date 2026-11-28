@@ -85,7 +85,7 @@ describe('MCP HTTP conversation flow', () => {
         return
       }
       res.setHeader('Content-Type', 'application/json')
-      if (req.method === 'POST' && req.url === '/engines/chatgptweb/runs') {
+      if (req.method === 'POST' && /^\/engines\/[^/]+\/runs$/.test(req.url)) {
         creates++
         expect(req.headers['idempotency-key']).toBeTruthy()
         const chunks = []
@@ -195,8 +195,11 @@ describe('MCP HTTP conversation flow', () => {
       .find((line) => line.startsWith('data: '))
       ?.slice('data: '.length)
     const instructions = JSON.parse(initializedEvent).result.instructions
-    expect(instructions).toContain('capable peer agent')
-    expect(instructions).toContain('do not try to override')
+    expect(instructions).toContain('peer researcher')
+    expect(instructions).toContain('existing model/thinking/memory settings')
+    expect(instructions).toContain('HTTP MCP')
+    expect(instructions).toContain('isolated')
+    expect(instructions).toContain('file paths or earlier-turn references do not supply contents')
     const listed = await fetch(url, {
       method: 'POST',
       headers: { ...headers, Authorization: 'Bearer mcp-test-token' },
@@ -212,28 +215,21 @@ describe('MCP HTTP conversation flow', () => {
       'ask_engine',
       'get_engine_run',
     ])
-    expect(listedTools[0].description).toContain('not for keyword search or trivial tests')
+    expect(listedTools[0].description).toContain('not for keyword search or connectivity tests')
     expect(Object.keys(listedTools[0].inputSchema.properties)).toEqual(['query'])
     expect(listedTools[0].inputSchema.additionalProperties).toBe(false)
+    expect(Object.keys(listedTools[1].inputSchema.properties)).toEqual([
+      'engine_id',
+      'query',
+      'model_id',
+      'thinking_effort',
+    ])
     const queryDescription = listedTools[0].inputSchema.properties.query.description
+    expect(queryDescription).toContain('self-contained natural-language question')
+    expect(queryDescription).not.toContain('ChatGPT is fully isolated')
     for (const guidance of [instructions, listedTools[0].description, queryDescription]) {
-      expect(guidance).toContain('HTTP MCP')
-      expect(guidance).toContain('independent external researcher')
-      expect(guidance).toContain('running in the cloud')
-      expect(guidance).toContain('fully isolated')
-      expect(guidance).toContain('local environment and project')
-      expect(guidance).toMatch(/NEW, isolated/)
-      expect(guidance).toContain('self-contained')
-      expect(guidance).toContain('natural-language question')
-      expect(guidance).toMatch(/synthesize/)
-      expect(guidance).toMatch(/previous (?:questions|calls)/)
-      expect(guidance).toMatch(/local (?:repository|files)/)
-      expect(guidance).toMatch(/prior findings/)
       expect(guidance).not.toMatch(/Cursor|--describe|@(?:file|path)/i)
     }
-    expect(listedTools[0].description).toContain('including consecutive calls')
-    expect(instructions).toContain('a file reference does not include its contents')
-    expect(listedTools[0].description).toContain('Public web search')
     const modelOverride = await fetch(url, {
       method: 'POST',
       headers: { ...headers, Authorization: 'Bearer mcp-test-token' },
@@ -302,7 +298,7 @@ describe('MCP HTTP conversation flow', () => {
       operation: 'generation.start',
       input: {
         prompt:
-          'Research something\n\n请直接以文本回答；如有参考链接，请附上链接。请不要创建文件、代码或图片，我的浏览器无法在当前页面打开或加载这些内容。',
+          'Research something\n\n请直接以文本回答；如有参考链接，请附上链接。请不要创建需要下载的文件或图片。',
       },
       extensions: { chatgptweb: { historyDisabled: false } },
     })
@@ -366,6 +362,37 @@ describe('MCP HTTP conversation flow', () => {
       code: 'EXTERNAL_ACCESS_DISABLED',
       submission: 'possibly_submitted',
     })
-    expect(creates).toBe(8)
+    const engineRes = await callTool(10, 'ask_engine', {
+      engine_id: 'chatgptweb',
+      query: 'Write a short TypeScript helper',
+    })
+    expect(engineRes.isError).toBe(true)
+    expect(createdBodies.at(-1)).toEqual({
+      contractVersion: 1,
+      engineId: 'chatgptweb',
+      operation: 'generation.start',
+      input: {
+        prompt: 'Write a short TypeScript helper',
+      },
+    })
+    expect(creates).toBe(9)
+
+    await callTool(11, 'ask_engine', {
+      engine_id: 'geminiweb',
+      query: 'Explain with medium effort',
+      thinking_effort: 'medium',
+    })
+    expect(createdBodies.at(-1)).toEqual({
+      contractVersion: 1,
+      engineId: 'geminiweb',
+      operation: 'generation.start',
+      input: {
+        prompt: 'Explain with medium effort',
+      },
+      parameters: {
+        thinkingEffort: 'medium',
+      },
+    })
+    expect(creates).toBe(10)
   }, 30_000)
 })

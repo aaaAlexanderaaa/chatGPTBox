@@ -19,7 +19,7 @@ import { RuntimeMessage } from '../../protocol/messages.mjs'
  * AdvancedTab - the API Server Bridge and config data. Generation parameters
  * live in Behavior, engines in Engines.
  */
-export function AdvancedTab({ config, updateConfig, onExport, onImport, onReset }) {
+export function AdvancedTab({ config, updateConfig, onExport, onImport, importError, onReset }) {
   const { t } = useTranslation()
 
   const apiServerRequestTimeoutValue = parseIntWithClamp(
@@ -41,7 +41,6 @@ export function AdvancedTab({ config, updateConfig, onExport, onImport, onReset 
         title={t('API Server Bridge')}
         description={t('Local OpenAI-compatible endpoints for web engines')}
       >
-        <div id="api-server-bridge" />
         <ToggleRow
           label={t('Keep API Server chats in ChatGPT history')}
           hint={t(
@@ -123,6 +122,15 @@ export function AdvancedTab({ config, updateConfig, onExport, onImport, onReset 
           </Button>
         </div>
 
+        {importError ? (
+          <p
+            role="alert"
+            className="text-xs text-destructive bg-destructive/10 border border-destructive/20 rounded-lg px-3 py-2 mt-2"
+          >
+            {importError}
+          </p>
+        ) : null}
+
         <Button variant="destructive" onClick={onReset} className="w-full mt-3">
           <RotateCcw className="w-4 h-4" />
           {t('Reset to Defaults')}
@@ -133,7 +141,7 @@ export function AdvancedTab({ config, updateConfig, onExport, onImport, onReset 
         <div className="flex items-start gap-2">
           <AlertTriangle className="w-4 h-4 text-destructive mt-0.5" />
           <p className="text-xs text-muted-foreground">
-            {t('Resetting will clear all your settings and conversation history.')}
+            {t('Resetting restores all settings to their defaults. Local chat history is kept.')}
           </p>
         </div>
       </div>
@@ -146,5 +154,6 @@ AdvancedTab.propTypes = {
   updateConfig: PropTypes.func.isRequired,
   onExport: PropTypes.func,
   onImport: PropTypes.func,
+  importError: PropTypes.string,
   onReset: PropTypes.func,
 }

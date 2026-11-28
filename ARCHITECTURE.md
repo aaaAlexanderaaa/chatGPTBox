@@ -2,7 +2,7 @@
 doc_type: architecture
 status: current
 authority: normative
-last_reconciled: 2026-11-16
+last_reconciled: 2026-11-28
 ---
 
 # ChatGPTBox architecture
@@ -19,15 +19,16 @@ local harness remain separate systems.
 | Boundary | Source owner | Responsibility |
 | --- | --- | --- |
 | Page entry and context | [Content script](src/content-script/index.jsx), [browser assistant](src/browser-assistant/) | Page/selection/input capture, function invocation, annotations and guarded input replacement |
+| Origin-scoped web proxies | [ChatGPT proxy entry](src/content-script/chatgpt-proxy-entry.mjs), [Grok proxy entry](src/content-script/grok-proxy-entry.mjs) | Loaded only on `https://chatgpt.com/*` and `https://grok.com/*` to handle proxy requests and control calls |
 | Shared conversation UI | [Components](src/components/), [conversation runtime](src/hooks/useConversationRuntime.mjs) | Conversation presentation and connection to extension messaging |
-| Browser background | [Background entry](src/background/index.mjs), [message router](src/background/message-router.mjs), [providers](src/background/providers/registry.mjs) | Lifecycle wiring, runtime messages, provider routing, proxy-tab services |
+| Browser background | [Background entry](src/background/index.mjs), [message router](src/background/message-router.mjs), [providers](src/background/providers/registry.mjs) | Lifecycle wiring, runtime messages (admin messages restricted to extension pages), provider routing, proxy-tab services |
 | Provider transport | [Services](src/services/README.md) | API request adaptation and web-provider protocol/state handling |
 | Configuration | [Config storage](src/config/storage.mjs), [engine resolution](src/config/engine-selection.mjs) | Defaults, migrations, stored settings, engine selection |
 | Browser functions | [Function catalog](src/browser-assistant/catalog.mjs), [functions](src/browser-assistant/functions.mjs) | Shared function identity, presets, legacy-tool projection, validation, portable import/export |
-| Optional engine modules | [Module registry](src/modules/index.mjs), [public module API](src/modules/api.mjs) | ChatGPT Web, Grok Web, and DeepSeek Harness manifests and module boundaries |
+| Optional engine modules | [Module registry](src/modules/index.mjs), [public module API](src/modules/api.mjs) | DeepSeek Harness module boundary (ChatGPT Web and Grok Web settings live directly under `src/popup/components/`) |
 | Settings and popup | [Settings center](src/options/SettingsCenter.jsx), [popup](src/popup/) | Full configuration and quick controls |
-| Local API gateway | [Server](scripts/api-server.mjs), [bridge page](src/pages/ApiServer/App.jsx) | Authenticated local HTTP clients connected to the extension over WebSocket or HTTP polling |
-| Local MCP server | [Server](scripts/mcp-server.mjs) | Authenticated MCP `ask_chatgpt`, using the local API gateway |
+| Local API gateway | [Server](scripts/api-server.mjs), [bridge page](src/pages/ApiServer/App.jsx) | Authenticated local HTTP clients connected to the extension over WebSocket |
+| Local MCP server | [Server](scripts/mcp-server.mjs) | Authenticated MCP (`ask_chatgpt`, `ask_engine`, `get_engine_run`), using the local API gateway |
 | Drafts client | [Sources](scripts/drafts/), [shared settings](scripts/drafts/settings.shared.txt), [generator](scripts/sync-drafts-engines.mjs), [local updater](scripts/update-drafts.mjs), [guide/packages](docs/drafts/README.md) | Common actions and shared preferences, readable notes with trailing document state, fixed provider bindings and isolated legacy adapters; optional small launchers load versioned code from Drafts' script library |
 
 ## Request flows
@@ -55,17 +56,15 @@ tabs and per-request durable uncertain-submission holds. Three independent
 active or unresolved writes share the account; the common store atomically
 reserves capacity and excludes same-native-conversation writers. Native
 reservations and common protections are unioned by stable execution identity;
-unmatched older records stay protected. The native state owner serializes
-read/modify/write transactions, leaving generation and readonly history independent.
-Its v2 journal retains a fail-closed fence for older native owners. The
+unmatched older records stay protected. The native state owner serializes read/modify/write transactions, leaves
+generation and readonly history independent, and avoids sticky in-memory locks
+after transient storage errors. The
 [native operation](src/services/clients/gemini-web/native-runtime.mjs) runs in a
-pinned top-level MAIN document, verifies an inspected runtime and the existing
-input/service instances, then invokes the website's input submission handler.
-An unknown build can use a document-scoped derived mapping only after its complete
-loaded runtime/application composition matches a bundled reference under the
-allowed injective identifier renaming. Public-code inspection never evaluates a
-candidate or persists a newly trusted runtime. MAIN rechecks that proof and its
-exact native functions before continuing through the same guards.
+pinned top-level MAIN document, verifies a bundled profile or document-scoped
+structural contract (`src/services/clients/gemini-web/structural-contract.mjs`)
+against the existing input/service instances, then invokes the website's input
+submission handler. Public-code inspection never executes candidate code or
+persists a newly trusted runtime.
 Native model selection, request preparation, attestation and transport remain
 with Gemini. Native turn IDs and terminal actions govern result acceptance;
 the extension does not reconstruct Google HTTP requests. The
@@ -115,7 +114,7 @@ for internal compatibility; production public controls use the common owner.
 HTTP clients enter [the gateway](scripts/api-server.mjs), then
 [ApiServer.html](src/pages/ApiServer/App.jsx), then the same background runtime.
 [Versioned envelopes](scripts/lib/engine-bridge.mjs) pin the authenticated role,
-operation ID and installation epoch across WebSocket and HTTP polling. The bridge
+operation ID and installation epoch over WebSocket. The bridge
 only forwards methods and observes common runs. MCP uses the
 [generic gateway/waiter](scripts/lib/engine-gateway.mjs) with the existing gateway
 API credential, principal and external engine grants. It has no separate gateway
@@ -155,10 +154,10 @@ The [September stream study](docs/chatgpt-web-stream-resume.md) records its
 protocol sources. UI visibility does not
 determine whether an acknowledged remote turn has finished.
 
-MV3 service workers can restart. Durable state must use the existing storage or
-recovery owner; module-local memory alone cannot promise restart persistence.
+MV3 service workers can restart. Store durable state in extension storage or
+the owning recovery journal, since module-local memory resets on restart.
 Page context is sent according to the chosen function scope. Config export and
-function export have different contents; do not infer one from the other.
+function export have different contents.
 
 ### Material, execution and binding ownership
 
@@ -176,22 +175,22 @@ and turn association; same-text prompts are not identities.
 
 The conversation Port carries display `answer`, optional `finalContent`, terminal
 `outcome` (`completed`, `stopped`, `incomplete`, `failed`), and `done` (input may
-resume). A transport ack alone cannot replace an earlier non-success outcome.
+resume). A transport ack preserves any earlier non-success outcome.
 Only an explicit new send/retry resets that state; a late terminal frame carrying
-answer text must not reopen the result gate.
+answer text leaves the closed result gate intact.
 Each Card send/retry creates a local `preparing` transition before waiting, so
 pre-start failure can end that attempt and show its actual cause. It carries a
 `requestToken`; the wrapper echoes that token on the run's messages and emits
 `started: true` only after explicit provider acceptance or usable answer output.
-Entering the provider does not clear the draft, and lack of output does not
-prove that its request was unsent. Explicit Stop targets the current token;
+Entering the provider keeps the draft intact, and missing output leaves
+submission state unknown until confirmed. Explicit Stop targets the current token;
 synchronous provider finalization precedes the fallback acknowledgement and
-invalidation of late output. A stale Stop cannot cancel a newer token, and
-untagged acknowledgements cannot finish its attempt. Other Port clients can
+invalidation of late output. A stale Stop leaves a newer token active, and
+untagged acknowledgements leave its attempt open. Other Port clients can
 still omit the optional token.
 Persisted-panel requests additionally carry `localSession: true`; the background
 validates stored binding/existence before execution. The input clears only after
-the matching `started`, never merely because local preparation began.
+the matching `started` confirmation.
 Conversation items, session and readiness transition in one reducer state, so
 batched Stop/start packets cannot reuse stale readiness. A UI retry prepares its
 local history separately from the provider's retry flag before appending a new
@@ -218,11 +217,11 @@ and draft but blocks further input until the saved conversation is reopened;
 an active request can still be explicitly stopped. Same-binding concurrent
 transcripts are not automatically merged.
 After a Port reconnect, explicit retry and automatic regeneration after a model
-choice use the current connection; reconnecting alone never resends a question.
+choice use the current connection; reconnecting never resends a question.
 Input drafts retain edit versions and serialize writes per storage key within a
 live extension context. Explicit navigation waits for their flush; late loads
-cannot replace a newer edit. Separate windows do not merge drafts, and a process
-lost before storage acknowledgement has no durability guarantee.
+discard stale edits. Separate windows keep independent drafts, and edits become
+durable once storage acknowledges the write.
 
 ## Build and verification boundaries
 
@@ -230,13 +229,12 @@ lost before storage acknowledgement has no durability guarantee.
 bundles. [Package scripts](package.json) and [CI](.github/workflows/pr-tests.yml)
 declare the supported development runtime. Safari packaging and the former
 extension-internal agent runtime are retired; old documents referring to them
-are historical evidence.
+remain in `docs/history/`.
 
-Structural guards and unit tests verify specific boundaries. They do not prove
-live provider compatibility, full DSH Web parity, or visual/interaction quality.
-The [development contract](docs/contracts/development.md#verify-promises-and-effects)
-defines claim-appropriate evidence. Product scope belongs to
-[product contracts](docs/product/contracts.md), not this architecture inventory.
+Structural guards and unit tests verify code boundaries; live provider
+compatibility, DSH Web parity, and UI quality require direct verification
+under the [development contract](docs/contracts/development.md#verify-promises-and-effects).
+Product scope lives in [product contracts](docs/product/contracts.md).
 
 <a id="browser-experience-proposal"></a>
 
@@ -260,12 +258,8 @@ implemented code, controlled browser checks, current-site acceptance and install
 
 [Activation](src/background/native-paste-activation.mjs) registers the standalone
 early script using the existing scripting permission after opt-in. Default-off
-has no early entry. Enabling/disabling verifies registration/removal before
-publishing success; imports and startup reconcile the same record. Unreadable
-registration state remains visibly unconfirmed. Already injected documents get
-policy changes, but enabling protection requires a source-page reload. During
-policy loading, only an already opted-in, verified main editor fails closed;
-a document that confirmed off remains native. Unknown inputs remain native
+has no early entry. Already injected documents get policy changes, while
+enabling protection requires a source-page reload. Unknown inputs remain native
 with an unsupported status.
 
 ### Responsibility and dependencies
@@ -301,12 +295,14 @@ added. Firefox has no early paste entry or paste toggle. Image-only paste carrie
 an unchecked notice; mixed file/text is rejected.
 
 One source document owns one pending operation; a second paste is blocked without
-reading or queuing it. Complete unmatched text may insert automatically. Matches,
-formatting or original-once sharing require the corresponding review/acknowledgement.
-Invalid rules, overflow, failure or stale identity never authorize raw fallback.
-Known credentials stay masked in redacted candidates; candidate auditing cannot be bypassed by overlapping
-rules or by a candidate that happens to equal the original. Precise rule semantics
-and limits remain at the owners linked above.
+reading or queuing it, and pastes above 200,000 characters are refused upfront.
+Unmatched plain text up to 20,000 characters inserts automatically as plain text.
+Formatted rich pastes, rule matches, or pastes between 20,001 and 200,000
+characters open the isolated extension review window, where built-in secrets are
+checked by default, individual false positives can be unchecked, and insertion
+always writes plain text (including one-click original plain-text insertion).
+Invalid rules or failed reviews never silently fall back to raw insertion.
+Precise rule semantics and limits remain at the owners linked above.
 
 The handshake binds extension ID, the exact background-created review tab/URL,
 frame zero and document ID. Runtime authentication returns the same random,
@@ -326,7 +322,6 @@ model request. Disabling removes UI/observers and cancels the operation; an alre
 injected early listener stays inert. Disabled provider startup likewise performs
 no token capture or first-run probe for that provider.
 
-The initial acceptance target is desktop Chromium's ChatGPT main editor.
-Controlled fixtures do not prove current-site framework acceptance or account
-transitions that leave the document/editor intact. Those limits and installation
-state remain in the delivery evidence, rather than becoming implied guarantees.
+The initial target is desktop Chromium's ChatGPT main editor. Current-site
+framework acceptance, account transitions, and installation status are tracked
+in the [delivery evidence](docs/plans/2026-10-30-chatgpt-native-input.md).

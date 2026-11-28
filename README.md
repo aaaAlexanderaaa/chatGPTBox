@@ -24,8 +24,8 @@ English &nbsp;&nbsp;|&nbsp;&nbsp; [中文](./README_CN.md)
 - Chat on any page with floating chat, independent conversation page/window, and side-panel support.
 - Selection tools for translate / summarize / explain / rewrite, plus user-defined custom selection prompts.
 - Site integrations for search engines and supported sites such as Google, GitHub, YouTube, Reddit, Stack Overflow, arXiv, Bilibili, and Zhihu.
-- Web engines: ChatGPT Web (default, no API key) and Grok Web (immature). Connect to a local agent with DeepSeek Harness, or configure OpenAI-compatible, Anthropic, Ollama, Completions, and Azure providers. TokenDance is the default provider row.
-- Local API Server Bridge that exposes web engines through an OpenAI-compatible `/v1/chat/completions` endpoint plus cached conversation inspection and follow-up APIs.
+- Web engines: ChatGPT Web (default, no API key), Gemini Web, and Grok Web (experimental). Connect to a local agent with DeepSeek Harness, or configure OpenAI-compatible, Anthropic, Ollama, Completions, and Azure providers. TokenDance is the default provider row.
+- Local API Server Bridge, MCP server (`ask_chatgpt`, `ask_engine`, `get_engine_run`), macOS LaunchAgent installer (`npm run services`), and unified Drafts actions for ChatGPT and Gemini (`:c ` / `:g `).
 - Markdown rendering with code blocks, syntax highlighting, and KaTeX in the full build.
 
 ## Screenshots
@@ -121,14 +121,14 @@ Load the extension:
 Open the Settings UI from the extension icon or the extension options page.
 
 - The toolbar popup is a quick workspace: chat, default engine, theme, trigger, language, plus links into full settings.
-- The full settings workspace uses left-nav tabs: `General`, `Appearance`, `Engines`, enabled `ChatGPT Web` / `Grok Web` / `DeepSeek Harness`, `Behavior`, `Functions`, `Sites`, and `Advanced`.
+- The full settings workspace uses left-nav tabs: `General`, `Appearance`, `Engines`, enabled `ChatGPT Web` / `Grok Web` / `Gemini Web` / `DeepSeek Harness`, `Behavior`, `Functions`, `Sites`, and `Advanced`.
 
 Main areas in the full settings workspace:
 
 - **General**: language, trigger, toolbar icon, context menu.
-- **Engines**: custom API providers (TokenDance by default), plus slides for ChatGPT Web, Grok Web, and DeepSeek Harness.
-- **ChatGPT Web / Grok Web / DeepSeek Harness**: per-engine options after you enable them. Grok is immature; history sync there is a placeholder.
-- **Sites**: site adapters (all togglable) and per-site engines.
+- **Engines**: custom API providers (TokenDance by default), web engine toggles (ChatGPT Web, Grok Web, Gemini Web, DeepSeek Harness), and per-engine external access switches for API/MCP/Drafts.
+- **ChatGPT Web / Grok Web / Gemini Web / DeepSeek Harness**: per-engine account, model, and recovery controls once enabled.
+- **Sites**: site adapters (all togglable), per-site engines, and optional ChatGPT site enhancements.
 - **Advanced**: API Server Bridge for web engines, plus export/import/reset.
 
 Provider notes:
@@ -173,23 +173,20 @@ chrome.tabs.create({ url: chrome.runtime.getURL('ApiServer.html') })
 How the bridge works:
 
 - Your client sends an HTTP request to the local Node.js gateway in [`scripts/api-server.mjs`](./scripts/api-server.mjs).
-- The gateway forwards the request to the extension page at [`src/pages/ApiServer/App.jsx`](./src/pages/ApiServer/App.jsx) over WebSocket or HTTP polling.
-- That page asks the extension background to send the prompt through the ChatGPT Web flow.
-- The response is streamed back to your client in an OpenAI-compatible format.
+- The gateway forwards the request to the extension page at [`src/pages/ApiServer/App.jsx`](./src/pages/ApiServer/App.jsx) over WebSocket.
+- That page asks the extension background to run the request through the selected web engine.
+- The response is streamed back to your client in an OpenAI-compatible format, or tracked via `/engines/:engineId/runs` and `/runs/:runId`.
 
 Supported endpoints:
 
-- `POST /v1/chat/completions`
-- `GET /v1/models`
-- `GET /status`
-- `GET /health`
-- `GET /chatgpt/conversations`
-- `GET /chatgpt/conversations/:id`
-- `GET /chatgpt/conversations/:id/turns/:messageId` (local status only)
-- `POST /chatgpt/conversations/:id/messages`
-- `POST /chatgpt/conversations/:id/refresh`
+- `POST /v1/chat/completions`, `GET /v1/models`
+- `GET /engines`, `GET /engines/:engineId/models`, `POST /engines/:engineId/runs`
+- `GET /runs/:runId`, `POST /runs/:runId/recover`, `POST /runs/:runId/cancel`, `POST /runs/:runId/release`
+- `GET /engines/:engineId/conversations`, `GET /engines/:engineId/conversations/:ref`
+- `GET /status`, `GET /health`
+- ChatGPT and Grok compatibility endpoints (`/chatgpt/conversations*`, `/grok/conversations*`)
 
-For MCP clients, run `npm run mcp-server` after starting the API server and configure the Streamable HTTP endpoint `http://127.0.0.1:18081/mcp` with the bearer token in `~/.chatgptbox/mcp-token`. The MCP server exposes only `ask_chatgpt`; it holds the request until the final answer, normally polling local turn status. Bounded recovery checks may read the known remote turn without resending the question. See [`docs/mcp-server.md`](./docs/mcp-server.md).
+For MCP clients, run `npm run mcp-server` after starting the API server (or install both as macOS login services with `npm run services -- install`), and configure the Streamable HTTP endpoint `http://127.0.0.1:18081/mcp` with the bearer token in `~/.chatgptbox/mcp-token`. The MCP server exposes `ask_chatgpt`, `ask_engine`, and `get_engine_run`; it waits for the final answer without resending uncertain writes. See [`docs/mcp-server.md`](./docs/mcp-server.md).
 
 Gateway configuration:
 
@@ -205,7 +202,7 @@ Conversation API notes:
 - Full list syncs save each page immediately and do not pre-download every conversation body. Automatic sync is off by default and, when enabled, fetches only the newest 100 conversations per run.
 - Automatic and bulk history requests use the configured RPM limit. An HTTP 429 stops automatic history activity and remains locked until the user reviews the settings and unlocks it.
 - `GET /chatgpt/conversations/:id` returns a normalized conversation snapshot. Add `think=true` to include reasoning-related nodes and `force_refresh=true` to fetch a fresh snapshot immediately.
-- `POST /chatgpt/conversations` and `POST /chatgpt/conversations/:id/messages` are custom APIs and require an `Idempotency-Key`; the provided Drafts write client generates, persists, and reuses it automatically.
+- `POST /chatgpt/conversations`, `POST /chatgpt/conversations/:id/messages`, and `POST /engines/:engineId/runs` accept an optional `Idempotency-Key` header for client-controlled deduplication; the Drafts actions generate and persist it automatically before sending.
 - `POST /chatgpt/conversations/:id/messages` sends a follow-up into an existing ChatGPT conversation and returns an acknowledgement; use the local turn-status route to wait for the final answer.
 - `POST /chatgpt/conversations/:id/refresh` refreshes a conversation and can optionally resume pending assistant output.
 
@@ -231,10 +228,11 @@ configuration exports and diagnostic captures private when they contain credenti
 
 ### Unreleased
 
-- Switch Gemini Web's default model to **4 Neon / High** (`gemini-4-neon-high`, `THINKING_LEVEL_EXTENDED`), adapt the signed-in `en.rF38EnUYaoQ.2018.O`, `en.NcE3BnbhJwQ.2018.O`, `en.c3ZkJFn_XPs.2018.O` and public `en_US` `/_/mss/` compilations, and add two-tier automatic compatibility (`mode: 'complete'` Format-4 plus `mode: 'structural-core'` static core-invariant verification for multi-chunk signed-in pages), Settings public bundle diagnostics, automatic stale read-tab refresh, `npm run gemini:adapt`, and `npm run build:extension:fast`. See the [compatibility boundary](docs/gemini-web.md#automatic-compatibility-for-identifier-changes).
-- Add macOS LaunchAgent management (`npm run services`) for the local API gateway and MCP server, improve Gemini Drafts unsent-note and stale-reference recovery, and add the manual-dispatch [Release workflow](RELEASING.md) (`scripts/release-prepare.mjs` and `.github/workflows/release.yml`).
-- Fix ChatGPT Web request-body rejection when an opaque common run ID was used as a native message UUID. Keep public run protection unchanged and use the native ID for history/recovery.
-- Show and apply native ChatGPT rewrite results as plain text, preserving paragraph boundaries and literal HTML source. Installed Brave returned HTTP 200 and applied the rewrite; native Cmd+Z restored it. Extension Undo still refused on that rich editor. See the [verification record](docs/plans/2026-10-30-chatgpt-native-input.md#november-14-request-body-repair-and-installed-rewrite-verification).
+- Simplified Gemini Web compatibility to structural contract discovery (`structural-core`) with default **4 Neon / High** (following the active page selection when omitted, or switching `low` / `medium` / `high` thinking effort per API/MCP/engine request), one-click recovery, per-run release, account rebind, and idle-tab cleanup.
+- Streamlined external engine access to one toggle per engine, added `POST /runs/:runId/release`, made `Idempotency-Key` optional for ad-hoc gateway callers, aligned `npm run services` defaults to ports 18080/18081, and removed dead HTTP polling bridge code.
+- Reduced Drafts and native paste friction: Drafts uses default preferences when `settings.json` is absent, follows the active gateway URL across Mac and iPhone, removes Gemini note checksum locks, and prompts before clearing expired pending markers; native paste inserts clean plain text up to 20,000 characters directly, opens `PasteReview` for formatted rich pastes, matches, or pastes up to 200,000 characters, allows unchecking false-positive secrets, and always writes plain text.
+- Split ChatGPT and Grok proxy handlers into origin-scoped content scripts (`chatgpt-proxy.js`, `grok-proxy.js`), replaced `@nem035/gpt-3-encoder` with a zero-dependency token estimator, removed retired Kimi capture, guarded admin messages to extension pages, and improved keyboard navigation and dark-mode contrast.
+- Fixed ChatGPT Web native message UUID mapping and plain-text rewrite application, and added `npm run services` and the manual-dispatch [Release workflow](RELEASING.md).
 
 ### v4.3.5
 

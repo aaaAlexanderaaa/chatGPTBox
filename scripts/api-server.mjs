@@ -1,3 +1,4 @@
+/* eslint-env node */
 import { buildEngineBridgeFrame } from './lib/engine-bridge.mjs'
 import { handleEngineHttp } from './lib/engine-http.mjs'
 import {
@@ -14,12 +15,7 @@ import { ImageSendOperations } from './lib/image-send-operations.mjs'
 import { installGatewayProcessDiagnostics } from './lib/gateway-process-diagnostics.mjs'
 import { normalizeChatgptProjectId } from '../src/services/clients/chatgpt-web/image-content.mjs'
 import { WebSocketServer } from 'ws'
-import {
-  GEMINI_WEB_MODEL,
-  GEMINI_WEB_SELECTION,
-  isGeminiWebModel,
-} from '../src/config/gemini-web.mjs'
-import { GeminiProxyControlAction } from '../src/protocol/messages.mjs'
+import { isGeminiWebModel } from '../src/config/gemini-web.mjs'
 import {
   CHATGPT_WEB_DEFAULT_MODEL_SLUG,
   CHATGPT_WEB_DEFAULT_THINKING_EFFORT,
@@ -115,19 +111,6 @@ const imageSendOperations = new ImageSendOperations({
   dispatch: (...args) => sendControlRequestToBridge(...args),
 })
 
-function rejectUnauthorizedBridge(res) {
-  res.writeHead(401, { 'Content-Type': 'application/json' })
-  res.end(
-    JSON.stringify({
-      error: {
-        message:
-          'Bridge authentication required. Paste the gateway bridge token into the extension ApiServer page.',
-        type: 'invalid_request_error',
-      },
-    }),
-  )
-}
-
 if (argv.includes('--help') || argv.includes('-h')) {
   console.log(`ChatGPT Web API Gateway
 
@@ -210,7 +193,7 @@ const DEFAULT_THINKING_EFFORT = CHATGPT_WEB_DEFAULT_THINKING_EFFORT
 const SUPPORTED_THINKING_EFFORTS = new Set(['min', 'standard', 'extended', 'xhigh', 'max'])
 
 // ---------------------------------------------------------------------------
-// Bridge state (WebSocket + HTTP polling)
+// Bridge state (WebSocket)
 // ---------------------------------------------------------------------------
 
 let bridgeWs = null
@@ -221,12 +204,6 @@ const bridgeRuntimeConfig = {
   requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_SECONDS * 1000,
   thinkingRequestTimeoutMs: DEFAULT_THINKING_REQUEST_TIMEOUT_SECONDS * 1000,
 }
-
-let httpBridgeActive = false
-let httpBridgeLastSeen = 0
-const HTTP_BRIDGE_STALE_MS = 35_000
-const httpBridgeQueue = []
-const httpBridgePollWaiters = []
 
 const stats = { startedAt: Date.now(), totalRequests: 0, totalErrors: 0 }
 const STREAM_HEARTBEAT_MS = 15_000
@@ -272,13 +249,7 @@ function readBody(req) {
 }
 
 async function readBodyObject(req) {
-  let rawBody = ''
-  try {
-    rawBody = await readBody(req)
-  } catch {
-    rawBody = ''
-  }
-
+  const rawBody = await readBody(req)
   if (!rawBody) return {}
 
   try {
@@ -596,15 +567,11 @@ function applyBridgeRuntimeConfig(msg = {}) {
 // ---------------------------------------------------------------------------
 
 function isBridgeConnected() {
-  if (bridgeWs && bridgeWs.readyState === 1) return true
-  if (httpBridgeActive && Date.now() - httpBridgeLastSeen < HTTP_BRIDGE_STALE_MS) return true
-  return false
+  return Boolean(bridgeWs && bridgeWs.readyState === 1)
 }
 
 function getBridgeType() {
-  if (bridgeWs && bridgeWs.readyState === 1) return 'websocket'
-  if (httpBridgeActive && Date.now() - httpBridgeLastSeen < HTTP_BRIDGE_STALE_MS) return 'http'
-  return 'none'
+  return bridgeWs && bridgeWs.readyState === 1 ? 'websocket' : 'none'
 }
 
 function sendToBridge(message) {
@@ -625,44 +592,7 @@ function sendToBridge(message) {
     return true
   }
 
-  if (httpBridgeActive) {
-    pruneHttpBridgeQueue()
-    if (httpBridgeQueue.length >= 256) {
-      handleBridgeMessage({
-        type: message.type === 'request' ? 'error' : 'control_error',
-        id: message.id,
-        error: 'Bridge queue capacity reached. No request was dispatched.',
-        engineError: serializeEngineError(
-          new EngineError('ENGINE_BUSY', 'Bridge queue capacity reached.'),
-        ),
-      })
-      return false
-    }
-    httpBridgeQueue.push(message)
-    flushHttpBridgeQueue()
-    return true
-  }
-
   return false
-}
-
-function pruneHttpBridgeQueue() {
-  for (let index = httpBridgeQueue.length - 1; index >= 0; index--) {
-    const frame = httpBridgeQueue[index]
-    if (!(frame.type === 'request' ? pendingRequests : pendingControlRequests).has(frame.id))
-      httpBridgeQueue.splice(index, 1)
-  }
-}
-
-function flushHttpBridgeQueue() {
-  pruneHttpBridgeQueue()
-  while (httpBridgeQueue.length > 0 && httpBridgePollWaiters.length > 0) {
-    const msg = httpBridgeQueue.shift()
-    const waiter = httpBridgePollWaiters.shift()
-    clearTimeout(waiter.timeout)
-    waiter.res.writeHead(200, { 'Content-Type': 'application/json' })
-    waiter.res.end(JSON.stringify(msg))
-  }
 }
 
 function rejectAllPending(reason) {
@@ -678,19 +608,8 @@ function rejectAllPending(reason) {
   pendingControlRequests.clear()
 }
 
-// Periodically check HTTP bridge health
-setInterval(() => {
-  if (httpBridgeActive && Date.now() - httpBridgeLastSeen > HTTP_BRIDGE_STALE_MS) {
-    httpBridgeActive = false
-    log('HTTP bridge disconnected (poll timeout)')
-    if (!isBridgeConnected()) {
-      rejectAllPending('Extension bridge disconnected')
-    }
-  }
-}, 5000)
-
 // ---------------------------------------------------------------------------
-// Handle incoming bridge messages (from either WebSocket or HTTP)
+// Handle incoming bridge messages (WebSocket)
 // ---------------------------------------------------------------------------
 
 function handleBridgeMessage(msg) {
@@ -762,7 +681,7 @@ function sendControlRequestToBridge(
 ) {
   operation ||=
     payload?.operationId &&
-    [...operationLedger.records.values()].find(
+    [...operationLedger.records.values(), ...operationLedger.transient.values()].find(
       (record) =>
         payload.operationId === record.operationId ||
         payload.operationId.startsWith(`${record.operationId}:upload:`),
@@ -853,6 +772,7 @@ async function handleChatCompletions(req, res) {
             'model',
             'messages',
             'stream',
+            'thinkingEffort',
             'thinking_effort',
             'reasoning_effort',
             'project_id',
@@ -881,8 +801,6 @@ async function handleChatCompletions(req, res) {
     if (Array.isArray(messages)) ({ messages, images } = normalizeGatewayImageMessages(messages))
     if ((images.length || projectId) && (model.startsWith('grok') || isGeminiRequest))
       throw new Error('Image and Project inputs currently require ChatGPT Web')
-    if (isGeminiRequest && ![GEMINI_WEB_MODEL, GEMINI_WEB_SELECTION].includes(model))
-      throw new Error('Gemini Web supports gemini-4-neon-high only')
   } catch (error) {
     res.writeHead(400, { 'Content-Type': 'application/json' })
     res.end(
@@ -901,7 +819,25 @@ async function handleChatCompletions(req, res) {
     }
   }
   const stream = body.stream === true
-  const requestedThinkingEffort = body.thinking_effort || body.reasoning_effort
+  const rawThinkingEffort = body.thinkingEffort ?? body.thinking_effort ?? body.reasoning_effort
+  if (
+    rawThinkingEffort != null &&
+    (typeof rawThinkingEffort !== 'string' || !rawThinkingEffort.trim())
+  ) {
+    res.writeHead(400, { 'Content-Type': 'application/json' })
+    res.end(
+      JSON.stringify({
+        error: {
+          message:
+            'thinkingEffort/thinking_effort/reasoning_effort must be a non-empty string when provided',
+          type: 'invalid_request_error',
+          dispatched: false,
+        },
+      }),
+    )
+    return
+  }
+  const requestedThinkingEffort = rawThinkingEffort?.trim()
   const thinkingEffort =
     requestedThinkingEffort || (model === DEFAULT_MODEL ? DEFAULT_THINKING_EFFORT : '')
   const completionId = makeCompletionId()
@@ -922,14 +858,16 @@ async function handleChatCompletions(req, res) {
 
   if (
     thinkingEffort &&
-    (isGeminiRequest ? thinkingEffort !== 'high' : !SUPPORTED_THINKING_EFFORTS.has(thinkingEffort))
+    (isGeminiRequest
+      ? !['low', 'medium', 'high'].includes(thinkingEffort)
+      : !SUPPORTED_THINKING_EFFORTS.has(thinkingEffort))
   ) {
     res.writeHead(400, { 'Content-Type': 'application/json' })
     res.end(
       JSON.stringify({
         error: {
           message: isGeminiRequest
-            ? 'Gemini Web requires reasoning_effort/thinking_effort high (or omit it)'
+            ? 'Gemini Web reasoning_effort/thinking_effort must be low, medium, or high (or omitted)'
             : 'reasoning_effort/thinking_effort must be one of: min, standard, extended, xhigh, max',
           type: 'invalid_request_error',
         },
@@ -990,7 +928,7 @@ async function handleChatCompletions(req, res) {
     const requestId = crypto.randomUUID()
     const state = { resolved: false, clientDisconnected: false, nonMonotonic: false }
 
-    function safeWrite(data) {
+    const safeWrite = (data) => {
       if (res.destroyed || res.writableEnded) return false
       try {
         res.write(data)
@@ -1000,7 +938,7 @@ async function handleChatCompletions(req, res) {
       }
     }
 
-    function safeEnd() {
+    const safeEnd = () => {
       if (res.destroyed || res.writableEnded) return
       try {
         res.end()
@@ -1014,7 +952,7 @@ async function handleChatCompletions(req, res) {
       safeWrite(': keep-alive\n\n')
     }, STREAM_HEARTBEAT_MS)
 
-    function cleanup() {
+    const cleanup = () => {
       state.resolved = true
       clearTimeout(timeout)
       clearInterval(heartbeat)
@@ -1283,7 +1221,6 @@ function handleHealth(res) {
       'Ensure the ChatGPTBox extension is installed and enabled.',
       'Open the API Server bridge page in the extension.',
       'Check that you are logged in at https://chatgpt.com.',
-      'If using Brave, the bridge page will use HTTP polling automatically.',
     ]
   }
 
@@ -1378,7 +1315,7 @@ function handlePreparedSend(req, res, body, payload) {
     const route = payload.conversationId
       ? `/chatgpt/conversations/${payload.conversationId}/messages`
       : '/chatgpt/conversations'
-    const begin = beginWriteOperation(req, route, body, { requireIdempotencyKey: true })
+    const begin = beginWriteOperation(req, route, body)
     if (begin.kind === 'rejected') {
       respondForExistingOperation(res, begin)
       return true
@@ -1461,9 +1398,7 @@ async function handleChatgptConversationCreate(req, res) {
     return
   }
   if (handlePreparedSend(req, res, body, { query, model: body.model, thinkingEffort })) return
-  const operationBegin = beginWriteOperation(req, '/chatgpt/conversations', body, {
-    requireIdempotencyKey: true,
-  })
+  const operationBegin = beginWriteOperation(req, '/chatgpt/conversations', body)
   if (respondForControlWriteOperation(res, operationBegin)) return
   const operation = operationBegin.record
   res.setHeader('X-Operation-Id', operation.operationId)
@@ -1661,9 +1596,7 @@ async function handleChatgptConversationMessage(req, res, conversationId) {
     })
   )
     return
-  const operationBegin = beginWriteOperation(req, route, body, {
-    requireIdempotencyKey: true,
-  })
+  const operationBegin = beginWriteOperation(req, route, body)
   if (respondForControlWriteOperation(res, operationBegin)) return
   const operation = operationBegin.record
   res.setHeader('X-Operation-Id', operation.operationId)
@@ -1856,9 +1789,7 @@ async function handleGrokConversationCreate(req, res) {
     )
     return
   }
-  const operationBegin = beginWriteOperation(req, grokWriteOperationPath('create'), body, {
-    requireIdempotencyKey: true,
-  })
+  const operationBegin = beginWriteOperation(req, grokWriteOperationPath('create'), body)
   if (respondForControlWriteOperation(res, operationBegin)) return
   const operation = operationBegin.record
   res.setHeader('X-Operation-Id', operation.operationId)
@@ -1934,9 +1865,7 @@ async function handleGrokConversationMessage(req, res, conversationId) {
     return
   }
   const route = grokWriteOperationPath('messages', conversationId)
-  const operationBegin = beginWriteOperation(req, route, body, {
-    requireIdempotencyKey: true,
-  })
+  const operationBegin = beginWriteOperation(req, route, body)
   if (respondForControlWriteOperation(res, operationBegin)) return
   const operation = operationBegin.record
   res.setHeader('X-Operation-Id', operation.operationId)
@@ -1967,110 +1896,6 @@ async function handleGrokConversationMessage(req, res, conversationId) {
 }
 
 // ---------------------------------------------------------------------------
-// HTTP polling bridge endpoints
-// ---------------------------------------------------------------------------
-
-function handleBridgePoll(req, res, url) {
-  if (!isBridgeRequestAuthorized(req, url)) {
-    rejectUnauthorizedBridge(res)
-    return
-  }
-
-  if (bridgeWs && bridgeWs.readyState === 1) {
-    res.writeHead(409, { 'Content-Type': 'application/json' })
-    res.end(
-      JSON.stringify({
-        error: 'A WebSocket bridge is already connected. Only one bridge can be active.',
-      }),
-    )
-    return
-  }
-
-  if (!httpBridgeActive) {
-    httpBridgeActive = true
-    log('HTTP polling bridge connected')
-  }
-  if (isExtensionOrigin(req.headers.origin)) pairedBridgeOrigin = req.headers.origin
-  httpBridgeLastSeen = Date.now()
-
-  pruneHttpBridgeQueue()
-  if (httpBridgeQueue.length > 0) {
-    const msg = httpBridgeQueue.shift()
-    res.writeHead(200, { 'Content-Type': 'application/json' })
-    res.end(JSON.stringify(msg))
-    return
-  }
-
-  const timeout = setTimeout(() => {
-    const idx = httpBridgePollWaiters.findIndex((w) => w.res === res)
-    if (idx !== -1) httpBridgePollWaiters.splice(idx, 1)
-    if (!res.destroyed && !res.writableEnded) {
-      res.writeHead(200, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ type: 'heartbeat' }))
-    }
-  }, 25000)
-
-  httpBridgePollWaiters.push({ res, timeout })
-
-  res.on('close', () => {
-    clearTimeout(timeout)
-    const idx = httpBridgePollWaiters.findIndex((w) => w.res === res)
-    if (idx !== -1) httpBridgePollWaiters.splice(idx, 1)
-  })
-}
-
-async function handleBridgeRespond(req, res, url) {
-  if (!isBridgeRequestAuthorized(req, url)) {
-    rejectUnauthorizedBridge(res)
-    return
-  }
-
-  let msg
-  try {
-    msg = JSON.parse(await readBody(req))
-  } catch {
-    res.writeHead(400, { 'Content-Type': 'application/json' })
-    res.end(JSON.stringify({ error: 'Invalid JSON' }))
-    return
-  }
-
-  if (!isValidBridgeMessage(msg)) {
-    sendJson(res, 400, { error: { message: 'Invalid bridge message' } })
-    return
-  }
-  httpBridgeLastSeen = Date.now()
-  handleBridgeMessage(msg)
-
-  res.writeHead(200, { 'Content-Type': 'application/json' })
-  res.end(JSON.stringify({ ok: true }))
-}
-
-function handleBridgeDisconnect(req, res, url) {
-  if (!isBridgeRequestAuthorized(req, url)) {
-    rejectUnauthorizedBridge(res)
-    return
-  }
-
-  if (httpBridgeActive) {
-    httpBridgeActive = false
-    log('HTTP polling bridge disconnected (explicit)')
-    for (const waiter of httpBridgePollWaiters) {
-      clearTimeout(waiter.timeout)
-      if (!waiter.res.destroyed && !waiter.res.writableEnded) {
-        waiter.res.writeHead(200, { 'Content-Type': 'application/json' })
-        waiter.res.end(JSON.stringify({ type: 'shutdown' }))
-      }
-    }
-    httpBridgePollWaiters.length = 0
-    if (!isBridgeConnected()) {
-      rejectAllPending('Extension bridge disconnected')
-    }
-  }
-  res.writeHead(200, { 'Content-Type': 'application/json' })
-  res.end(JSON.stringify({ ok: true }))
-}
-
-// ---------------------------------------------------------------------------
 // HTTP server
 // ---------------------------------------------------------------------------
 
@@ -2089,12 +1914,7 @@ async function handleHttpRequest(req, res) {
     return
   }
   const origin = req.headers.origin
-  const isBridgeHttp = url.pathname.startsWith('/bridge/')
-  if (
-    origin &&
-    !allowedClientOrigin(origin, pairedBridgeOrigin, EXTRA_CLIENT_ORIGINS) &&
-    !(isBridgeHttp && isExtensionOrigin(origin))
-  ) {
+  if (origin && !allowedClientOrigin(origin, pairedBridgeOrigin, EXTRA_CLIENT_ORIGINS)) {
     res.writeHead(403)
     res.end()
     return
@@ -2122,7 +1942,7 @@ async function handleHttpRequest(req, res) {
     bridgeToken: BRIDGE_TOKEN,
     pairedOrigin: pairedBridgeOrigin,
   })
-  if (!isBridgeHttp && !req.engineCallerRole) {
+  if (!req.engineCallerRole) {
     res.writeHead(401, {
       'Content-Type': 'application/json',
       'WWW-Authenticate': 'Bearer',
@@ -2180,9 +2000,7 @@ async function handleHttpRequest(req, res) {
       sendJson(res, 400, { error: { message: 'Invalid operation ID' } })
       return
     }
-    const record =
-      operationLedger.records.get(id) ||
-      [...operationLedger.records.values()].find((item) => item.operationId === id)
+    const record = operationLedger.find(id)
     sendJson(
       res,
       record ? 200 : 404,
@@ -2235,12 +2053,6 @@ async function handleHttpRequest(req, res) {
     await handleGrokConversationMessage(req, res, grokRoute.id)
   } else if (grokRoute?.kind === 'refresh' && req.method === 'POST') {
     await handleGrokConversationRefresh(grokRoute.id, res)
-  } else if (url.pathname === '/bridge/poll' && req.method === 'GET') {
-    handleBridgePoll(req, res, url)
-  } else if (url.pathname === '/bridge/respond' && req.method === 'POST') {
-    await handleBridgeRespond(req, res, url)
-  } else if (url.pathname === '/bridge/disconnect' && req.method === 'POST') {
-    handleBridgeDisconnect(req, res, url)
   } else {
     res.writeHead(404, { 'Content-Type': 'application/json' })
     res.end(
@@ -2337,20 +2149,7 @@ wss.on('connection', (ws, req) => {
     bridgeWs.close(1000, 'Replaced by new bridge')
   }
 
-  if (httpBridgeActive) {
-    httpBridgeActive = false
-    log('WebSocket bridge connected; HTTP polling bridge deactivated')
-    for (const waiter of httpBridgePollWaiters) {
-      clearTimeout(waiter.timeout)
-      if (!waiter.res.destroyed && !waiter.res.writableEnded) {
-        waiter.res.writeHead(200, { 'Content-Type': 'application/json' })
-        waiter.res.end(JSON.stringify({ type: 'shutdown' }))
-      }
-    }
-    httpBridgePollWaiters.length = 0
-  } else {
-    log('Extension bridge connected (WebSocket)')
-  }
+  log('Extension bridge connected (WebSocket)')
 
   bridgeWs = ws
   bridgeRuntimeConfig.engineProtocol = null
@@ -2432,9 +2231,8 @@ server.listen(PORT, HOST, () => {
   log(`  POST http://${HOST}:${PORT}/chatgpt/conversations/:id/messages`)
   log(`  POST http://${HOST}:${PORT}/chatgpt/conversations/:id/refresh`)
   log(``)
-  log(`Bridge transports:`)
+  log(`Bridge transport:`)
   log(`  WebSocket  ws://${HOST}:${PORT}/bridge`)
-  log(`  HTTP poll  GET /bridge/poll + POST /bridge/respond`)
   log(``)
   log(`Bridge token${BRIDGE_TOKEN_GENERATED ? ' (generated)' : ''}: ${BRIDGE_TOKEN}`)
   if (BRIDGE_TOKEN_FROM_FILE) log(`  Stored in ${BRIDGE_TOKEN_FILE}`)

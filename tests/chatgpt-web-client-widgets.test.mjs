@@ -124,26 +124,31 @@ describe('native client widgets', () => {
     expect(result.text).toContain('Keep this source text')
     expect(result.text).not.toContain('\u0000')
   })
-  it.each([
-    'unknown chart type',
-    'unknown field',
-    'invalid number',
-    'multiple axes',
-    'oversized data',
-  ])('uses a local source alternative for %s without dropping neighbors', (mode) => {
+  it.each(['unknown chart type', 'invalid number', 'multiple axes', 'oversized data'])(
+    'uses a local source alternative for %s without dropping neighbors',
+    (mode) => {
+      const message = nativeWidgetMessage(),
+        spec = message.metadata.content_references[1].data.content
+      if (mode === 'unknown chart type') spec.chartType = 'radar'
+      if (mode === 'invalid number') spec.data[0].amount = '20'
+      if (mode === 'multiple axes') spec.axes = [{ dimension: 'y' }, { dimension: 'y' }]
+      if (mode === 'oversized data')
+        spec.data = Array.from({ length: 513 }, () => ({ category: 'A', amount: 1 }))
+      const result = renderChatgptWebGenuiResult(message)
+      expect(result).toMatchObject({ format: 'html', status: 'partial', localFallbacks: 1 })
+      expect(result.text).not.toContain('data-chatgptbox-chart')
+      expect(result.text).toContain('保留完整源数据')
+      expect(result.text).toContain('After widgets')
+    },
+  )
+  it('ignores benign unknown fields on native chart specs without discarding the chart', () => {
     const message = nativeWidgetMessage(),
       spec = message.metadata.content_references[1].data.content
-    if (mode === 'unknown chart type') spec.chartType = 'radar'
-    if (mode === 'unknown field') spec.callback = 'untrusted()'
-    if (mode === 'invalid number') spec.data[0].amount = '20'
-    if (mode === 'multiple axes') spec.axes = [{ dimension: 'y' }, { dimension: 'y' }]
-    if (mode === 'oversized data')
-      spec.data = Array.from({ length: 513 }, () => ({ category: 'A', amount: 1 }))
+    spec.futureHint = 'benign-metadata'
     const result = renderChatgptWebGenuiResult(message)
-    expect(result).toMatchObject({ format: 'html', status: 'partial', localFallbacks: 1 })
-    expect(result.text).not.toContain('data-chatgptbox-chart')
-    expect(result.text).toContain('保留完整源数据')
-    expect(result.text).toContain('After widgets')
+    expect(result).toMatchObject({ format: 'html', status: 'rendered', localFallbacks: 0 })
+    expect(result.text).toContain('data-chatgptbox-chart')
+    expect(result.text).not.toContain('benign-metadata')
   })
   it('does not execute source accessors or activate resource URLs in an unknown widget', () => {
     const message = nativeWidgetMessage()

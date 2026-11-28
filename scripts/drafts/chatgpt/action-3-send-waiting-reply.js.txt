@@ -20,8 +20,18 @@ function fail(message) {
 }
 
 function requestJson(url, method, body, idempotencyKey) {
-  if (idempotencyKey && !idempotencyKey.startsWith('drafts-photo-'))
-    assertOperationAge(idempotencyKey)
+  if (idempotencyKey && !idempotencyKey.startsWith('drafts-photo-')) {
+    const hasConversation = WAITING_REPLY_START_RE.test(draft.content || '')
+    const valid = assertOperationAge(
+      idempotencyKey,
+      () => clearDraftOperation(idempotencyKey),
+      { hasConversation },
+    )
+    if (!valid) {
+      app.displaySuccessMessage('已清除过期发送标记，请再次运行 Send。')
+      return null
+    }
+  }
   const http = HTTP.create()
   const request = {
     url,
@@ -494,7 +504,9 @@ function renderConversation(conversation, anchor) {
 try {
   if (
     CONTROL.kind === 'list' ||
-    CONTROL.controls.some((item) => item.startsWith(controlText('<!-- chatgptbox-conversation:')))
+    controlComments(plainNoteContent(draft.content || ''), CONTROL.id).some((item) =>
+      item.startsWith(controlText('<!-- chatgptbox-conversation:')),
+    )
   )
     fail('This is a conversation list. Use Get to open a conversation before Send.')
   const noteContent = plainNoteContent(draft.content || '').trim()
@@ -531,6 +543,7 @@ try {
       operation.requestBody,
       operation.operationId,
     )
+    if (!payload) return
     // The note becomes a one-turn transcript with a pending placeholder, the same
     // shape a follow-up send leaves behind, so Get treats both alike. The user
     // message id comes from the gateway; the Drafts idempotency key is not a
@@ -571,10 +584,33 @@ try {
     }
 
     if (!waitingReply.query) {
-      if (waitingReply.metadata.operationId)
+      if (waitingReply.metadata.operationId) {
+        const savedQuery =
+          (waitingReply.metadata.operationRequest &&
+            typeof waitingReply.metadata.operationRequest.query === 'string' &&
+            waitingReply.metadata.operationRequest.query.trim()) ||
+          ''
+        const valid = assertOperationAge(
+          waitingReply.metadata.operationId,
+          () => {
+            clearDraftOperation(waitingReply.metadata.operationId)
+            if (savedQuery) {
+              draft.content = retainEditedQuestion(draft.content, savedQuery)
+              saveControlDocument()
+            }
+          },
+          { hasConversation: true },
+        )
+        if (!valid) {
+          app.displaySuccessMessage(
+            '已清除过期发送标记' + (savedQuery ? '并恢复原问题文本' : '') + '，请先运行 Get 核查对话或按需重新发送。',
+          )
+          return
+        }
         fail(
           'The previous send is unresolved. Its original request and ID were kept; restore the question or inspect that operation before sending again.',
         )
+      }
       // Same anchoring as the Get action: the awaited turn's user message id
       // keeps the snapshot on that turn instead of the previous answer.
       const anchor = readPendingAnchor(draft.content || '', waitingReply.metadata)
@@ -641,6 +677,7 @@ try {
         requestBody,
         operationId,
       )
+      if (!payload) return
 
       // The Drafts idempotency key is not a ChatGPT message id; without a real id
       // from the gateway, Get keeps the pending query unresolved for inspection.

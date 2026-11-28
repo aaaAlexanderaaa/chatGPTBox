@@ -108,6 +108,7 @@ function L1ProviderRow({ provider, expanded, onToggle, config, updateConfig, t }
     <div className="rounded-xl border border-border bg-card/60">
       <button
         type="button"
+        aria-expanded={expanded}
         className="w-full flex items-center gap-2 px-3 py-2.5 text-left"
         onClick={onToggle}
       >
@@ -374,7 +375,7 @@ function WebEngineRow({ title, enabled, onToggle, onOpen, t }) {
       <button type="button" className="text-xs text-primary hover:underline" onClick={onOpen}>
         {t('Open settings')}
       </button>
-      <ToggleSwitch checked={enabled} onChange={onToggle} />
+      <ToggleSwitch aria-label={title} checked={enabled} onChange={onToggle} />
     </div>
   )
 }
@@ -407,7 +408,7 @@ export function EnginesTab({ config, updateConfig, onOpenEngineTab, enablePrompt
       patch.apiMode = null
     }
     updateConfig(patch)
-    if (enabled) onOpenEngineTab?.(tabId)
+    if (enabled) onOpenEngineTab?.(tabId, { forceEnabled: true })
   }
 
   return (
@@ -480,7 +481,7 @@ export function EnginesTab({ config, updateConfig, onOpenEngineTab, enablePrompt
               onClick={() => setAdding(true)}
             >
               <Plus className="w-4 h-4" />
-              {t('+ Provider')}
+              {t('Add Provider')}
             </button>
           )}
         </div>

@@ -1,11 +1,10 @@
 import PropTypes from 'prop-types'
 import Browser from 'webextension-polyfill'
-import { useMemo, useState } from 'preact/hooks'
+import { useState } from 'preact/hooks'
 import { useTranslation } from 'react-i18next'
 import { SettingRow, SettingSection, Divider } from './SettingComponents.jsx'
 import { ProtocolProbeSection } from './ProtocolProbeSection.jsx'
-import { buildModuleKit } from './module-kit.mjs'
-import { getSettingsCards } from '../../modules/api.mjs'
+import { ChatgptWebSettingsSection } from './ChatgptWebSettingsSection.jsx'
 import { refreshChatGptWebModelList } from '../../services/model-lists.mjs'
 import { CHATGPT_WEB_DEFAULT_MODEL_SLUG } from '../../config/limits.mjs'
 
@@ -18,8 +17,6 @@ function openAdvancedBridge() {
 
 export function ChatgptWebTab({ config, updateConfig }) {
   const { t } = useTranslation()
-  const kit = useMemo(() => buildModuleKit(), [])
-  const Card = getSettingsCards().find((card) => card.id === 'chatgptweb')?.Component
   const catalog = Array.isArray(config.chatgptWebAccountModels)
     ? config.chatgptWebAccountModels.filter(Boolean)
     : []
@@ -112,7 +109,7 @@ export function ChatgptWebTab({ config, updateConfig }) {
 
       <Divider />
 
-      {Card ? <Card config={config} updateConfig={updateConfig} kit={kit} /> : null}
+      <ChatgptWebSettingsSection config={config} updateConfig={updateConfig} />
 
       <Divider />
 

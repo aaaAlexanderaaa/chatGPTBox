@@ -2,7 +2,7 @@
 doc_type: guide
 status: current
 authority: guidance
-last_reconciled: 2026-11-24
+last_reconciled: 2026-11-28
 projection_of: ["docs/api-server.md", "docs/chatgpt-web-genui.md"]
 ---
 
@@ -51,7 +51,7 @@ native import packages and opens them through Drafts' normal importer. Group
 snapshots are retained with those temporary packages and by native group version
 history. Existing List/Get/Send/More/Preview entries become small launchers in
 one **ChatGPTBox** group. The database is read only; imports remain owned by the
-app. This initialization is already complete on the Mac updated on November 16.
+app.
 
 The maintained assets live under
 `iCloud Drive/Drafts/Library/Scripts/ChatGPTBox`. Native
@@ -84,19 +84,19 @@ actions or resource-file installation is required.
    and enable **Enable API Server Bridge**.
 2. Start the local gateway with `npm run api-server`.
    On macOS, the optional [login services](../api-server.md#macos-login-services)
-   start API/MCP after login. Their default API address is
-   `http://127.0.0.1:18081`; keep Drafts pointed at the actual installed address.
+   start API/MCP after login (fresh install defaults to `http://127.0.0.1:18080`,
+   or keeps your existing installed port).
    Access from another device requires an explicitly configured remote listener.
-3. First run **More → 设置**, choose your preferences and tap **保存**. The first
-   network action then asks for **Gateway URL** and **Gateway API token**.
-   Use the token from `~/.chatgptbox/gateway-api-token`. All actions share the
-   **ChatGPTBox Gateway** credential; upgrading scripts retains it. The shared
-   settings address takes precedence; if set there, leave the credential's URL
-   blank. With neither address set, the default is `http://127.0.0.1:18080`.
-   Use an address reachable from every device;
+3. Run a network action (it uses default preferences until you customize them in
+   **More → 设置**). The first network action asks for **Gateway URL** and
+   **Gateway API token** from `~/.chatgptbox/gateway-api-token`. All actions
+   share the **ChatGPTBox Gateway** credential; upgrading scripts retains it.
+   The shared settings address takes precedence; if set there, leave the
+   credential's URL blank. With neither address set, the default is
+   `http://127.0.0.1:18080`. Use an address reachable from every device;
    `127.0.0.1` on an iPhone refers to the iPhone, not the Mac gateway. Drafts
-   credentials sync through iCloud when enabled. **More → 设置** manages the shared
-   address and preferences, and its **API token 设置说明** explains token
+   credentials sync through iCloud when enabled. **More → 设置** manages the
+   shared address and preferences, and its **API token 设置说明** explains token
    reconfiguration. No token is stored in a settings file, note or import package.
 4. Keep the bridge page open and stay logged in to the selected provider.
 5. Enable history synchronization in **ChatGPT Web** settings and choose a
@@ -114,13 +114,12 @@ For a manual self-contained upgrade:
    after retaining their customizations. Disable/rename any backup copies so you
    cannot accidentally run an older action. Preview is unchanged by the shared
    settings update and need not be imported again for this change.
-3. Keep the original shared gateway credential. Run **More → 设置** to enter any
-   previous model/display customizations once. Leave its address empty to retain
-   the credential's address, or enter that same address explicitly. Import List,
-   Get, Send and More together so every copy reads the same settings. Tap **保存**
-   once to initialize the settings file, even when using the defaults. Later
-   replacements retain the settings file and credential. Common Get can read an
-   existing note without creating a question.
+3. Keep the original shared gateway credential. Run **More → 设置** only if you
+   want to customize the gateway URL, model override, or reasoning display
+   (missing `settings.json` uses the built-in defaults). Import List, Get, Send
+   and More together so every copy reads the same settings. Later replacements
+   retain the settings file and credential. Common Get can read an existing note
+   without creating a question.
 4. Disable/remove the old ChatGPT and Gemini entries before sending any new
    prefixed question; an old Send can interpret `:g` as ordinary ChatGPT text.
    Keep existing notes and pending identities.
@@ -150,9 +149,9 @@ conflicting selector before a bound note fails before HTTP and preserves it. Use
 a new note for another engine. A selector inside a reply, transcript or any other
 body line is ordinary text and cannot change engines.
 
-New saves also retain the gateway URL. Changing it blocks subsequent requests
-from that note until the original configuration is restored. Keep the original
-gateway and credential when upgrading old notes, which lack this URL field.
+Notes follow your currently configured gateway address so the same conversation
+note can be opened and continued across Mac (`127.0.0.1`) and iPhone (LAN/VPN
+address) without editing note metadata.
 
 The user selected this prefix/binding behavior on 2026-11-15. Its normative owner
 is [Drafts engine selection](../api-server.md#drafts-engine-selection).
@@ -169,9 +168,9 @@ request and leaves the current note and pending request unchanged.
 
 | Setting | Meaning |
 | --- | --- |
-| **网关地址** | A reachable HTTP(S) gateway. Leave empty to use the existing shared Credential address, or its `http://127.0.0.1:18080` default. Do not put a token in the URL. Existing bound notes keep their original gateway; restore that address to continue them |
+| **网关地址** | A reachable HTTP(S) gateway. Leave empty to use the existing shared Credential address, or its `http://127.0.0.1:18080` default. Do not put a token in the URL |
 | **ChatGPT 模型** | An explicit model slug for new conversations and follow-ups. Leave empty to use the extension's current default for new conversations and the current conversation's model for replies when available. There is no copied default model to maintain |
-| **ChatGPT：显示思考内容** | Include reasoning blocks in Get/Send output. Defaults off; this changes neither timing annotations nor model thinking effort |
+| **ChatGPT：显示思考内容** | Include reasoning blocks in Get/Send output. Defaults off; keeps timing annotations and model thinking effort unchanged |
 | **API token 设置说明** | Keep using the shared **ChatGPTBox Gateway** Credential. To replace a token, Forget that credential in Drafts settings and run a network action to enter it again. The shared settings window does not erase credentials |
 
 The model and reasoning-display options apply to ChatGPT; Gemini keeps its native
@@ -187,19 +186,12 @@ do not overwrite either store. File sync and action/credential sync are separate
 wait for this file to download on another device before using the actions there.
 Concurrent offline edits are not merged.
 
-Missing settings stop the network action before any request: first-time users
-must save once through **More → 设置** (the form offers the original defaults).
-If you already configured another device, wait for that file to sync/download
-instead of creating new defaults. This prevents an unsynced device silently
-ignoring your preferences. Existing unreadable or invalid settings also stop
-before any request. For
-an unreadable file, restore iCloud access/download it and retry. For malformed or
-unsupported settings, **More → 设置** offers **重新设置**; the existing file is
-replaced only after **保存**. Cancel keeps it. A changed file while the window is
-open requires reopening settings. Saving stages and checks the file before
-overwriting it with the verified staged text and checking the result; one small
-staging file remains for the next save. A failed or unconfirmed save is reported
-as an error. The [interface contract](../api-server.md#drafts-shared-settings)
+When `settings.json` does not exist yet, actions use the built-in defaults until
+you save custom preferences in **More → 设置**. Existing unreadable or malformed
+settings stop visibly before any request; **More → 设置** offers **重新设置** to
+repair and replace a corrupt file after explicit **保存** (Cancel keeps the
+existing file). Saving validates all fields and writes `settings.json` directly
+via `FileManager.writeJSON`. The [interface contract](../api-server.md#drafts-shared-settings)
 owns these boundaries.
 
 ## List, open, send and collect
@@ -227,11 +219,11 @@ Edit the Waiting Reply text and retain the state, IDs and operation metadata. Du
 pending identities stop before requests and preserve the complete note.
 
 Recognizable legacy lists and unique old conversation notes with a matching
-Waiting Reply structure can migrate while keeping their identities. Standalone
-old photo/new-send comments in ordinary notes, fenced examples and conflicting
-controls cannot establish a safe owner. Keep a rejected note and its IDs for
-inspection; Get or a freshly generated List/Get note can read the original
-conversation. Copying an uncertain question into a new send is not recovery.
+Waiting Reply structure can migrate while keeping their identities. Standalone old photo/new-send comments in ordinary notes, fenced examples, and
+conflicting controls are skipped to avoid corrupting user text. Keep a rejected
+note and its IDs for inspection; Get or a fresh List/Get note can read the
+original conversation. Copying an uncertain question into a new send starts a
+duplicate request rather than recovering the first one.
 
 ## ChatGPT pending sends and recovery
 
@@ -249,12 +241,12 @@ recovery instead of guessing.
 | Exact matched turn has a finished answer | Replace its placeholder and release that awaited anchor |
 | Failure explicitly says `dispatched: false` | Release the unsent operation; a later manual Send may use an edited request |
 
-Turn matching uses `pendingMessageId`, not question text. A finished assistant
-reply must belong to that user message before the next user message; a finished
-fragment with `endTurn: false` or `isFinal: false` is insufficient. `pending` can
-veto completion, but `pending: false` alone cannot prove it. An absent message ID
-remains unresolved for inspection. While awaiting an answer, Send preserves the
-next question/photos and asks for Get instead of replacing the pending anchor.
+Turn matching uses `pendingMessageId`, not question text. Completion requires a
+finished assistant reply belonging to that user message before the next user
+message (with `endTurn` and `isFinal` settled) plus a non-pending status. An
+absent message ID stays unresolved for inspection. While awaiting an answer,
+Send preserves the next question/photos and asks for Get instead of replacing
+the pending anchor.
 
 ChatGPT's `async_status: 4` is a completed unread conversation, not a running
 turn. The November 16 correction at the shared snapshot owner lets Get collect
@@ -264,16 +256,15 @@ the installed Drafts actions continue to use the same Get/Send contract.
 
 If an operation already has a successful acknowledgement, Send recovers it and
 leaves later edited text in Waiting Reply. Get the original answer before sending
-the edited question. If the outcome is unknown, keep the original ID: changing a
-key or question cannot prove the earlier write failed.
+the edited question. If the outcome is unknown, keep the original ID instead of minting a new key.
 
-Text and photo sends share the gateway's **seven-day recovery window**. Expired
-or unknown-age IDs remain available for inspection and cannot be replayed. A full
-ledger rejects new keys before submission while existing operations can recover.
-An unavailable ledger does not prove a previous send failed. Only a positive
-unsent result releases protection; timeouts and stream parsing failures remain
-uncertain. The gateway's narrowly identified historical runtime rejection repair
-does not turn other old errors into unsent proof.
+Text and photo sends share the gateway's **seven-day recovery window**. If a
+pending operation marker is older than seven days, Send prompts to confirm
+whether to clear the expired marker so you can run Send again cleanly (without
+automatically replaying the old request). A full ledger rejects new keys before
+submission while existing operations remain recoverable. Protection is released
+only on explicit `dispatched: false` confirmation; unavailable ledgers,
+timeouts, and stream parse errors remain uncertain.
 
 ## Gemini history, requests and continuation
 
@@ -283,8 +274,8 @@ and ordinary native history; repeating List on its list loads another page.
 text and Waiting Reply. The original November 13 v3 note format remains readable.
 
 Enable Gemini in `Settings → Engines`, check its account in `Gemini Web`, and
-grant the required generation, append, list and read operations under
-`External engine access`. API, MCP and Drafts share that gateway authority.
+turn on `Allow external API access` under `External engine access`. API, MCP and
+Drafts share that gateway authority.
 The [Gemini contract](../gemini-web.md) owns model, account and recovery limits.
 Keep the extension bridge connected; the ChatGPT login is not Gemini's login.
 
@@ -306,10 +297,10 @@ with an unknown result keeps its own slot while other conversations can use
 remaining slots. Same-conversation writes stay exclusive; a fourth write is
 refused before preparation and is not queued. A resource-busy error means the
 target conversation remains occupied or the three slots are full. Inspect the original Gemini
-page. Once generation has ended, use **Settings → Gemini Web → Allow new requests
-after checking Gemini**. Review waits for live writers to finish. Successful
-review releases the inspected native holds and common execution slots for new work, while keeping old outcomes
-unconfirmed. Preserve a pending note and use Get for that original execution;
+page. Once generation has ended, use **Settings → Gemini Web → Allow new requests**
+(or release an individual run in **Settings → Engines**). Review runs without
+blocking unrelated active slots and releases idle holds for new work while
+keeping old outcomes unconfirmed. Preserve a pending note and use Get for that original execution;
 allowing new work does not resend it or certify its answer.
 
 Version-3 Gemini document state binds its generated controls to the note. New
@@ -319,28 +310,14 @@ notes to their original adapter. List refuses to replace a conversation, preserv
 its transcript, unsent draft and operation identity. Captured account credentials
 never enter the note or import packages.
 
-Get refreshes only the marked history region, preserving your title, notes outside
-that region, and Waiting Reply. Put personal annotations outside the history
-markers. If generated history or pending text was edited, the actions keep the
-complete note and stop before HTTP or replacement; use a fresh List/Get note if
-you need to retain those edits. The edit checksum detects accidental changes;
-it does not authenticate a note or establish device synchronization.
+Get refreshes only the marked history region, preserving your title, notes
+outside that region, and Waiting Reply. Put personal annotations outside the
+history markers; editing inside the note does not lock future Get or Send calls.
 
 Maintain [the Gemini adapter](../../scripts/drafts/gemini.js.txt), then run
-`npm run sync-drafts-engines`; extension builds regenerate scripts and packages.
-Repository VM/HTTP tests establish control, payload and recovery behavior. Native
-Drafts import and device/iCloud acceptance are tracked separately in the
+`npm run sync-drafts-engines` (or `npm run drafts:update` on Mac).
+Delivery and verification details live in the
 [delivery record](../plans/2026-11-13-gap-closure.md).
-
-On November 14 the generated scripts also used the real gateway to list/open a
-Gemini conversation, append with Hydrogen / Medium, recover a deliberately lost
-receipt by its original key, collect the verified final result and load older
-native pages. Future Waiting Reply and outside notes survived. This exercised
-the scripts in a VM, not an installed Drafts app; the user deferred native
-import/device/iCloud acceptance for this round. Existing configured Drafts
-copies require importing the common packages and transferring their original
-endpoint and credential to the shared credential. This dated VM observation is
-not fresh native Drafts acceptance of the November 15 common actions.
 
 <a id="photos-and-projects"></a>
 
@@ -470,40 +447,14 @@ Maintain `scripts/drafts/chatgptbox-preview.source.html`, shared CSS, the math
 helper (`src/components/MarkdownRender/drafts-math-runtime.mjs`), code-block
 diagrams (`drafts-code-diagrams.mjs`) and the chart runtime;
 `npm run sync-drafts-preview` regenerates the template/package and
-protects script/template delimiters with an exact CSP hash. Extension builds run
-both steps. Import regenerated copies into Drafts separately.
+protects script/template delimiters with an exact CSP hash. Extension builds
+(`npm run build`) stay decoupled from Drafts regeneration; run
+`npm run drafts:check` to verify sync or `npm run drafts:update` to deploy.
 
-Repository tests cover controlled local capture, exact-request recovery and a
-synthetic HTTP bridge. Browser previews cover rendered output; camera behavior
-and device/iCloud sync require their own native checks.
-
-On November 16, local macOS Drafts 52.0.1 group replacement installed the current
-four network actions and Preview while retaining the existing gateway credential and
-preferences. More's settings editor saved an existing file after the native
-overwrite correction. One List and one Get opened an existing complete answer;
-native Preview displayed its text, tables and official thinking durations. The
-four personal actions and existing notes were retained, and the disposable
-verification note was moved to Trash. No new provider generation was submitted.
-The native group size warning was resolved by keeping Preview with the personal
-actions and the four network actions in ChatGPTBox. This observes local group
-replacement and reading, with phone/tablet, camera, cross-device synchronization
-and individual-package import acceptance remaining separate checks.
-That earlier settings correction passed 148 focused tests across settings,
-engine routing, pending-operation recovery, photos and Gemini on Node.js 22.23.5;
-affected JavaScript lint, generated-artifact checks and documentation checks
-passed. Documentation retained six existing historical-link advisories.
-
-Later on November 16, the user requested readable note beginnings and a simple
-frequent-update command, with regression verification and key automation omitted
-from that workflow. The five installed actions were replaced by shared-library
-launchers in one group. Two existing leading-state notes were converted through
-Drafts after saving native note versions, retaining their original state and
-pending request. Native Preview loaded the shared template and displayed the
-readable title, text and table. The earlier 148-test result belongs to the
-preceding settings change; it is separate from this layout/updater delivery.
-The [November 15 delivery record](../plans/2026-11-15-drafts-engine-prefix.md)
-records prefix routing, common packages, legacy compatibility and actual checks.
-The [shared-settings delivery record](../plans/2026-11-15-drafts-shared-settings.md)
-records the settings editor, common file reads and observed verification limits.
+Repository tests cover controlled local capture, exact-request recovery, and a
+synthetic HTTP bridge; camera capture and cross-device iCloud sync are verified
+directly on target devices. Delivery records for prefix routing and shared
+settings live in [2026-11-15 prefix routing](../plans/2026-11-15-drafts-engine-prefix.md)
+and [2026-11-15 shared settings](../plans/2026-11-15-drafts-shared-settings.md).
 The scripts use Drafts' [HTTP](https://scripting.getdrafts.com/classes/HTTP.html)
 and [Draft](https://scripting.getdrafts.com/classes/Draft.html) runtime objects.

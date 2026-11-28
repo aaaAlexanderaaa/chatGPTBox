@@ -61,15 +61,30 @@ describe('production bundle sharing invariants', () => {
     expect(activation).toContain('persistAcrossSessions: true')
   })
 
-  it('proxy fallback injectors insert shared.css before content-script.css', () => {
-    for (const relative of [
-      'src/background/chatgpt-proxy-service.mjs',
-      'src/background/grok-proxy-service.mjs',
-    ]) {
-      expect(read(relative)).toMatch(
-        /files:\s*\[['"]shared\.css['"],\s*['"]content-script\.css['"]\]/,
+  it('scopes ChatGPT and Grok proxy scripts to their own origins without double-injecting shared.js', () => {
+    for (const relative of ['src/manifest.json', 'src/manifest.v2.json']) {
+      const manifest = JSON.parse(read(relative))
+      const chatgptEntry = manifest.content_scripts.find((entry) =>
+        entry.js.includes('chatgpt-proxy.js'),
       )
+      const grokEntry = manifest.content_scripts.find((entry) => entry.js.includes('grok-proxy.js'))
+      expect(chatgptEntry?.matches).toEqual(['https://chatgpt.com/*'])
+      expect(chatgptEntry?.js).toEqual(['chatgpt-proxy.js'])
+      expect(grokEntry?.matches).toEqual(['https://grok.com/*'])
+      expect(grokEntry?.js).toEqual(['grok-proxy.js'])
     }
+  })
+
+  it('proxy fallback injectors load only their self-contained domain-scoped proxy script', () => {
+    expect(read('src/background/chatgpt-proxy-service.mjs')).toMatch(
+      /files:\s*\[['"]chatgpt-proxy\.js['"]\]/,
+    )
+    expect(read('src/background/grok-proxy-service.mjs')).toMatch(
+      /files:\s*\[['"]grok-proxy\.js['"]\]/,
+    )
+    const buildSrc = read('build.mjs')
+    expect(buildSrc).toMatch(/'chatgpt-proxy':\s*\{[^}]*chunkLoading:\s*false/s)
+    expect(buildSrc).toMatch(/'grok-proxy':\s*\{[^}]*chunkLoading:\s*false/s)
   })
 
   it('does not re-export crop-text from the utils barrel', () => {

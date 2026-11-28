@@ -1,5 +1,5 @@
-// Serialized into MAIN. Only the loaded public compilation inventory leaves
-// the page. Never read accounts, conversation state, credentials or payloads.
+// Serialized into MAIN. Returns only the loaded public compilation URLs and
+// version from gemini.gstatic.com. Never reads accounts or conversation data.
 export function inspectGeminiPublicCompilation() {
   if (
     location.origin !== 'https://gemini.google.com' ||
@@ -66,12 +66,6 @@ export function inspectGeminiPublicCompilation() {
     sourceUrls = [...runtimeUrls, ...appUrls].sort()
     scope = 'core'
   }
-  const nonce = crypto.randomUUID(),
-    version = [...versions][0]
-  window.__chatgptboxGeminiCodeProofV1 = scope
-    ? { runtime, nonce, version, sourceUrls, scope }
-    : { runtime, nonce, version, sourceUrls }
-  return scope
-    ? { ok: true, nonce, version, sourceUrls, scope }
-    : { ok: true, nonce, version, sourceUrls }
+  const version = [...versions][0]
+  return scope ? { ok: true, version, sourceUrls, scope } : { ok: true, version, sourceUrls }
 }

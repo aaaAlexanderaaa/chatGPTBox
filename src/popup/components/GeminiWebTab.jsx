@@ -10,7 +10,6 @@ export function GeminiWebTab({ config, updateConfig }) {
   const { t } = useTranslation()
   const [status, setStatus] = useState(null)
   const [pending, setPending] = useState(false)
-  const [acknowledgeUnverified, setAcknowledgeUnverified] = useState(false)
   const [copiedDiagnostic, setCopiedDiagnostic] = useState('')
   const copyDiagnostic = async (kind, text) => {
     try {
@@ -24,12 +23,8 @@ export function GeminiWebTab({ config, updateConfig }) {
     setPending(true)
     setCopiedDiagnostic('')
     try {
-      const result = await Browser.runtime.sendMessage({
-        type,
-        ...(type === RuntimeMessage.GeminiWebReview && { data: { acknowledgeUnverified } }),
-      })
+      const result = await Browser.runtime.sendMessage({ type })
       setStatus(result || { ok: false, message: t('Gemini could not be checked.') })
-      if (!result?.needsUnverifiedAcknowledgement) setAcknowledgeUnverified(false)
     } catch (error) {
       setStatus({ ok: false, message: error.message })
     } finally {
@@ -42,13 +37,15 @@ export function GeminiWebTab({ config, updateConfig }) {
     <div className="space-y-4">
       <SettingSection
         title={t('Account and model')}
-        description={t('Uses your signed-in Gemini website and its native submission checks.')}
+        description={t('Uses your signed-in Gemini website and follows the active model on the page.')}
       >
-        <p className="text-sm">4 Neon · {t('Thinking level')}: High</p>
+        <p className="text-sm">
+          {status?.model
+            ? `${status.model}${status.thinking ? ` · ${status.thinking}` : ''}`
+            : t('Follows active Gemini page selection')}
+        </p>
         <p className="text-xs text-muted-foreground">
-          {t(
-            'Open Gemini, select 4 Neon and High, then check the page. The adapter refuses other models and unknown website versions.',
-          )}
+          {t('Open Gemini in this browser, choose your model, and click Check Gemini page.')}
         </p>
         <div className="flex flex-wrap gap-2">
           <button
@@ -67,6 +64,14 @@ export function GeminiWebTab({ config, updateConfig }) {
           >
             {t('Check Gemini page')}
           </button>
+          <button
+            type="button"
+            className={buttonClass}
+            disabled={pending}
+            onClick={() => action(RuntimeMessage.GeminiWebRebindAccount)}
+          >
+            {t('Rebind current account')}
+          </button>
           {config.geminiWebReady === true && (
             <button
               type="button"
@@ -83,8 +88,8 @@ export function GeminiWebTab({ config, updateConfig }) {
             <p>
               {status.message ||
                 (status.ready
-                  ? t('Gemini is ready: 4 Neon / High.')
-                  : t('Gemini is open. Select 4 Neon / High, then check the page.'))}
+                  ? t('Gemini is ready.')
+                  : t('Gemini is open. Sign in and check the page again.'))}
             </p>
             {status.model && !status.ready && (
               <p>
@@ -137,39 +142,34 @@ export function GeminiWebTab({ config, updateConfig }) {
           </div>
         )}
       </SettingSection>
-      <SettingSection title={t('Interrupted requests')}>
+      <SettingSection title={t('Interrupted requests & tabs')}>
         <p className="text-xs text-muted-foreground">
           {t(
-            'Up to three independent Gemini requests can run at once. Unconfirmed requests keep their slots across restarts. Allowing new work never resends an old prompt.',
+            'Up to three independent Gemini requests can run at once. Allowing new requests clears stale holds without resending old prompts.',
           )}
         </p>
-        {status?.needsUnverifiedAcknowledgement && (
-          <label className="flex items-start gap-2 text-xs">
-            <input
-              type="checkbox"
-              checked={acknowledgeUnverified}
-              disabled={pending}
-              onChange={(event) => setAcknowledgeUnverified(event.currentTarget.checked)}
-            />
-            <span>
-              {t(
-                'I inspected the old Gemini result. Its outcome remains unconfirmed; allow new requests without replaying it.',
-              )}
-            </span>
-          </label>
-        )}
-        <button
-          type="button"
-          className={buttonClass}
-          disabled={pending}
-          onClick={() => action(RuntimeMessage.GeminiWebReview)}
-        >
-          {t('Allow new requests after checking Gemini')}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className={buttonClass}
+            disabled={pending}
+            onClick={() => action(RuntimeMessage.GeminiWebReview)}
+          >
+            {t('Allow new requests')}
+          </button>
+          <button
+            type="button"
+            className={buttonClass}
+            disabled={pending}
+            onClick={() => action(RuntimeMessage.GeminiWebCloseIdleTabs)}
+          >
+            {t('Close idle Gemini tabs')}
+          </button>
+        </div>
       </SettingSection>
       <p className="text-xs text-muted-foreground">
         {t(
-          'Text chat only. Conversations can continue after refresh or reopening when their original history is verified. Regeneration and attachments are unavailable. Account checks remain active; a compatibility test cannot guarantee account safety.',
+          'Text chat only. Conversations can continue after refresh or reopening when history matches. Regeneration and attachments are unavailable.',
         )}
       </p>
     </div>

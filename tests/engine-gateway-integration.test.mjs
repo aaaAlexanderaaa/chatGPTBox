@@ -43,6 +43,7 @@ async function respond(frame) {
       'runs.read': () => runtime.read(payload.runId, caller),
       'runs.recover': () => runtime.recover(payload.runId, caller),
       'runs.cancel': () => runtime.cancel(payload.runId, caller),
+      'runs.release': () => runtime.release(payload.runId, caller),
     }[command.method]()
     if (command.method === 'engines.invoke' && payload.input.prompt === 'Hold the durable receipt')
       await new Promise((resolve) => {
@@ -273,41 +274,39 @@ describe('versioned gateway → bridge → common runtime', () => {
     releaseReceipt()
     expect((await response).status).toBe(202)
   })
-  it('uses exactly the same invocation envelope over HTTP polling', async () => {
-    const closed = once(bridge, 'close')
-    bridge.close()
-    await closed
-    await new Promise((resolve) => setTimeout(resolve, 10))
-    const poll = fetch(`${base}/bridge/poll`, {
-      headers: { 'X-Bridge-Token': 'engine-bridge-test' },
-    })
-    await new Promise((resolve) => setTimeout(resolve, 10))
-    await fetch(`${base}/bridge/respond`, {
+  it('accepts /engines/:id/runs without Idempotency-Key and exposes POST /runs/:runId/release', async () => {
+    const started = await fetch(`${base}/engines/fourth/runs`, {
       method: 'POST',
-      headers: { 'X-Bridge-Token': 'engine-bridge-test', 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        type: 'bridge_config',
-        engineProtocol: ENGINE_BRIDGE_PROTOCOL,
-        installationId: epoch,
-      }),
+      headers: apiHeaders,
+      body: JSON.stringify(invoke('No idempotency header')),
     })
-    const responsePromise = fetch(`${base}/engines/fourth/runs`, {
+    expect(started.status).toBe(202)
+    const operationHeader = started.headers.get('x-operation-id')
+    expect(operationHeader).toBeTruthy()
+    const receipt = await started.json()
+    const opLookup = await fetch(`${base}/operations/${encodeURIComponent(operationHeader)}`, {
+      headers: apiHeaders,
+    })
+    expect(opLookup.status).toBe(200)
+    expect(await opLookup.json()).toMatchObject({
+      operationId: receipt.runId,
+      result: { runId: receipt.runId },
+    })
+    const diskLedger = JSON.parse(
+      fs.readFileSync(path.join(directory, 'gateway-operations.json'), 'utf8'),
+    )
+    expect(diskLedger.operations.some((item) => item.key?.startsWith('auto:'))).toBe(false)
+    await vi.waitFor(async () => {
+      const run = await (
+        await fetch(`${base}/runs/${receipt.runId}`, { headers: apiHeaders })
+      ).json()
+      expect(run.phase).toBe('settled')
+    })
+    const released = await fetch(`${base}/runs/${receipt.runId}/release`, {
       method: 'POST',
-      headers: { ...apiHeaders, 'Idempotency-Key': 'poll-run' },
-      body: JSON.stringify(invoke('Polling question')),
+      headers: apiHeaders,
     })
-    const frame = await (await poll).json()
-    expect(frame.command).toMatchObject({
-      protocol: ENGINE_BRIDGE_PROTOCOL,
-      method: 'engines.invoke',
-      role: 'api',
-      installationId: epoch,
-    })
-    await fetch(`${base}/bridge/respond`, {
-      method: 'POST',
-      headers: { 'X-Bridge-Token': 'engine-bridge-test', 'Content-Type': 'application/json' },
-      body: JSON.stringify(await respond(frame)),
-    })
-    expect((await responsePromise).status).toBe(202)
+    expect(released.status).toBe(200)
+    expect((await released.json()).runId).toBe(receipt.runId)
   })
 })

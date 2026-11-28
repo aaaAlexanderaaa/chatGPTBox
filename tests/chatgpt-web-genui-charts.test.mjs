@@ -186,13 +186,21 @@ describe('portable GenUI charts', () => {
     mutate(props)
     expect(() => normalizeGenuiChart('chart', props)).toThrow()
   })
-  it('falls back on unimplemented native data contracts instead of drawing a misleading chart', () => {
+  it('falls back on malformed chart data while ignoring benign unknown style properties', () => {
     const message = chartComponentsMessage()
     message.metadata.model_dil_v2.constants.charts[0].props.yAxis = { ticks: [0, 20] }
     expect(renderChatgptWebGenuiResult(message)).toMatchObject({
       format: 'markdown',
       status: 'fallback',
-      unsupportedProperties: ['chart.yAxis'],
+    })
+    const benign = chartComponentsMessage()
+    benign.metadata.model_dil_v2.constants.charts[0].props.yAxis = {
+      label: 'Revenue',
+      customThemeHint: 'soft',
+    }
+    expect(renderChatgptWebGenuiResult(benign)).toMatchObject({
+      format: 'html',
+      status: 'rendered',
     })
   })
   it('strips forged invalid chart attributes while retaining readable content', () => {

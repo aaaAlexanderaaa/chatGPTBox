@@ -135,6 +135,7 @@ const CHATGPTBOX_ROOT_SELECTOR = [
   '.chatgptbox-toolbar-container',
   '.chatgptbox-toolbar-container-not-queryable',
   '.chatgptbox-selection-toolbar',
+  '[data-chatgptbox-assistant]',
 ].join(',')
 
 export function applyChatGptBoxAppearance(rootElement, config, resolvedTheme) {

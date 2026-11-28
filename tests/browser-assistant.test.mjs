@@ -363,7 +363,7 @@ describe('browser assistant source anchoring and input effects', () => {
     )
     expect(field.value).toBe('Original')
   })
-  it('does not report rich Undo success when the original markup was not restored', () => {
+  it('allows rich Undo when original text is restored even if editor wrapper markup normalizes', () => {
     const editor = doc.createElement('div')
     editor.setAttribute('contenteditable', 'true')
     editor.innerHTML = '<b>Original</b>'
@@ -374,7 +374,8 @@ describe('browser assistant source anchoring and input effects', () => {
       return true
     })
     const undo = applyInputReplacement(captureInput(editor, doc), 'Replacement')
-    expect(() => undo()).toThrow('Undo is no longer available')
+    expect(() => undo()).not.toThrow()
+    expect(editor.textContent).toBe('Original')
   })
   it('refuses to overwrite an edited or detached input', () => {
     const field = doc.querySelector('textarea')

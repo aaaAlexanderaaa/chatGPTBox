@@ -21,9 +21,9 @@ filenames in `src/`.
 
 1. Move the old files from `current/` into `archive/`.
 2. Drop the new `.js` bundles into `current/`.
-3. Run `npm run sync-protocol-reference` (or `npm run build`). That writes
-   `src/services/protocol-probe/chatgpt-web-current.mjs` from the folder.
-   `npm test` does not regenerate it — if the map is stale, tests fail.
+3. Run `npm run sync-protocol-reference` to regenerate
+   `src/services/protocol-probe/chatgpt-web-current.mjs` from `current/`.
+   `npm test` verifies that the committed map matches `current/` and fails if it is stale.
 
 If a dropped file cannot be identified, or `current/` has extras that are not
 one of the three roles, sync fails instead of guessing.
@@ -35,12 +35,11 @@ retained in `current/routes/`. The former current set is preserved in `archive/`
 See the [Chinese comparison and adaptation notes](../docs/chatgpt-web-2026-09-23.md).
 
 The integrity bridge also supports the runtime observed in a fresh proxy tab on
-2026-09-24. Its public source was saved from
-`https://chatgpt.com/cdn/assets/4813494d-ntf51ax9e0u08606.js` to `integrity/`;
-SHA-256: `45e2a6ef9f75cc56e2ed9872afa628b82e6fe985cf96111a4be24c0793926ab0`.
+2026-09-24 (`integrity/4813494d-ntf51ax9e0u08606.js`, saved from
+`https://chatgpt.com/cdn/assets/4813494d-ntf51ax9e0u08606.js`).
 Its native auth-header export is `Ctt`, while the 2026-09-23 reference uses `vtt`.
-`integrity/runtime-contracts.json` binds each checked filename to its exact exports.
-Do not assume minified exports have the same meaning after a filename change.
+`integrity/runtime-contracts.json` binds each checked filename to its exact exports;
+re-verify exports whenever a filename changes.
 
 The 2026-09-25 frontend uses a different module system and native browser
 transport. Its contract is additive; do not put its chunks into the legacy

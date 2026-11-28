@@ -99,10 +99,8 @@ describe('Gemini gateway boundary', () => {
   )
 
   it.each([
-    { model: 'gemini-unknown' },
-    { reasoning_effort: 'medium' },
-    { reasoning_effort: 'low' },
     { thinking_effort: 'extended' },
+    { reasoning_effort: 'invalid' },
     { project_id: 'project' },
     {
       messages: [
@@ -130,6 +128,24 @@ describe('Gemini gateway boundary', () => {
     expect(f.context.beginWriteOperation).not.toHaveBeenCalled()
     expect(f.send).not.toHaveBeenCalled()
   })
+
+  it.each([{ model: 'gemini-custom', reasoning_effort: 'medium' }, { reasoning_effort: 'low' }])(
+    'accepts flexible Gemini model selectors and low/medium/high effort: %j',
+    async (override) => {
+      const f = completionHandler(),
+        res = response()
+      await f.handler(
+        {
+          model: GEMINI_WEB_MODEL,
+          messages: [{ role: 'user', content: 'Explain a reversible migration.' }],
+          ...override,
+        },
+        res,
+      )
+      expect(res.writeHead).toHaveBeenLastCalledWith(200, expect.anything())
+      expect(f.send).toHaveBeenCalledTimes(1)
+    },
+  )
 
   it('keeps omitted effort native and leaves standard ChatGPT effort validation intact', async () => {
     const f = completionHandler(),

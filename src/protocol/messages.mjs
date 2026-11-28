@@ -29,12 +29,11 @@
  * the background bundle and every UI bundle without pulling in services code.
  *
  * Conversation Ports use run packets rather than message.type. requestToken
- * correlates a UI attempt and its Stop. Provider accepted:true confirms that
- * this prompt was accepted; a session binding or progress notice alone does
- * not. The wrapper emits started:true before forwarding acceptance/answer
- * evidence. dispatched:false separately proves that the prompt was unsent;
- * absence of started does not prove that. A terminal packet carries done and
- * its outcome; synchronous Stop finalization precedes a fallback acknowledgement.
+ * correlates a UI attempt and its Stop. Provider accepted:true confirms prompt
+ * admission. The wrapper emits started:true before forwarding acceptance/answer
+ * output. dispatched:false confirms the prompt was unsent; without it, missing
+ * started output leaves submission state unknown. A terminal packet carries
+ * done and its outcome; synchronous Stop finalization precedes fallback acks.
  */
 
 export function isProviderAdmissionMessage(message) {
@@ -113,6 +112,8 @@ export const RuntimeMessage = {
   GeminiWebInspect: 'GEMINI_WEB_INSPECT',
   GeminiWebOpen: 'GEMINI_WEB_OPEN',
   GeminiWebReview: 'GEMINI_WEB_REVIEW',
+  GeminiWebRebindAccount: 'GEMINI_WEB_REBIND_ACCOUNT',
+  GeminiWebCloseIdleTabs: 'GEMINI_WEB_CLOSE_IDLE_TABS',
   GeminiWebListModels: 'GEMINI_WEB_LIST_MODELS',
   GrokWebListConversations: 'GROK_WEB_LIST_CONVERSATIONS',
   GrokWebGetConversation: 'GROK_WEB_GET_CONVERSATION',

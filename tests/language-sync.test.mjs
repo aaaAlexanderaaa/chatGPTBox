@@ -68,4 +68,22 @@ describe('language synchronization in each extension context', () => {
     await Promise.resolve()
     expect(instance.language).toBe('en')
   })
+
+  it('syncs document lang only on extension pages and leaves external websites untouched', async () => {
+    const fakeDoc = { documentElement: { lang: 'ja' } }
+    vi.stubGlobal('document', fakeDoc)
+    vi.stubGlobal('location', { protocol: 'https:' })
+    try {
+      const siteInstance = createInstance()
+      await initializeLanguage(siteInstance)
+      expect(fakeDoc.documentElement.lang).toBe('ja')
+
+      vi.stubGlobal('location', { protocol: 'chrome-extension:' })
+      const extInstance = createInstance()
+      await initializeLanguage(extInstance)
+      expect(fakeDoc.documentElement.lang).toBe('zh-Hans')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })

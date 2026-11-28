@@ -81,17 +81,13 @@ export function NativeChatgptSettings({ config, updateConfig, configReadState = 
             {t(config.chatgptNativePasteActivationError)}
           </p>
         )}
-      <p className="text-xs text-muted-foreground">
-        {t('Reload ChatGPT after installing or updating the extension. Desktop Chromium only.')}
-      </p>
-      <p className="text-xs text-muted-foreground">
-        {t(
-          'This checks the intercepted paste event, not all clipboard access. A website with clipboard-read permission can read the clipboard separately.',
-        )}
-      </p>
-      <p className="text-xs text-muted-foreground">
-        {t('Only the supported rules are checked; an unmatched text is not a privacy guarantee.')}
-      </p>
+      {chromium && (
+        <p className="text-xs text-muted-foreground">
+          {t(
+            'Desktop Chromium only. Reload ChatGPT after toggling or updating. Checks intercepted paste events using the built-in and custom rules below; websites with clipboard-read permission can still read the clipboard separately.',
+          )}
+        </p>
+      )}
       {notice && (
         <p role="status" className="text-xs text-muted-foreground">
           {t(notice)}

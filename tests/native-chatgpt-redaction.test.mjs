@@ -86,14 +86,15 @@ describe('overlap and secret protection', () => {
     expect(scan.matches[0]).toMatchObject({ conflict: true, ruleIndexes: [2, 0, 1] })
     expect(redactPaste('abcde', scan.matches, [])).toBe('abcde')
   })
-  it('never releases source secrets through captures or review deselection', () => {
+  it('masks detected secrets by default while allowing explicit deselection for false positives', () => {
     const text = 'token sk-abcdefghijklmnopqrstuv end'
     const { scan, output } = result(text, [rule('token (sk-[a-z]+) end', '$1')])
     expect(output).toBe('[SECRET REMOVED]')
-    expect(scan.matches[0].locked).toBe(true)
-    expect(redactPaste(text, scan.matches, [])).toBe('[SECRET REMOVED]')
+    expect(scan.matches[0].kind).toBe('secret')
+    expect(scan.matches[0].locked).toBe(false)
+    expect(redactPaste(text, scan.matches, [])).toBe(text)
   })
-  it('rejects known secrets created by fixed replacement or concatenation', () => {
+  it('rejects new secrets created by replacement templates or boundary concatenation', () => {
     const key = 'sk-' + 'x'.repeat(20)
     for (const [text, rules] of [
       ['X', [rule('X', key)]],
@@ -103,12 +104,6 @@ describe('overlap and secret protection', () => {
       expect(scan.complete).toBe(true)
       expect(() => redactPaste(text, scan.matches)).toThrow('candidate contains a known key')
     }
-  })
-  it('audits every actual selection, including omitting a shrinking rule', () => {
-    const text = '@@' + 'x'.repeat(20)
-    const scan = scanPaste(text, [rule('@@', 'sk-'), rule('x+', '')])
-    expect(redactPaste(text, scan.matches)).toBe('sk-')
-    expect(() => redactPaste(text, scan.matches, [0])).toThrow('candidate contains a known key')
   })
 })
 

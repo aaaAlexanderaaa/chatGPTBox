@@ -10,7 +10,7 @@ const clone = (value) => structuredClone(value)
 function validateState(value) {
   if (!value || value.version !== 1 || typeof value.installationId !== 'string')
     throw new Error('Unsupported engine state')
-  for (const key of ['runs', 'protections', 'bindings', 'leases']) {
+  for (const key of ['protections', 'bindings', 'leases']) {
     if (!value[key] || typeof value[key] !== 'object' || Array.isArray(value[key]))
       throw new Error(`Invalid engine ${key}`)
   }
@@ -39,12 +39,10 @@ export function createEngineStore({
   now = Date.now,
   uuid = () => globalThis.crypto.randomUUID(),
   maxProtected = ENGINE_MAX_PROTECTED_RUNS,
-  maxResults = ENGINE_MAX_FINISHED_RESULTS,
   retentionMs = ENGINE_PROTECTION_RETENTION_MS,
 } = {}) {
   let state
   let queue = Promise.resolve()
-  let unavailable = false
 
   function storageError(cause) {
     return new EngineError(
@@ -53,14 +51,12 @@ export function createEngineStore({
         cause?.message || cause
       }. No new execution is allowed.`,
       {
-        nextAction:
-          'Inspect extension storage and unresolved runs; do not clear protection to retry.',
+        nextAction: 'Retry after storage is available or inspect unresolved runs.',
       },
     )
   }
 
   async function load() {
-    if (unavailable) throw storageError('a previous storage operation failed')
     if (state) return state
     try {
       const stored = await storage.get(ENGINE_RUN_STORAGE_KEY)
@@ -71,16 +67,16 @@ export function createEngineStore({
           ? {
               version: 1,
               installationId: uuid(),
-              runs: {},
               protections: {},
               bindings: {},
               leases: {},
             }
           : clone(previous)
+      delete initial.runs
       validateState(initial)
       // API and MCP share the gateway's authority. Preserve earlier runs and
       // bindings created by the prototype's separate MCP principal.
-      for (const key of ['runs', 'protections', 'bindings'])
+      for (const key of ['protections', 'bindings'])
         for (const record of Object.values(initial[key]))
           if (record.principal === 'gateway-mcp') record.principal = 'gateway-api'
       for (const record of Object.values(initial.protections)) {
@@ -97,14 +93,12 @@ export function createEngineStore({
           retryable: false,
         }
         record.resolved = record.submission === 'not_attempted'
-        if (initial.runs[record.runId]) initial.runs[record.runId] = clone(record)
         if (record.submission === 'not_attempted') releaseLeases(initial, record.runId)
       }
       await storage.set({ [ENGINE_RUN_STORAGE_KEY]: initial })
       state = initial
       return state
     } catch (error) {
-      unavailable = true
       throw storageError(error)
     }
   }
@@ -130,13 +124,8 @@ export function createEngineStore({
     for (const [id, record] of Object.entries(draft.protections)) {
       if (record.resolved === true && record.updatedAt < cutoff) {
         delete draft.protections[id]
-        delete draft.runs[id]
       }
     }
-    const finished = Object.values(draft.runs)
-      .filter((run) => run.phase === 'settled')
-      .sort((left, right) => right.updatedAt - left.updatedAt)
-    for (const run of finished.slice(maxResults)) delete draft.runs[run.runId]
     for (const [ref, binding] of Object.entries(draft.bindings)) {
       if (
         !binding.pendingRunId &&
@@ -157,7 +146,6 @@ export function createEngineStore({
         await storage.set({ [ENGINE_RUN_STORAGE_KEY]: draft })
         state = draft
       } catch (error) {
-        unavailable = true
         throw storageError(error)
       }
       return clone(result)
@@ -289,7 +277,6 @@ export function createEngineStore({
           ? { conversationRef: conversation.ref, conversationRevision: binding.revision }
           : {}),
       }
-      draft.runs[runId] = record
       draft.protections[runId] = clone(record)
       for (const key of leaseKeys) if (!draft.leases[key]) draft.leases[key] = { runId }
       if (capacity) draft.leases[`${capacity.key}#${runId}`] = { runId }
@@ -316,7 +303,6 @@ export function createEngineStore({
         updatedAt: now(),
       }
       draft.protections[runId] = next
-      draft.runs[runId] = clone(next)
       if (retireBinding && previous.conversationRef) {
         const currentBinding = draft.bindings[previous.conversationRef]
         if (

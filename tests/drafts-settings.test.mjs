@@ -126,7 +126,7 @@ describe('Drafts More → 设置 across the generated action packages', () => {
       modelOverride: 'model-one',
       includeThinking: true,
     })
-    expect(manager.files.size).toBe(2)
+    expect(manager.files.size).toBe(1)
     expect(manager.files.get(path)).not.toContain('synthetic-token')
 
     const listed = run('list', '', manager, { respond: () => ok({ items: [] }) })
@@ -154,10 +154,10 @@ describe('Drafts More → 设置 across the generated action packages', () => {
     })
     expect(reopened.draft.content).toBe('')
     expect(reopened.requests).toEqual([])
-    expect(manager.files.size).toBe(2)
+    expect(manager.files.size).toBe(1)
   })
 
-  it('requires an explicit first save and then retains defaults and existing gateway credentials', () => {
+  it('uses defaults and existing gateway credentials directly when settings.json has not been created yet', () => {
     const manager = createDraftsFileManager(null)
     const credential = {
       create: () => ({
@@ -166,9 +166,10 @@ describe('Drafts More → 设置 across the generated action packages', () => {
           key === 'baseUrl' ? 'http://existing-gateway:18080' : 'synthetic-token',
       }),
     }
-    const missing = run('send', 'Question', manager, { credential })
-    expect(missing.error?.message).toContain('此设备未找到共享设置')
-    expect(missing.requests).toEqual([])
+    const firstSend = run('send', 'Question', manager, { credential })
+    expect(firstSend.error).toBeUndefined()
+    expect(firstSend.requests[0].url).toBe('http://existing-gateway:18080/chatgpt/conversations')
+    expect(firstSend.requests[0].data).toEqual({ query: 'Question' })
     expect(manager.files.size).toBe(0)
     const opened = run('more', 'Question', manager, { buttons: ['设置'] })
     expect(opened.error).toBeUndefined()
@@ -177,15 +178,11 @@ describe('Drafts More → 设置 across the generated action packages', () => {
       modelOverride: '',
       includeThinking: false,
     })
-    expect(manager.files.size).toBe(0)
     expect(save(manager, {}).error).toBeUndefined()
-    const sent = run('send', 'Question', manager, { credential })
-    expect(sent.error).toBeUndefined()
-    expect(sent.requests[0].url).toBe('http://existing-gateway:18080/chatgpt/conversations')
-    expect(sent.requests[0].data).toEqual({ query: 'Question' })
+    expect(manager.files.size).toBe(1)
   })
 
-  it('updates existing native settings when move and copy refuse an occupied destination', () => {
+  it('writes settings.json directly without staging files or move/copy calls', () => {
     const manager = createDraftsFileManager({ modelOverride: 'original' })
     const cloud = manager.createCloud()
     cloud.moveItem = vi.fn(() => false)
@@ -197,28 +194,10 @@ describe('Drafts More → 设置 across the generated action packages', () => {
       expect(JSON.parse(manager.files.get(path)).modelOverride).toBe(modelOverride)
       expect(result.requests).toEqual([])
       expect(result.draft.update).not.toHaveBeenCalled()
-      expect(manager.files.size).toBe(2)
+      expect(manager.files.size).toBe(1)
     }
     expect(cloud.moveItem).not.toHaveBeenCalled()
     expect(cloud.copyItem).not.toHaveBeenCalled()
-  })
-
-  it('blocks every network action when the shared settings file has not synced to this device', () => {
-    const manager = createDraftsFileManager(null)
-    for (const [action, content, buttons] of [
-      ['list', ':g ', []],
-      ['get', conversation, []],
-      ['send', 'Question', []],
-      ['more', 'Question', ['选择 Project']],
-    ]) {
-      const result = run(action, content, manager, { buttons })
-      expect(result.error?.message).toContain('同步并下载')
-      expect(result.requests).toEqual([])
-      expect(result.draft.content).toBe(content)
-      expect(result.draft.update).not.toHaveBeenCalled()
-      expect(result.credentials.create).not.toHaveBeenCalled()
-      expect(manager.files.size).toBe(0)
-    }
   })
 
   it('uses the common URL for Gemini without applying ChatGPT model or display options', () => {
@@ -352,25 +331,19 @@ describe('Drafts More → 设置 across the generated action packages', () => {
     },
   )
 
-  it.each(['write', 'readback', 'replace'])(
-    'does not report success or replace the original settings when storage fails (%s)',
-    (failure) => {
-      const manager = createDraftsFileManager({ modelOverride: 'original' })
-      const cloud = manager.createCloud(),
-        original = manager.files.get(path)
-      if (failure === 'write') cloud.writeJSON = () => false
-      if (failure === 'replace') cloud.writeString = () => false
-      if (failure === 'readback')
-        cloud.readString = (file) => (file === path ? original : undefined)
-      const result = save(manager, { modelOverride: 'new-model' })
-      expect(result.error).toBeDefined()
-      expect(result.app.displaySuccessMessage).not.toHaveBeenCalled()
-      expect(result.requests).toEqual([])
-      expect(result.draft.update).not.toHaveBeenCalled()
-      expect(manager.files.get(path)).toBe(original)
-      expect(manager.files.size).toBeLessThanOrEqual(2)
-    },
-  )
+  it('does not report success or replace the original settings when writeJSON fails', () => {
+    const manager = createDraftsFileManager({ modelOverride: 'original' })
+    const cloud = manager.createCloud(),
+      original = manager.files.get(path)
+    cloud.writeJSON = () => false
+    const result = save(manager, { modelOverride: 'new-model' })
+    expect(result.error).toBeDefined()
+    expect(result.app.displaySuccessMessage).not.toHaveBeenCalled()
+    expect(result.requests).toEqual([])
+    expect(result.draft.update).not.toHaveBeenCalled()
+    expect(manager.files.get(path)).toBe(original)
+    expect(manager.files.size).toBe(1)
+  })
 
   it('rejects a stale settings editor instead of overwriting a newer save', () => {
     const manager = createDraftsFileManager({ modelOverride: 'original' })
@@ -389,16 +362,6 @@ describe('Drafts More → 设置 across the generated action packages', () => {
     expect(result.error?.message).toContain('其他操作修改')
     expect(manager.files.get(path)).toBe(newer)
     expect(result.app.displaySuccessMessage).not.toHaveBeenCalled()
-    expect(result.requests).toEqual([])
-  })
-
-  it('does not mistake a missing final file for a successful save of the defaults', () => {
-    const manager = createDraftsFileManager(null)
-    manager.createCloud().writeString = () => true
-    const result = save(manager, {})
-    expect(result.error?.message).toContain('无法确认共享设置已保存')
-    expect(result.app.displaySuccessMessage).not.toHaveBeenCalled()
-    expect(manager.files.has(path)).toBe(false)
     expect(result.requests).toEqual([])
   })
 
@@ -435,7 +398,7 @@ describe('Drafts More → 设置 across the generated action packages', () => {
   })
 
   it.each(['c', 'g'])(
-    'keeps pending identities and gateway bindings after settings changes (%s)',
+    'follows the updated gateway URL across devices without locking existing notes (%s)',
     (engine) => {
       const manager = createDraftsFileManager()
       const first = run('send', ':' + engine + ' Question', manager)
@@ -455,22 +418,15 @@ describe('Drafts More → 设置 across the generated action packages', () => {
       expect(changed.requests).toEqual([])
       expect(changed.draft.content).toBe(original)
       expect(meta(changed.draft.content)).toEqual(pending)
-      for (const action of ['get', 'send']) {
-        const result = run(action, original, manager)
-        expect(result.error?.message).toContain('different gateway')
-        expect(result.requests).toEqual([])
-        expect(result.draft.content).toBe(original)
-      }
-      expect(save(manager, { baseUrl: '' }).error).toBeUndefined()
-      const restored = run('get', original, manager, {
+      const fetched = run('get', original, manager, {
         respond: () =>
           engine === 'g'
             ? ok({ engineId: 'geminiweb', runId: 'run-one', phase: 'running' })
             : ok({ conversationId: 'thread-one', messages: [], pending: true }),
       })
-      expect(restored.error).toBeUndefined()
-      expect(restored.requests.every((request) => request.method === 'GET')).toBe(true)
-      expect(restored.requests[0].url).toMatch(/^http:\/\/127.0.0.1:18080\//)
+      expect(fetched.error).toBeUndefined()
+      expect(fetched.requests.every((request) => request.method === 'GET')).toBe(true)
+      expect(fetched.requests[0].url).toMatch(/^https:\/\/another-gateway\.example\//)
     },
   )
 })

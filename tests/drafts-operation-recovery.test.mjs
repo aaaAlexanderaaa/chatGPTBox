@@ -44,15 +44,43 @@ const note = (query, metadata = {}) =>
     '<!-- chatgptbox-waiting-reply:end -->',
   ].join('\n')
 
-function run(content, response, { override, source = sendSource } = {}) {
+function run(content, response, { override, source = sendSource, promptAccept = false } = {}) {
   const requests = []
   const draft = { content, update: vi.fn() }
   const app = { displayErrorMessage: vi.fn(), displaySuccessMessage: vi.fn() }
+  const prompts = []
+  const Prompt = promptAccept
+    ? {
+        create() {
+          const item = { title: '', message: '', buttons: [], buttonPressed: '' }
+          prompts.push(item)
+          return {
+            set title(v) {
+              item.title = v
+            },
+            set message(v) {
+              item.message = v
+            },
+            addButton(label) {
+              item.buttons.push(label)
+            },
+            show() {
+              item.buttonPressed = '清除旧标记'
+              return true
+            },
+            get buttonPressed() {
+              return item.buttonPressed
+            },
+          }
+        },
+      }
+    : undefined
   let error
   try {
     vm.runInNewContext(source, {
       draft,
       app,
+      ...(Prompt ? { Prompt } : {}),
       Credential: draftsCredential,
       FileManager: createDraftsFileManager({ modelOverride: override || null }),
       HTTP: {
@@ -67,7 +95,7 @@ function run(content, response, { override, source = sendSource } = {}) {
   } catch (caught) {
     error = caught
   }
-  return { draft, requests, error, app }
+  return { draft, requests, error, app, prompts }
 }
 function metadata(content) {
   return JSON.parse(visible(content).match(/<!-- chatgptbox-waiting-reply:start (\{.*\}) -->/)[1])
@@ -341,7 +369,7 @@ it('treats transcript control examples as text through Get and Send, and rejects
   expect(sent.requests).toHaveLength(1)
   expect(sent.requests[0].url).toContain('/conversation-1/messages')
   expect(sent.requests[0].data.query).toBe('Real next question')
-  const duplicate = edited + '\n' + header.controls[0]
+  const duplicate = edited + '\n' + end
   const refused = run(duplicate, { success: true, responseData: receipt })
   expect(refused.requests).toEqual([])
   expect(refused.draft.content).toBe(duplicate)
@@ -635,7 +663,6 @@ function appendManagedControl(content, name, data) {
   const json = (value) => JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e')
   const marker = '<!-- chatgptbox-' + header.id + '-' + name + ':' + json(data) + ' -->'
   const body = content.replace(/^<!-- chatgptbox-document:.* -->\n?/m, '') + '\n' + marker + '\n'
-  header.controls.push(marker)
   return '<!-- chatgptbox-document:' + json(header) + ' -->\n' + body
 }
 it('recovers the original new-text operation after photos were appended after its marker', () => {
@@ -680,4 +707,26 @@ it('Send shares Get’s rejection of an operation key and a pending message iden
   const result = run(content, { success: true, responseData: receipt })
   expect(result.requests).toEqual([])
   expect(result.draft.content).toBe(content)
+})
+it('rejects future send timestamps without offering an expiry prompt and clears >7d empty-query operations on confirmation', () => {
+  const futureId = 'drafts-' + (Date.now() + 3_600_000).toString(36) + '-future'
+  const future = run(
+    note('Question', { operationId: futureId, operationRequest: { query: 'Question' } }),
+    { success: true, responseData: receipt },
+    { promptAccept: true },
+  )
+  expect(future.prompts).toHaveLength(0)
+  expect(future.error?.message).toContain('invalid timestamp')
+
+  const expiredId = 'drafts-' + (Date.now() - 8 * 86_400_000).toString(36) + '-expired'
+  const cleared = run(
+    note('', { operationId: expiredId, operationRequest: { query: 'Recovered question' } }),
+    { success: true, responseData: receipt },
+    { promptAccept: true },
+  )
+  expect(cleared.error).toBeUndefined()
+  expect(cleared.prompts).toHaveLength(1)
+  expect(cleared.prompts[0].message).toContain('Get')
+  expect(metadata(cleared.draft.content).operationId).toBeUndefined()
+  expect(visible(cleared.draft.content)).toContain('Recovered question')
 })

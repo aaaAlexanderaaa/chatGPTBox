@@ -100,10 +100,27 @@ export function createEngineRuntime({
     return value
   }
 
+  function trimMap(map, limit) {
+    if (map.size <= limit) return
+    for (const id of map.keys()) {
+      if (map.size <= limit) break
+      if (!active.has(id) && !subscriptions.has(id)) map.delete(id)
+    }
+  }
+
   function trimOutput() {
     const finished = [...output.entries()].filter(([id]) => !active.has(id))
     for (const [id] of finished.slice(0, Math.max(0, finished.length - maxResults)))
       output.delete(id)
+    const metadataLimit = Math.max(maxResults * 4, 128)
+    trimMap(lastPublished, metadataLimit)
+    trimMap(sequences, metadataLimit)
+    trimMap(degradedRuns, metadataLimit)
+    const cutoff = now() - 60000
+    for (const [id, entry] of recoveries) {
+      if (entry.at < cutoff) recoveries.delete(id)
+    }
+    trimMap(recoveries, metadataLimit)
   }
 
   function snapshot(record) {
@@ -277,8 +294,9 @@ export function createEngineRuntime({
           return () => control.cancelListeners.delete(listener)
         },
         report: (event) => {
-          control.reports = control.reports.then(() => report(control, event))
-          return control.reports
+          const task = control.reports.catch(() => {}).then(() => report(control, event))
+          control.reports = task.catch(() => {})
+          return task
         },
       }
       if (control.adapter.prepare) await control.adapter.prepare(request, context)
@@ -573,7 +591,42 @@ export function createEngineRuntime({
       return snapshot(updated)
     })()
     recoveries.set(runId, { at: now(), promise })
+    void promise.then(undefined, () => {
+      if (recoveries.get(runId)?.promise === promise) recoveries.delete(runId)
+    })
     return promise
+  }
+
+  async function release(runId, caller) {
+    const record = await ownedRun(runId, caller)
+    if (active.has(runId))
+      throw new EngineError(
+        'ENGINE_BUSY',
+        'Wait for the active execution to finish or stop it before releasing.',
+      )
+    if (record.phase !== 'settled')
+      throw new EngineError('ENGINE_BUSY', 'Only settled unresolved runs can be released.')
+    if (record.resolved) return snapshot(record)
+    const { adapter } = entry(record.engineId)
+    if (adapter.releaseRun) {
+      await adapter.releaseRun(copy(record), { config: await config() })
+    }
+    const updated = await store.transaction((draft) => {
+      const current = draft.protections[runId]
+      if (!current)
+        throw new EngineError('RESULT_UNAVAILABLE', 'This execution is no longer retained.')
+      if (current.resolved) return current
+      current.resolved = true
+      current.disposition = { at: now(), kind: 'caller-released' }
+      current.updatedAt = now()
+      current.revision += 1
+      if (current.conversationRef && draft.bindings[current.conversationRef]?.pendingRunId === runId)
+        delete draft.bindings[current.conversationRef]
+      store.releaseLeases(draft, runId)
+      return current
+    })
+    publish(updated)
+    return snapshot(updated)
   }
 
   async function list(caller) {
@@ -586,7 +639,7 @@ export function createEngineRuntime({
       result.push({
         ...copy(definition),
         contractVersion: 1,
-        runtimeOperations: [Op.ReadRun, Op.CancelRun],
+        runtimeOperations: [Op.ReadRun, Op.CancelRun, Op.ReleaseRun],
         retention: {
           finishedResults: maxResults,
           resultStorage: 'memory',
@@ -769,7 +822,8 @@ export function createEngineRuntime({
     if (
       reviews.has(engineId) ||
       admissions.has(engineId) ||
-      [...active.values()].some((control) => control.definition.id === engineId)
+      (!adapter.supportsConcurrentReview &&
+        [...active.values()].some((control) => control.definition.id === engineId))
     )
       throw new EngineError(
         'ENGINE_BUSY',
@@ -785,7 +839,13 @@ export function createEngineRuntime({
       const before = await store.snapshot()
       const reviewed = new Set(
         Object.values(before.protections)
-          .filter((run) => run.engineId === engineId && !run.resolved && run.phase === 'settled')
+          .filter(
+            (run) =>
+              run.engineId === engineId &&
+              !run.resolved &&
+              run.phase === 'settled' &&
+              !active.has(run.runId),
+          )
           .map((run) => run.runId),
       )
       const checked = await adapter.review(query, {
@@ -802,13 +862,59 @@ export function createEngineRuntime({
           record.disposition = { at: now(), kind: 'user-reviewed-outcome-unconfirmed' }
           record.updatedAt = now()
           record.revision += 1
-          if (draft.runs[record.runId]) draft.runs[record.runId] = copy(record)
           // A manually reviewed uncertain conversation cannot resume from a
           // guessed parent. New work receives a fresh binding.
           if (record.conversationRef) delete draft.bindings[record.conversationRef]
           store.releaseLeases(draft, record.runId)
         }
       })
+      return checked
+    } finally {
+      reviews.delete(engineId)
+    }
+  }
+
+  async function rebindAccount(engineId, caller) {
+    if (caller.kind !== 'extension' || caller.admin !== true)
+      throw new EngineError(
+        'OPERATION_NOT_EXPOSED',
+        'Account rebinding requires an extension settings page.',
+      )
+    const { adapter } = entry(engineId)
+    if (
+      reviews.has(engineId) ||
+      admissions.has(engineId) ||
+      [...active.values()].some((control) => control.definition.id === engineId)
+    )
+      throw new EngineError(
+        'ENGINE_BUSY',
+        'Wait for active operations to finish before rebinding the account.',
+      )
+    if (!adapter.rebindAccount)
+      throw new EngineError(
+        'OPERATION_NOT_IMPLEMENTED',
+        'Account rebinding is not supported for this engine.',
+      )
+    reviews.add(engineId)
+    try {
+      const checked = await adapter.rebindAccount()
+      if (checked?.ok && checked.rebound && checked.accountChanged) {
+        await store.transaction((draft) => {
+          for (const record of Object.values(draft.protections)) {
+            if (record.engineId !== engineId || active.has(record.runId)) continue
+            if (!record.resolved && record.phase === 'settled') {
+              record.resolved = true
+              record.disposition = { at: now(), kind: 'account-rebound-outcome-unconfirmed' }
+              record.updatedAt = now()
+              record.revision += 1
+            }
+            store.releaseLeases(draft, record.runId)
+          }
+          for (const [ref, binding] of Object.entries(draft.bindings)) {
+            if (binding.engineId === engineId) delete draft.bindings[ref]
+          }
+        })
+      }
       return checked
     } finally {
       reviews.delete(engineId)
@@ -828,7 +934,7 @@ export function createEngineRuntime({
       const previous = normalizeEngineExposure(current.engineExposure?.[engineId])
       const next = normalizeEngineExposure({ ...previous, ...patch })
       const value = { ...current.engineExposure, [engineId]: next }
-      await setConfig({ engineExposure: value, engineExposureVersion: 1 })
+      await setConfig({ engineExposure: value, engineExposureVersion: ENGINE_EXPOSURE_VERSION })
       return next
     })
   }
@@ -874,11 +980,13 @@ export function createEngineRuntime({
     subscribe,
     cancel,
     recover,
+    release,
     list,
     models,
     history,
     extension,
     review,
+    rebindAccount,
     setExposure,
     importBinding,
     installation: () => store.installation(),

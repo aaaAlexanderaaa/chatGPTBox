@@ -699,7 +699,7 @@ function App() {
           />
           {status !== 'connected' && portInput !== String(port) && (
             <button onClick={savePort} className="btn-save">
-              Save
+              {t('Save')}
             </button>
           )}
           {enabled && status === 'connected' ? (
@@ -720,28 +720,29 @@ function App() {
             value={bridgeTokenInput}
             onChange={(e) => setBridgeTokenInput(e.target.value)}
             placeholder="Printed by npm run api-server"
-            className="port-input"
+            className="token-input"
+            autoComplete="off"
           />
           {bridgeTokenInput.trim() !== bridgeToken && (
             <button onClick={saveBridgeToken} className="btn-save">
-              Save
+              {t('Save')}
             </button>
           )}
         </div>
 
         <div className="url-row">
-          <label className="port-label">API token:</label>
+          <label className="port-label">{t('API token')}:</label>
           <input
             type="password"
             value={apiTokenInput}
             onChange={(e) => setApiTokenInput(e.target.value)}
             placeholder="~/.chatgptbox/gateway-api-token"
-            className="port-input"
+            className="token-input"
             autoComplete="off"
           />
           {apiTokenInput.trim() !== apiToken && (
             <button onClick={saveApiToken} className="btn-save">
-              Save
+              {t('Save')}
             </button>
           )}
         </div>
@@ -749,28 +750,28 @@ function App() {
 
       {serverHealth && (
         <section className="api-server-health">
-          <h3>Server Health</h3>
+          <h3>{t('Server Health')}</h3>
           <div className="health-grid">
             <div className="health-item">
-              <span className="health-label">Status</span>
+              <span className="health-label">{t('Status')}</span>
               <span className={`health-value health-${serverHealth.status}`}>
                 {serverHealth.status}
               </span>
             </div>
             <div className="health-item">
-              <span className="health-label">Uptime</span>
+              <span className="health-label">{t('Uptime')}</span>
               <span className="health-value">{serverHealth.server?.uptime}</span>
             </div>
             <div className="health-item">
-              <span className="health-label">Bridge</span>
+              <span className="health-label">{t('Bridge')}</span>
               <span className="health-value">{serverHealth.bridge?.type || 'none'}</span>
             </div>
             <div className="health-item">
-              <span className="health-label">Total Requests</span>
+              <span className="health-label">{t('Total Requests')}</span>
               <span className="health-value">{serverHealth.stats?.total_requests}</span>
             </div>
             <div className="health-item">
-              <span className="health-label">Errors</span>
+              <span className="health-label">{t('Errors')}</span>
               <span
                 className={`health-value ${
                   serverHealth.stats?.total_errors > 0 ? 'health-degraded' : ''
@@ -780,15 +781,15 @@ function App() {
               </span>
             </div>
             <div className="health-item">
-              <span className="health-label">Pending</span>
+              <span className="health-label">{t('Pending')}</span>
               <span className="health-value">{serverHealth.stats?.pending_requests}</span>
             </div>
             <div className="health-item">
-              <span className="health-label">Timeout</span>
+              <span className="health-label">{t('Timeout')}</span>
               <span className="health-value">{serverHealth.timeouts?.request_seconds}s</span>
             </div>
             <div className="health-item">
-              <span className="health-label">Thinking Timeout</span>
+              <span className="health-label">{t('Thinking Timeout')}</span>
               <span className="health-value">
                 {serverHealth.timeouts?.thinking_request_seconds}s
               </span>
@@ -817,22 +818,24 @@ function App() {
         <ol>
           <li>{t('Enable the API Server Bridge above')}</li>
           <li>
-            Run <code>npm run api-server{showPort ? ` -- --port ${port}` : ''}</code> in a terminal
+            {t('Run in a terminal')}:{' '}
+            <code>npm run api-server{showPort ? ` -- --port ${port}` : ''}</code>
           </li>
-          <li>Copy the bridge token it prints into the field above</li>
+          <li>{t('Copy the bridge token it prints into the field above')}</li>
           <li>
-            Copy the separate API token into the API token field for health and conversation
-            requests
+            {t(
+              'Copy the separate API token into the API token field for health and conversation requests',
+            )}
           </li>
-          <li>In Engines, allow external API access for the engines and operations you need.</li>
-          <li>Keep this page open to connect the API server to the enabled web engines.</li>
-          <li>Sign in to the website of each web engine you want to use.</li>
+          <li>{t('In Engines, allow external API access for the engines you need.')}</li>
+          <li>{t('Keep this page open to connect the API server to the enabled web engines.')}</li>
+          <li>{t('Sign in to the website of each web engine you want to use.')}</li>
           <li>
-            Send requests to <code>http://127.0.0.1:{port}/v1/chat/completions</code>
+            {t('Send requests to')} <code>http://127.0.0.1:{port}/v1/chat/completions</code>
           </li>
         </ol>
         <details>
-          <summary>Example curl command</summary>
+          <summary>{t('Example curl command')}</summary>
           <pre>{`curl http://127.0.0.1:${port}/v1/chat/completions \\
   -H "Authorization: Bearer <API token>" \\
   -H "Content-Type: application/json" \\
@@ -844,7 +847,7 @@ function App() {
   }'`}</pre>
         </details>
         <details>
-          <summary>Configuration</summary>
+          <summary>{t('Configuration')}</summary>
           <div className="config-help">
             <p>
               <strong>Port:</strong> Change the port above, or start the server with{' '}
@@ -869,10 +872,10 @@ function App() {
               <code>Authorization: Bearer &lt;API token&gt;</code>. Keep it private.
             </p>
             <p>
-              <strong>Protocol contract:</strong> Standard OpenAI-compatible requests require an API
-              bearer token. Custom conversation-create and follow-up endpoints also require an{' '}
-              <code>Idempotency-Key</code>; the Drafts client manages it automatically. The gateway
-              itself never automatically re-submits an uncertain ChatGPT Web write.
+              <strong>Protocol contract:</strong> All HTTP requests require the API bearer token.
+              Sending an <code>Idempotency-Key</code> header on write endpoints is optional but
+              recommended when retrying after network drops; Drafts and MCP send one automatically.
+              The gateway never auto-retries a write after dispatch.
             </p>
             <p>
               <strong>Status and health:</strong> Visit <code>http://127.0.0.1:{port}/status</code>{' '}
@@ -894,7 +897,7 @@ function App() {
       </section>
 
       <section className="api-server-conversations">
-        <h3>ChatGPT Conversations</h3>
+        <h3>{t('ChatGPT Conversations')}</h3>
         <p className="conversation-subtitle">
           {t(
             'Browse the local conversation list, preview messages, and export a selected conversation.',
@@ -911,7 +914,7 @@ function App() {
               onClick={() => void loadConversationList()}
               disabled={conversationListLoading || status !== 'connected'}
             >
-              {conversationListLoading ? 'Loading…' : 'Refresh List'}
+              {conversationListLoading ? t('Loading…') : t('Refresh List')}
             </button>
 
             <button
@@ -920,7 +923,7 @@ function App() {
               onClick={() => void handleExportCache()}
               disabled={historyTransferBusy}
             >
-              Export Cache
+              {t('Export Cache')}
             </button>
 
             <button
@@ -929,7 +932,7 @@ function App() {
               onClick={() => fileInputRef.current?.click()}
               disabled={historyTransferBusy}
             >
-              Import Cache
+              {t('Import Cache')}
             </button>
             <input
               ref={fileInputRef}
@@ -944,7 +947,7 @@ function App() {
               type="text"
               value={conversationIdInput}
               onChange={(event) => setConversationIdInput(event.target.value)}
-              placeholder="Conversation ID"
+              placeholder={t('Conversation ID')}
               className="conversation-input"
             />
 
@@ -954,7 +957,7 @@ function App() {
               onClick={() => void refreshConversation()}
               disabled={conversationRefreshLoading || status !== 'connected'}
             >
-              {conversationRefreshLoading ? 'Refreshing…' : 'Refresh Conversation'}
+              {conversationRefreshLoading ? t('Refreshing…') : t('Refresh Conversation')}
             </button>
           </div>
 
@@ -963,7 +966,7 @@ function App() {
           <div className="conversation-grid">
             <div className="conversation-list">
               {conversationList.length === 0 ? (
-                <div className="conversation-empty">No conversation list loaded yet.</div>
+                <div className="conversation-empty">{t('No conversation list loaded yet.')}</div>
               ) : (
                 conversationList.map((item) => {
                   const active = item.id === selectedConversationId
@@ -978,7 +981,7 @@ function App() {
                       }}
                     >
                       <div className="conversation-item-top">
-                        <span className="conversation-title">{item.title || 'Untitled'}</span>
+                        <span className="conversation-title">{item.title || t('Untitled')}</span>
                         <span
                           className={`conversation-badge ${
                             item.pending ? 'conversation-badge-pending' : 'conversation-badge-ready'
@@ -989,7 +992,7 @@ function App() {
                       </div>
                       <div className="conversation-meta">{item.id}</div>
                       <div className="conversation-meta">
-                        Updated: {item.updateTime || item.createTime || 'unknown'}
+                        {t('Updated')}: {item.updateTime || item.createTime || 'unknown'}
                       </div>
                     </button>
                   )
@@ -1000,7 +1003,7 @@ function App() {
             <div className="conversation-details">
               {conversationPayload?.text && (
                 <div className="conversation-preview">
-                  <div className="conversation-preview-label">Extracted Text</div>
+                  <div className="conversation-preview-label">{t('Extracted Text')}</div>
                   <pre>{conversationPayload.text}</pre>
                 </div>
               )}
@@ -1009,31 +1012,37 @@ function App() {
                 readOnly
                 rows={16}
                 value={conversationPayload ? JSON.stringify(conversationPayload, null, 2) : ''}
-                placeholder="Conversation details will appear here"
+                placeholder={t('Conversation details will appear here')}
                 className="conversation-json"
               />
             </div>
           </div>
         </details>
         <details className="conversation-help">
-          <summary>Example commands</summary>
-          <pre>{`curl http://127.0.0.1:${port}/status
+          <summary>{t('Example commands')}</summary>
+          <pre>{`curl http://127.0.0.1:${port}/status \\
+  -H "Authorization: Bearer <API token>"
 
-curl "http://127.0.0.1:${port}/chatgpt/conversations?offset=0&limit=100&order=updated&force_sync=true"
+curl "http://127.0.0.1:${port}/chatgpt/conversations?offset=0&limit=100&order=updated&force_sync=true" \\
+  -H "Authorization: Bearer <API token>"
 
 curl -X POST http://127.0.0.1:${port}/chatgpt/conversations \\
+  -H "Authorization: Bearer <API token>" \\
   -H "Content-Type: application/json" \\
   -H "Idempotency-Key: $(uuidgen)" \\
   -d '{"query":"start a new thread from this note"}'
 
-curl "http://127.0.0.1:${port}/chatgpt/conversations/<conversation-id>?think=true"
+curl "http://127.0.0.1:${port}/chatgpt/conversations/<conversation-id>?think=true" \\
+  -H "Authorization: Bearer <API token>"
 
 curl -X POST http://127.0.0.1:${port}/chatgpt/conversations/<conversation-id>/messages \\
+  -H "Authorization: Bearer <API token>" \\
   -H "Content-Type: application/json" \\
   -H "Idempotency-Key: $(uuidgen)" \\
   -d '{"query":"continue from the cached thread","think":true}'
 
 curl -X POST http://127.0.0.1:${port}/chatgpt/conversations/<conversation-id>/refresh \\
+  -H "Authorization: Bearer <API token>" \\
   -H "Content-Type: application/json" \\
   -d '{"preferResume":false,"think":true}'`}</pre>
         </details>
@@ -1041,15 +1050,15 @@ curl -X POST http://127.0.0.1:${port}/chatgpt/conversations/<conversation-id>/re
 
       <section className="api-server-logs">
         <h3>
-          Log
+          {t('Log')}
           {logs.length > 0 && (
             <button className="btn-clear-logs" onClick={() => setLogs([])}>
-              Clear
+              {t('Clear')}
             </button>
           )}
         </h3>
         <div className="log-container">
-          {logs.length === 0 && <div className="log-empty">No log entries yet.</div>}
+          {logs.length === 0 && <div className="log-empty">{t('No log entries yet.')}</div>}
           {logs.map((entry, i) => (
             <div key={i} className={`log-entry log-${entry.type}`}>
               <span className="log-time">{entry.time.split('T')[1].split('.')[0]}</span>

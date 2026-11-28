@@ -78,6 +78,7 @@ function Popup() {
         <button
           type="button"
           onClick={() => void openFullSettingsTab(activeTab === 'settings' ? 'general' : null)}
+          aria-label={t('Open full settings')}
           title={t('Open full settings')}
           className={cn(
             'p-2 rounded-lg text-muted-foreground transition-colors',

@@ -64,12 +64,7 @@ vi.mock('../src/services/clients/chatgpt-web/client.mjs', () => ({
   generateAnswersWithChatgptWebApi: vi.fn(),
 }))
 
-const {
-  shouldFallbackToChatgptProxy,
-  createChatgptWebConversation,
-  sendChatgptWebConversationMessageThroughProxy,
-  registerExecuteApi,
-} = await import('../src/background/chatgpt-proxy-service.mjs')
+const { shouldFallbackToChatgptProxy } = await import('../src/background/chatgpt-proxy-service.mjs')
 const {
   CHATGPT_WEB_CONVERSATION_INDEX_KEY,
   clearInvalidation,
@@ -77,15 +72,11 @@ const {
   getCachedChatgptWebConversationRecord,
   invalidateConversation,
   isChatgptWebConversationSnapshotStale,
+  rememberChatgptWebCreatedConversationIndexEntry,
   saveChatgptWebConversationSnapshot,
+  upsertChatgptWebCreatedConversationIndexEntry,
   updateChatgptWebConversationTurnIndex,
 } = await import('../src/services/clients/chatgpt-web/conversation-cache.mjs')
-const { CHATGPT_WEB_SESSION_SNAPSHOTS_KEY } = await import(
-  '../src/services/clients/chatgpt-web/thread-state.mjs'
-)
-const { CHATGPT_WEB_TURN_STATUS_KEY, getChatgptWebTurnStatus } = await import(
-  '../src/services/clients/chatgpt-web/turn-status.mjs'
-)
 const { getChatgptWebConversation, refreshChatgptWebConversation, listChatgptWebConversations } =
   await import('../src/services/clients/chatgpt-web/conversation-api.mjs')
 
@@ -109,10 +100,12 @@ const originalStorageSet = storageLocal.set
 const { default: browserAlias } = await vi.importActual('webextension-polyfill')
 const originalAliasStorage = browserAlias.storage.local
 
-async function waitForLocalCreateStub(conversationId) {
-  await vi.waitFor(async () => {
-    const index = await getChatgptWebConversationIndex()
-    expect(index[conversationId]?.localCreateAck).toBe(true)
+async function seedLocalCreateStub(conversationId) {
+  await rememberChatgptWebCreatedConversationIndexEntry(conversationId, {
+    createdAt: new Date().toISOString(),
+  })
+  await upsertChatgptWebCreatedConversationIndexEntry(conversationId, {
+    createdAt: new Date().toISOString(),
   })
 }
 
@@ -123,9 +116,6 @@ describe('lifecycle claims — current behavior', () => {
     clearInvalidation()
     storageLocal.set = originalStorageSet
     vi.stubGlobal('fetch', vi.fn())
-    registerExecuteApi(async () => {
-      throw new Error('executeApi not stubbed')
-    })
   })
 
   afterEach(async () => {
@@ -136,9 +126,6 @@ describe('lifecycle claims — current behavior', () => {
     storageLocal.set = originalStorageSet
     vi.unstubAllGlobals()
     clearInvalidation()
-    registerExecuteApi(async () => {
-      throw new Error('executeApi not registered; background entry did not call registerExecuteApi')
-    })
   })
 
   describe('shouldFallbackToChatgptProxy', () => {
@@ -370,369 +357,6 @@ describe('lifecycle claims — current behavior', () => {
     })
   })
 
-  describe('createChatgptWebConversation', () => {
-    it('preserves a proven pre-transport failure through the in-memory port', async () => {
-      registerExecuteApi(async (_session, port) => {
-        port.postMessage({
-          error: 'Unsupported runtime',
-          errorCode: 'CHATGPT_WEB_RUNTIME_UNSUPPORTED',
-          dispatched: false,
-        })
-      })
-      await expect(createChatgptWebConversation({ query: 'hello' })).rejects.toMatchObject({
-        message: 'Unsupported runtime',
-        code: 'CHATGPT_WEB_RUNTIME_UNSUPPORTED',
-        chatgptWebNotDispatched: true,
-      })
-    })
-    it('keeps interim text running until the final done event', async () => {
-      let finish
-      registerExecuteApi(async (session, port) => {
-        port.postMessage({
-          accepted: true,
-          session: { ...session, conversationId: 'turn-complete' },
-        })
-        port.postMessage({ answer: 'partial thought', done: false })
-        await new Promise((resolve) => {
-          finish = () => {
-            port.postMessage({
-              answer: 'final response',
-              done: true,
-              session: {
-                ...session,
-                chatgptWebResponseDiagnostics: { reasoningDurationSeconds: 12 },
-              },
-            })
-            resolve()
-          }
-        })
-      })
-      const ack = await createChatgptWebConversation({ query: 'hello' })
-      expect(await getChatgptWebTurnStatus(ack)).toMatchObject({
-        status: 'running',
-        text: 'partial thought',
-      })
-      await vi.waitFor(async () => {
-        expect((await listChatgptWebConversations()).items[0]).toMatchObject({ pending: true })
-      })
-      finish()
-      await vi.waitFor(async () => {
-        expect(await getChatgptWebTurnStatus(ack)).toMatchObject({
-          status: 'completed',
-          text: 'final response',
-          thoughtDurationSec: 12,
-        })
-      })
-      await vi.waitFor(() => {
-        expect(storageData[CHATGPT_WEB_TURN_STATUS_KEY]?.[ack.messageId]).toMatchObject({
-          status: 'completed',
-          text: 'final response',
-          thoughtDurationSec: 12,
-        })
-      })
-      await vi.waitFor(async () => {
-        const list = await listChatgptWebConversations()
-        expect(list.items.find((item) => item.id === ack.conversationId)).toMatchObject({
-          async_status: null,
-          pending: false,
-        })
-      })
-      expect(fetch).not.toHaveBeenCalled()
-    })
-
-    it('records a post-ack error for local status readers', async () => {
-      let fail
-      registerExecuteApi(async (session, port) => {
-        port.postMessage({ accepted: true, session: { ...session, conversationId: 'turn-failed' } })
-        await new Promise((resolve) => {
-          fail = () => {
-            port.postMessage({ error: 'account rate limited' })
-            resolve()
-          }
-        })
-      })
-      const ack = await createChatgptWebConversation({ query: 'hello' })
-      fail()
-      await vi.waitFor(async () => {
-        expect(await getChatgptWebTurnStatus(ack)).toMatchObject({
-          status: 'failed',
-          error: 'account rate limited',
-        })
-      })
-    })
-
-    it.each(['thinkingEffort', 'thinking_effort', 'reasoning_effort'])(
-      'preserves %s through both create and follow-up sessions',
-      async (key) => {
-        const sessions = []
-        registerExecuteApi(async (session, port) => {
-          sessions.push(session)
-          port.postMessage({ accepted: true, session: { ...session, conversationId: 'effort-id' } })
-          port.postMessage({ done: true })
-        })
-        await createChatgptWebConversation({
-          query: 'hello',
-          model: 'gpt-5-6-thinking',
-          [key]: 'max',
-        })
-        const snapshot = {
-          conversation_id: 'effort-id',
-          current_node: 'assistant-1',
-          default_model_slug: 'gpt-5-6-thinking',
-          mapping: {
-            'assistant-1': {
-              id: 'assistant-1',
-              parent: null,
-              children: [],
-              message: {
-                id: 'assistant-1',
-                author: { role: 'assistant' },
-                content: { content_type: 'text', parts: ['hello'] },
-                status: 'finished_successfully',
-                end_turn: true,
-              },
-            },
-          },
-        }
-        fetch.mockResolvedValue(jsonResponse(200, snapshot))
-        await sendChatgptWebConversationMessageThroughProxy({
-          conversationId: 'effort-id',
-          query: 'follow up',
-          [key]: 'extended',
-        })
-        expect(sessions).toHaveLength(2)
-        expect(sessions[0]).toMatchObject({
-          chatgptWebModelSlugOverride: 'gpt-5-6-thinking',
-          chatgptWebThinkingEffortOverride: 'max',
-        })
-        expect(sessions[1]).toMatchObject({
-          parentMessageId: 'assistant-1',
-          chatgptWebThinkingEffortOverride: 'extended',
-        })
-      },
-    )
-
-    it('rejects an invalid thinking effort before any network request or generation', async () => {
-      const execute = vi.fn()
-      registerExecuteApi(execute)
-      await expect(
-        createChatgptWebConversation({
-          query: 'hello',
-          thinking_effort: 'invalid',
-        }),
-      ).rejects.toThrow('thinking_effort must be one of')
-      await expect(
-        sendChatgptWebConversationMessageThroughProxy({
-          conversationId: 'effort-id',
-          query: 'hello',
-          reasoning_effort: 'invalid',
-        }),
-      ).rejects.toThrow('thinking_effort must be one of')
-      expect(execute).not.toHaveBeenCalled()
-      expect(fetch).not.toHaveBeenCalled()
-    })
-
-    it('upserts a pending list stub so the Bridge owns the streamed id', async () => {
-      registerExecuteApi(async (session, port) => {
-        port.postMessage({
-          accepted: true,
-          session: { ...session, conversationId: 'streamed-id' },
-        })
-        port.postMessage({ done: true })
-      })
-
-      const result = await createChatgptWebConversation({ query: 'hello' })
-      expect(result).toMatchObject({
-        conversationId: 'streamed-id',
-        pending: true,
-        query: 'hello',
-      })
-      await waitForLocalCreateStub('streamed-id')
-
-      const index = await getChatgptWebConversationIndex()
-      expect(index['streamed-id']).toMatchObject({
-        id: 'streamed-id',
-        pending: true,
-        localCreateAck: true,
-      })
-
-      const list = await listChatgptWebConversations({ offset: 0, limit: 28 })
-      expect(
-        list.items?.some(
-          (item) => item.id === 'streamed-id' || item.conversationId === 'streamed-id',
-        ),
-      ).toBe(true)
-
-      const snapshots = storageData[CHATGPT_WEB_SESSION_SNAPSHOTS_KEY] || {}
-      const saved = Object.values(snapshots).filter(
-        (entry) => entry?.conversationId === 'streamed-id',
-      )
-      expect(saved.length).toBeGreaterThan(0)
-    })
-
-    it('lists a newly created conversation ahead of 100 older ISO-dated entries', async () => {
-      storageData[CHATGPT_WEB_CONVERSATION_INDEX_KEY] = Object.fromEntries(
-        Array.from({ length: 100 }, (_, index) => {
-          const id = `older-${index}`
-          return [
-            id,
-            {
-              id,
-              updateTime: '2025-01-01T00:00:00.000Z',
-              createTime: '2025-01-01T00:00:00.000Z',
-              isArchived: false,
-              isStarred: false,
-              rawItem: { id, title: id, update_time: '2025-01-01T00:00:00.000Z' },
-            },
-          ]
-        }),
-      )
-      registerExecuteApi(async (session, port) => {
-        port.postMessage({ accepted: true, session: { ...session, conversationId: 'streamed-id' } })
-        port.postMessage({ done: true })
-      })
-
-      await createChatgptWebConversation({ query: 'hello' })
-      await waitForLocalCreateStub('streamed-id')
-
-      const list = await listChatgptWebConversations({ offset: 0, limit: 100 })
-      expect(list.total).toBe(101)
-      expect(list.items[0].id).toBe('streamed-id')
-    })
-
-    it('returns the id even if cache writes never settle', async () => {
-      storageLocal.set = async () => new Promise((resolve) => stalledWrites.push(resolve))
-      registerExecuteApi(async (session, port) => {
-        port.postMessage({
-          accepted: true,
-          session: { ...session, conversationId: 'streamed-id' },
-        })
-        port.postMessage({ done: true })
-      })
-      await expect(createChatgptWebConversation({ query: 'hello' })).resolves.toMatchObject({
-        conversationId: 'streamed-id',
-        pending: true,
-      })
-    })
-
-    it('softens access-denied immediately after create even if index persist never settles', async () => {
-      storageLocal.set = async (values = {}) => {
-        if (CHATGPT_WEB_CONVERSATION_INDEX_KEY in values) {
-          return new Promise((resolve) => stalledWrites.push(resolve))
-        }
-        return originalStorageSet(values)
-      }
-      registerExecuteApi(async (session, port) => {
-        port.postMessage({
-          accepted: true,
-          session: { ...session, conversationId: 'streamed-id' },
-        })
-        port.postMessage({ done: true })
-      })
-      await createChatgptWebConversation({ query: 'hello' })
-      fetch.mockResolvedValue(
-        jsonResponse(403, {
-          detail: { message: ACCESS_DENIED, code: 'access_denied' },
-        }),
-      )
-
-      const result = await refreshChatgptWebConversation({ conversationId: 'streamed-id' })
-      expect(result.pending).toBe(true)
-      expect(result.source).toBe('local_create_stub')
-      expect(result.readError?.retryable).toBe(true)
-    })
-
-    it('does not mark an existing synced row as a local create stub', async () => {
-      storageData[CHATGPT_WEB_CONVERSATION_INDEX_KEY] = {
-        'streamed-id': {
-          id: 'streamed-id',
-          title: 'Already synced',
-          pending: false,
-          firstSeenAt: '2026-01-01T00:00:00.000Z',
-        },
-      }
-      registerExecuteApi(async (session, port) => {
-        port.postMessage({
-          accepted: true,
-          session: { ...session, conversationId: 'streamed-id' },
-        })
-        port.postMessage({ done: true })
-      })
-      await createChatgptWebConversation({ query: 'hello' })
-      await new Promise((resolve) => setTimeout(resolve, 20))
-      const index = await getChatgptWebConversationIndex()
-      expect(index['streamed-id']).toMatchObject({
-        id: 'streamed-id',
-        title: 'Already synced',
-        pending: true,
-      })
-      expect(index['streamed-id'].localCreateAck).not.toBe(true)
-    })
-
-    it('throws query is required before executeApi runs', async () => {
-      let called = false
-      registerExecuteApi(async () => {
-        called = true
-      })
-      await expect(createChatgptWebConversation({ query: '   ' })).rejects.toThrow(
-        /query is required/,
-      )
-      expect(called).toBe(false)
-    })
-  })
-
-  describe('sendChatgptWebConversationMessageThroughProxy', () => {
-    it('moves an existing conversation from ready to pending and back on final completion', async () => {
-      const conversationId = 'follow-up-status'
-      storageData[CHATGPT_WEB_CONVERSATION_INDEX_KEY] = {
-        [conversationId]: {
-          id: conversationId,
-          title: 'Existing conversation',
-          isArchived: false,
-          isStarred: false,
-          updateTime: 10,
-        },
-      }
-      fetch.mockResolvedValue(
-        jsonResponse(200, {
-          conversation_id: conversationId,
-          title: 'Existing conversation',
-          update_time: 10,
-          async_status: null,
-          current_node: 'previous-answer',
-          mapping: {},
-        }),
-      )
-      let finish
-      registerExecuteApi(async (session, port) => {
-        port.postMessage({ session })
-        port.postMessage({ answer: 'Interim text' })
-        await new Promise((resolve) => {
-          finish = () => {
-            port.postMessage({ answer: 'Final answer', done: true })
-            resolve()
-          }
-        })
-      })
-      const ack = await sendChatgptWebConversationMessageThroughProxy({
-        conversationId,
-        query: 'Follow-up question',
-      })
-      await vi.waitFor(async () => {
-        expect((await listChatgptWebConversations()).items[0]).toMatchObject({ pending: true })
-      })
-      finish()
-      expect(await getChatgptWebTurnStatus(ack)).toMatchObject({ status: 'completed' })
-      await vi.waitFor(async () => {
-        expect((await listChatgptWebConversations()).items[0]).toMatchObject({ pending: false })
-      })
-      const index = await getChatgptWebConversationIndex()
-      const cached = await getCachedChatgptWebConversationRecord(conversationId)
-      expect(isChatgptWebConversationSnapshotStale(index[conversationId], cached)).toBe(true)
-      expect(fetch).toHaveBeenCalledTimes(1)
-    })
-  })
-
   describe('refreshChatgptWebConversation', () => {
     it('throws access-denied for an unknown id', async () => {
       fetch.mockResolvedValue(
@@ -749,15 +373,7 @@ describe('lifecycle claims — current behavior', () => {
     })
 
     it('returns pending instead of throwing when a locally created stub is not readable yet', async () => {
-      registerExecuteApi(async (session, port) => {
-        port.postMessage({
-          accepted: true,
-          session: { ...session, conversationId: 'streamed-id' },
-        })
-        port.postMessage({ done: true })
-      })
-      await createChatgptWebConversation({ query: 'hello' })
-      await waitForLocalCreateStub('streamed-id')
+      await seedLocalCreateStub('streamed-id')
       fetch.mockClear()
       fetch.mockResolvedValue(
         jsonResponse(403, {
@@ -775,15 +391,7 @@ describe('lifecycle claims — current behavior', () => {
     })
 
     it('still throws a generic 403 on a local create stub', async () => {
-      registerExecuteApi(async (session, port) => {
-        port.postMessage({
-          accepted: true,
-          session: { ...session, conversationId: 'streamed-id' },
-        })
-        port.postMessage({ done: true })
-      })
-      await createChatgptWebConversation({ query: 'hello' })
-      await waitForLocalCreateStub('streamed-id')
+      await seedLocalCreateStub('streamed-id')
       fetch.mockClear()
       fetch.mockResolvedValue(
         jsonResponse(403, {
@@ -890,15 +498,7 @@ describe('lifecycle claims — current behavior', () => {
     })
 
     it('softens access-denied on get the same way as refresh', async () => {
-      registerExecuteApi(async (session, port) => {
-        port.postMessage({
-          accepted: true,
-          session: { ...session, conversationId: 'streamed-id' },
-        })
-        port.postMessage({ done: true })
-      })
-      await createChatgptWebConversation({ query: 'hello' })
-      await waitForLocalCreateStub('streamed-id')
+      await seedLocalCreateStub('streamed-id')
       fetch.mockClear()
       fetch.mockResolvedValue(
         jsonResponse(403, {
@@ -936,10 +536,6 @@ describe('lifecycle claims — source facts', () => {
     new URL('../scripts/api-server.mjs', import.meta.url),
     'utf8',
   )
-  const createServiceSource = fs.readFileSync(
-    new URL('../src/background/chatgpt-proxy-service.mjs', import.meta.url),
-    'utf8',
-  )
 
   it('poll retries conversation_not_found only, not access denied', () => {
     expect(clientSource).toContain(
@@ -975,25 +571,11 @@ describe('lifecycle claims — source facts', () => {
     )
   })
 
-  it('create ack remembers the stub before returning the id', () => {
-    const start = createServiceSource.indexOf('export async function createChatgptWebConversation')
-    const fn = createServiceSource.slice(start, createServiceSource.indexOf('\n// ---', start))
-    expect(fn.indexOf('rememberChatgptWebCreatedConversationIndexEntry')).toBeGreaterThan(-1)
-    expect(fn.indexOf('rememberChatgptWebCreatedConversationIndexEntry')).toBeLessThan(
-      fn.indexOf('resolvePromise({'),
-    )
-    expect(fn.indexOf('await rememberIndex')).toBeLessThan(fn.indexOf('resolvePromise({'))
-    expect(fn.slice(0, fn.indexOf('resolvePromise({'))).not.toContain('await indexUpdate')
-    expect(fn).toContain("source: 'conversation_create_ack'")
-    expect(fn).not.toContain('saveChatgptWebConversationSnapshot')
-  })
-
-  it('API Server /v1 path can disable history while conversation create forces it on', () => {
+  it('API Server /v1 path can disable history while engine control keeps history setting explicit', () => {
     expect(
       fs.readFileSync(new URL('../src/engines/adapters.mjs', import.meta.url), 'utf8'),
     ).toContain(
       'converted.session.chatgptWebHistoryDisabledOverride = config.apiServerKeepHistory !== true',
     )
-    expect(createServiceSource).toContain('chatgptWebHistoryDisabledOverride: false')
   })
 })

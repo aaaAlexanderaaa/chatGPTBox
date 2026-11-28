@@ -208,7 +208,7 @@ export function NativePasteRules({ value, onSave }) {
                   spellCheck={false}
                   aria-invalid={draft.error?.ruleIndex === index}
                   onInput={(event) => change(index, 'pattern', event.currentTarget.value)}
-                  placeholder="示例[甲乙]公司"
+                  placeholder={t('e.g. Acme (Corp|Inc)')}
                 />
               </label>
               <label className="block text-sm text-foreground">
@@ -228,7 +228,7 @@ export function NativePasteRules({ value, onSave }) {
                   value={rule.replacement}
                   spellCheck={false}
                   onInput={(event) => change(index, 'replacement', event.currentTarget.value)}
-                  placeholder="[客户]"
+                  placeholder={t('[Client]')}
                 />
               </label>
               <button

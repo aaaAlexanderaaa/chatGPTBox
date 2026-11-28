@@ -25,21 +25,15 @@
  * @property {(session: object) => boolean} match   Returns true when this adapter should handle the session. Order-sensitive (see registry.mjs).
  * @property {(args: { session: object, port: object, config: object, ctx: object }) => Promise<void>} run
  *                                                  Executes the request, streaming the answer back over `port`.
- * @property {boolean} [supportsTools=false]        Whether the adapter can carry tool/function-calling for the agent runtime. Step 7 uses this.
  */
 
 const REQUIRED_KEYS = ['route', 'match', 'run']
 
 /**
- * Validate that a module export satisfies the ProviderAdapter contract. Throws
- * a descriptive error if any required member is missing or has the wrong type.
- * `id` is optional and defaults to `route` so existing providers (which export
- * only { route, match, run }) are already compliant.
- *
- * Used by the contract test; safe to call from anywhere.
+ * Validate that a module export satisfies the ProviderAdapter contract.
  *
  * @param {unknown} adapter
- * @param {string} [label]  Display name for error messages (e.g. file path).
+ * @param {string} [label]
  * @returns {ProviderAdapter}
  */
 export function assertProviderAdapter(adapter, label = 'provider') {
@@ -63,9 +57,6 @@ export function assertProviderAdapter(adapter, label = 'provider') {
   if (typeof adapter.run !== 'function') {
     throw new Error(`${label}: run must be a function`)
   }
-  if (adapter.supportsTools !== undefined && typeof adapter.supportsTools !== 'boolean') {
-    throw new Error(`${label}: supportsTools, when present, must be a boolean`)
-  }
   return /** @type {ProviderAdapter} */ (adapter)
 }
 
@@ -76,13 +67,4 @@ export function assertProviderAdapter(adapter, label = 'provider') {
  */
 export function providerId(adapter) {
   return (adapter && typeof adapter.id === 'string' && adapter.id) || adapter.route
-}
-
-/**
- * Soft check (no throw) for whether an adapter opts into tool support.
- * @param {object} adapter
- * @returns {boolean}
- */
-export function adapterSupportsTools(adapter) {
-  return adapter?.supportsTools === true
 }

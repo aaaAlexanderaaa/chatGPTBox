@@ -129,14 +129,19 @@
   gap: 8px;
 }
 
+.url-row + .url-row {
+  margin-top: 8px;
+}
+
 .port-label {
+  min-width: 96px;
   font-size: 13px;
   font-weight: 500;
   color: var(--foreground);
 }
 
-.port-input {
-  width: 80px;
+.port-input,
+.token-input {
   padding: 6px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -146,7 +151,18 @@
   color: var(--foreground);
 }
 
-.port-input:disabled {
+.port-input {
+  width: 80px;
+}
+
+.token-input {
+  flex: 1 1 260px;
+  max-width: 380px;
+  min-width: 180px;
+}
+
+.port-input:disabled,
+.token-input:disabled {
   opacity: 0.6;
 }
 
@@ -629,8 +645,10 @@
   }
 
   .port-input,
+  .token-input,
   .conversation-input {
     width: 100%;
+    max-width: none;
     min-width: 0;
   }
 }

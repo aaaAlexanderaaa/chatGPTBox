@@ -8,11 +8,11 @@ import {
 } from '../../native-chatgpt/review-contract.mjs'
 import { REDACTION_KINDS, redactPaste } from '../../native-chatgpt/redaction.mjs'
 import { nativeText } from '../../native-chatgpt/strings.mjs'
+import { htmlLangForKey } from '../../config/language-preference.mjs'
 
 export function PasteReview() {
   const [data, setData] = useState(null)
   const [selected, setSelected] = useState([])
-  const [originalAllowed, setOriginalAllowed] = useState(false)
   const [status, setStatus] = useState('Connecting to the original document…')
   const [language, setLanguage] = useState(navigator.language)
   const [busy, setBusy] = useState(false)
@@ -28,8 +28,9 @@ export function PasteReview() {
       candidateError = error.message
     }
   }
-  const unchangedOriginal =
-    data?.complete && data.matches.length > 0 && !candidateError && candidate === data.original
+  useEffect(() => {
+    document.documentElement.lang = htmlLangForKey(language)
+  }, [language])
   useEffect(() => {
     const params = new URLSearchParams(location.search)
     const tab = Number(params.get('tab')),
@@ -102,7 +103,7 @@ export function PasteReview() {
     }
   }, [])
   const submit = async (original) => {
-    if (!channel.current || busy || ((original || unchangedOriginal) && !originalAllowed)) return
+    if (!channel.current || busy) return
     setBusy(true)
     try {
       const tabId = Number(new URLSearchParams(location.search).get('tab'))
@@ -113,7 +114,6 @@ export function PasteReview() {
         action: PasteReviewAction.Apply,
         original,
         selected,
-        allowOriginal: originalAllowed,
       })
     } catch {
       setData(null)
@@ -134,9 +134,7 @@ export function PasteReview() {
         <span>ChatGPTBox</span>
         <h1>{t('Paste review')}</h1>
       </header>
-      <p>
-        {t('Only the supported rules are checked; an unmatched text is not a privacy guarantee.')}
-      </p>
+      <p>{t('Checks only the built-in and custom rules listed here.')}</p>
       {status && <p role="status">{t(status)}</p>}
       {data && (
         <>
@@ -156,39 +154,26 @@ export function PasteReview() {
             </p>
           )}
           {candidateError && <p role="alert">{t(candidateError)}</p>}
-          {unchangedOriginal && (
-            <label>
-              <input
-                type="checkbox"
-                checked={originalAllowed}
-                onChange={(event) => setOriginalAllowed(event.currentTarget.checked)}
-              />
-              {t(
-                'The selected result is unchanged original text. I confirm sharing it with the website.',
-              )}
-            </label>
-          )}
           <div className="paste-review-columns">
             <section>
               <h2>{t('Original text')}</h2>
               <pre>{data.original}</pre>
             </section>
-            <section>
-              <h2>{t('Text to insert')}</h2>
-              <pre>{candidate}</pre>
-            </section>
+            {data.complete && (
+              <section>
+                <h2>{t('Text to insert')}</h2>
+                <pre>{candidate}</pre>
+              </section>
+            )}
           </div>
           {data.matches.length > 0 && (
             <fieldset disabled={busy}>
-              <legend>
-                {t('Choose which matches to replace. Keys stay masked in this result.')}
-              </legend>
+              <legend>{t('Choose which matches to replace.')}</legend>
               {data.matches.map((item) => (
                 <label key={item.id}>
                   <input
                     type="checkbox"
-                    checked={item.locked || selected.includes(item.id)}
-                    disabled={item.locked}
+                    checked={selected.includes(item.id)}
                     onChange={(event) =>
                       setSelected(
                         event.currentTarget.checked
@@ -222,34 +207,18 @@ export function PasteReview() {
           <div className="paste-review-actions">
             <button
               type="button"
-              disabled={
-                busy ||
-                !data.complete ||
-                !!candidateError ||
-                (unchangedOriginal && !originalAllowed)
-              }
+              disabled={busy || !data.complete || !!candidateError}
               onClick={() => submit(false)}
             >
               {t('Insert selected text')}
+            </button>
+            <button type="button" disabled={busy} onClick={() => submit(true)}>
+              {t('Insert original plain text once')}
             </button>
             <button type="button" onClick={cancel}>
               {t('Cancel')}
             </button>
           </div>
-          <details>
-            <summary>{t('Insert original plain text once')}</summary>
-            <label>
-              <input
-                type="checkbox"
-                checked={originalAllowed}
-                onChange={(event) => setOriginalAllowed(event.currentTarget.checked)}
-              />
-              {t('I understand that original text will be shared with the website.')}
-            </label>
-            <button type="button" disabled={!originalAllowed || busy} onClick={() => submit(true)}>
-              {t('Insert original plain text once')}
-            </button>
-          </details>
         </>
       )}
       {!data && (

@@ -17,7 +17,6 @@ import {
 } from '../src/services/clients/chatgpt-web/conversation-state.mjs'
 import { createChatgptWebResumeDeltaAccumulator } from '../src/services/clients/chatgpt-web/resume-delta.mjs'
 import { sanitizeMarkdownTree } from '../src/components/MarkdownRender/sanitize-markdown-tree.mjs'
-import { syncDraftsPreview } from '../scripts/sync-drafts-preview.mjs'
 import { clientWidgetMessage, staticComponentsMessage } from './fixtures/genui-components.mjs'
 
 function resultFor(code) {
@@ -246,7 +245,6 @@ describe('static GenUI component adapters', () => {
     ['invalid key', 'columns:[{key:1}],rows:[]'],
     ['invalid row', 'columns:[{key:"value"}],rows:[null]'],
     ['object cell', 'columns:[{key:"value"}],rows:[{value:{hidden:"content"}}]'],
-    ['unknown column data', 'columns:[{key:"value",formatter:"unknown"}],rows:[]'],
   ])(
     'falls back instead of silently emitting an empty or incomplete table (%s)',
     (_, properties) => {
@@ -259,14 +257,16 @@ describe('static GenUI component adapters', () => {
     },
   )
 
-  it('reports an unsupported data property rather than hiding its content', () => {
-    const result = resultFor('DIL.render(__dil.jsx("text",{data:"Important hidden content"}));')
+  it('ignores unknown decorative properties while still rendering the component', () => {
+    const result = resultFor(
+      'DIL.render(__dil.jsx("text",{elevation:"high",ariaHint:"ok"},"Visible text"));',
+    )
     expect(result).toMatchObject({
-      status: 'fallback',
-      fallbackReason: 'unsupported-property',
-      unsupportedProperties: ['text.data'],
+      status: 'rendered',
+      format: 'html',
     })
-    expect(JSON.stringify(result)).not.toContain('Important hidden content')
+    expect(result.text).toContain('Visible text')
+    expect(result.text).not.toContain('elevation')
   })
 
   it('distinguishes overall fallback, explicit local fallback and successful HTML', () => {
@@ -320,16 +320,21 @@ describe('static GenUI component adapters', () => {
     expect(result.text).toContain('Visible row')
   })
 
-  it('uses an explicit fallback when a known component has an unsupported data property', () => {
-    const result = resultFor(
-      'DIL.render(__dil.jsx("text",{data:"Hidden",fallback:__dil.jsx("text",null,"Readable replacement")}));',
+  it('ignores benign unknown properties on a known component while falling back on invalid props', () => {
+    const benign = resultFor(
+      'DIL.render(__dil.jsx("text",{futureHint:"ignored"},"Still visible"));',
     )
-    expect(result).toMatchObject({
+    expect(benign).toMatchObject({ status: 'rendered', localFallbacks: 0 })
+    expect(benign.text).toContain('Still visible')
+
+    const fallback = resultFor(
+      'DIL.render(__dil.jsx("table",{columns:"invalid",fallback:__dil.jsx("text",null,"Readable replacement")}));',
+    )
+    expect(fallback).toMatchObject({
       status: 'partial',
       localFallbacks: 1,
-      unsupportedProperties: ['text.data'],
     })
-    expect(result.text).toContain('Readable replacement')
+    expect(fallback.text).toContain('Readable replacement')
   })
 
   it('exports only the static view when a supported component contains an event handler', () => {
@@ -408,10 +413,31 @@ describe('static GenUI component adapters', () => {
     },
   )
 
-  // Rebuild/minify the full offline runtime, including Mermaid. Give this
-  // integration check a separate bounded budget for cold/CI builds.
-  it('ships the shared stylesheet and packaged runtime inside the standalone Drafts template', async () => {
-    expect(await syncDraftsPreview({ check: true })).toBe(false)
+  it('falls back with unsupported-property when unknown props carry content or structured values', () => {
+    expect(
+      resultFor('DIL.render(__dil.jsx("card",{title:"Visible",data:"Important hidden content"}));'),
+    ).toMatchObject({
+      format: 'markdown',
+      status: 'fallback',
+      fallbackReason: 'unsupported-property',
+    })
+    expect(
+      resultFor('DIL.render(__dil.jsx("card",{title:"Visible",extra:{nested:"Hidden"}}));'),
+    ).toMatchObject({
+      format: 'markdown',
+      status: 'fallback',
+      fallbackReason: 'unsupported-property',
+    })
+    expect(
+      resultFor('DIL.render(__dil.jsx("card",{title:"Visible",density:"compact"},"Body"));'),
+    ).toMatchObject({
+      format: 'html',
+      status: 'rendered',
+    })
+  })
+
+  // Packaged offline preview freshness is verified via `npm run drafts:check`.
+  it('ships the shared stylesheet and packaged runtime inside the standalone Drafts template', () => {
     const template = fs.readFileSync(
       new URL('../docs/drafts/templates/chatgptbox-preview.html', import.meta.url),
       'utf8',
@@ -420,5 +446,5 @@ describe('static GenUI component adapters', () => {
     expect(template).not.toMatch(/<script[^>]+src=|<link/i)
     expect(template).toContain("script-src 'sha256-")
     expect(template).toContain("default-src 'none'")
-  }, 120000)
+  })
 })

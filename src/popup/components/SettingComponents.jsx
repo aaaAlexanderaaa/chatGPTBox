@@ -1,18 +1,27 @@
 import PropTypes from 'prop-types'
+import { useMemo } from 'preact/hooks'
 import { cn } from '../../utils/cn.mjs'
 import { Toggle } from '../../components/ui/Toggle.jsx'
 import { Input } from '../../components/ui/Input.jsx'
+
+let nextControlId = 0
 
 /**
  * SettingRow - A row in the settings panel
  * Layout: Label + hint on left, control on right
  */
-export function SettingRow({ label, hint, action, children, className }) {
+export function SettingRow({ label, hint, htmlFor, action, children, className }) {
   return (
     <div className={cn('flex items-center justify-between gap-4 py-2', className)}>
       <div className="flex items-center gap-2 min-w-0">
         <div className="min-w-0">
-          <p className="text-sm font-medium text-foreground">{label}</p>
+          {htmlFor ? (
+            <label htmlFor={htmlFor} className="block text-sm font-medium text-foreground">
+              {label}
+            </label>
+          ) : (
+            <p className="text-sm font-medium text-foreground">{label}</p>
+          )}
           {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
         </div>
         {action}
@@ -25,6 +34,7 @@ export function SettingRow({ label, hint, action, children, className }) {
 SettingRow.propTypes = {
   label: PropTypes.string.isRequired,
   hint: PropTypes.string,
+  htmlFor: PropTypes.string,
   action: PropTypes.node,
   children: PropTypes.node,
   className: PropTypes.string,
@@ -33,9 +43,9 @@ SettingRow.propTypes = {
 /**
  * SettingSection - A group of settings with a title and optional description
  */
-export function SettingSection({ title, description, children, className }) {
+export function SettingSection({ id, title, description, children, className }) {
   return (
-    <div className={cn('space-y-4', className)}>
+    <div id={id} className={cn('space-y-4', className)}>
       {(title || description) && (
         <div className="mb-3">
           {title && (
@@ -52,6 +62,7 @@ export function SettingSection({ title, description, children, className }) {
 }
 
 SettingSection.propTypes = {
+  id: PropTypes.string,
   title: PropTypes.string,
   description: PropTypes.string,
   children: PropTypes.node,
@@ -62,13 +73,17 @@ SettingSection.propTypes = {
  * ToggleRow - A setting row with a toggle switch
  */
 export function ToggleRow({ label, hint, checked, defaultChecked, onChange, className }) {
+  const id = useMemo(() => `setting-toggle-${++nextControlId}`, [])
   return (
     <div className={cn('flex items-center justify-between gap-4 py-2', className)}>
       <div className="min-w-0">
-        <span className="text-sm text-foreground">{label}</span>
+        <label htmlFor={id} className="text-sm text-foreground cursor-pointer">
+          {label}
+        </label>
         {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
       </div>
       <Toggle
+        id={id}
         aria-label={label}
         checked={checked}
         defaultChecked={defaultChecked}
@@ -91,9 +106,11 @@ ToggleRow.propTypes = {
  * NumberRow - A setting row with a clamped numeric input
  */
 export function NumberRow({ label, hint, value, min, max, step, onChange, className }) {
+  const id = useMemo(() => `setting-number-${++nextControlId}`, [])
   return (
-    <SettingRow label={label} hint={hint} className={className}>
+    <SettingRow label={label} hint={hint} htmlFor={id} className={className}>
       <Input
+        id={id}
         type="number"
         min={min}
         max={max}

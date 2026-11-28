@@ -131,9 +131,34 @@ export function genuiCitationItems(dil, resolutionId) {
   })
 }
 
+const CONTENT_BEARING_KEYS = new Set([
+  'data',
+  'value',
+  'content',
+  'items',
+  'rows',
+  'columns',
+  'series',
+  'children',
+  'markdown',
+  'text',
+  'body',
+  'sections',
+  'cards',
+])
+
 function validateKeys(value, allowed, tag) {
   for (const key of Object.keys(value)) {
-    if (!allowed.has(key)) throw new GenuiError('unsupported-property', tag, key)
+    if (key === '__proto__' || key === 'prototype' || key === 'constructor') {
+      throw new GenuiError('invalid-props', tag, key)
+    }
+    const isAllowed = allowed instanceof Set ? allowed.has(key) : allowed.includes(key)
+    if (!isAllowed) {
+      const prop = value[key]
+      if ((prop !== null && typeof prop === 'object') || CONTENT_BEARING_KEYS.has(key)) {
+        throw new GenuiError('unsupported-property', tag, `${tag}.${key}`)
+      }
+    }
   }
 }
 

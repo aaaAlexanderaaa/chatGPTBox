@@ -3,7 +3,7 @@ import PropTypes from 'prop-types'
 import Browser from 'webextension-polyfill'
 import InputBox from '../InputBox'
 import ConversationItem from '../ConversationItem'
-import { createElementAtPosition, isFirefox, isMobile, isSafari } from '../../utils'
+import { createElementAtPosition, isFirefox, isMobile } from '../../utils'
 import {
   X,
   Pin,
@@ -149,7 +149,7 @@ function ConversationCard(props) {
   }, [])
 
   useEffect(() => {
-    setCompleteDraggable(!isSafari() && !isFirefox() && !isMobile())
+    setCompleteDraggable(!isFirefox() && !isMobile())
   }, [])
 
   useEffect(() => {
@@ -309,6 +309,8 @@ function ConversationCard(props) {
     config.grokWebEnabled,
     config.grokWebEnabledModels,
     config.grokWebAccountModels,
+    config.geminiWebEnabled,
+    config.geminiWebReady,
     config.dshModuleEnabled,
     session.apiMode,
     session.modelName,
@@ -671,13 +673,14 @@ function ConversationCard(props) {
           className="gpt-util-group"
           style={{
             padding: '0 0 0 4px',
-            ...(props.notClampSize ? {} : { flexGrow: isSafari() ? 0 : 1 }),
-            ...(isSafari() ? { maxWidth: '200px' } : {}),
+            ...(props.notClampSize ? {} : { flexGrow: 1 }),
           }}
         >
           {props.closeable ? (
-            <span
+            <button
+              type="button"
               className="gpt-util-icon"
+              aria-label={t('Close the Window')}
               title={t('Close the Window')}
               onClick={() => {
                 port.disconnect()
@@ -685,17 +688,19 @@ function ConversationCard(props) {
               }}
             >
               <X size={16} />
-            </span>
+            </button>
           ) : props.dockable ? (
-            <span
+            <button
+              type="button"
               className="gpt-util-icon"
+              aria-label={t('Pin the Window')}
               title={t('Pin the Window')}
               onClick={() => {
                 if (props.onDock) props.onDock()
               }}
             >
               <Pin size={16} />
-            </span>
+            </button>
           ) : (
             <img src={logo} style="user-select:none;width:20px;height:20px;" />
           )}
@@ -711,6 +716,8 @@ function ConversationCard(props) {
               className="normal-button"
               style={{ width: '100%', justifyContent: 'space-between' }}
               disabled={!isReady || props.readOnly}
+              aria-haspopup="listbox"
+              aria-expanded={modelPickerOpen}
               title={!isReady ? t('Stop the current response before changing connection') : ''}
               onClick={() => setModelPickerOpen((v) => !v)}
             >
@@ -753,12 +760,15 @@ function ConversationCard(props) {
                     value={modelPickerQuery}
                     onChange={(e) => setModelPickerQuery(e.target.value)}
                     onKeyDown={(e) => {
+                      if (e.isComposing || e.keyCode === 229) return
                       if (e.key === 'Escape') {
                         e.preventDefault()
                         setModelPickerOpen(false)
                         setModelPickerQuery('')
+                        modelPickerRef.current?.querySelector('button.normal-button')?.focus()
                       }
                     }}
+                    aria-label={t('Search models')}
                     placeholder={t('Search')}
                     style={{
                       width: '100%',
@@ -784,7 +794,7 @@ function ConversationCard(props) {
                     </strong>
                   )}
                 </p>
-                <div style={{ maxHeight: '300px', overflow: 'auto' }}>
+                <div role="listbox" style={{ maxHeight: '300px', overflow: 'auto' }}>
                   {filteredModelPickerOptions.length === 0 ? (
                     <div
                       style={{
@@ -801,6 +811,8 @@ function ConversationCard(props) {
                       return (
                         <button
                           type="button"
+                          role="option"
+                          aria-selected={selected}
                           key={opt.id || opt.modelName}
                           onClick={() => applyModelSelection(opt)}
                           style={{
@@ -886,8 +898,10 @@ function ConversationCard(props) {
               <ExternalLink size={16} />
             </a>
           )}
-          <span
+          <button
+            type="button"
             className="gpt-util-icon"
+            aria-label={t('Float the Window')}
             title={t('Float the Window')}
             onClick={() => {
               const position = { x: window.innerWidth / 2 - 300, y: window.innerHeight / 2 - 200 }
@@ -906,7 +920,7 @@ function ConversationCard(props) {
             }}
           >
             <PanelRight size={16} />
-          </span>
+          </button>
           <DeleteButton
             size={16}
             text={t('Clear Conversation')}
@@ -962,7 +976,9 @@ function ConversationCard(props) {
             }}
           />
           {!props.pageMode && (
-            <span
+            <button
+              type="button"
+              aria-label={t('Store to Independent Conversation Page')}
               title={t('Store to Independent Conversation Page')}
               className="gpt-util-icon"
               onClick={() => {
@@ -984,10 +1000,12 @@ function ConversationCard(props) {
               }}
             >
               <Archive size={16} />
-            </span>
+            </button>
           )}
           {conversationItemData.length > 0 && (
-            <span
+            <button
+              type="button"
+              aria-label={t('Jump to bottom')}
               title={t('Jump to bottom')}
               className="gpt-util-icon"
               onClick={() => {
@@ -998,9 +1016,11 @@ function ConversationCard(props) {
               }}
             >
               <ArrowDown size={16} />
-            </span>
+            </button>
           )}
-          <span
+          <button
+            type="button"
+            aria-label={t('Save Conversation')}
             title={t('Save Conversation')}
             className="gpt-util-icon"
             onClick={() => {
@@ -1015,7 +1035,7 @@ function ConversationCard(props) {
             }}
           >
             <Download size={16} />
-          </span>
+          </button>
         </span>
       </div>
       <hr />
@@ -1054,9 +1074,18 @@ function ConversationCard(props) {
         )}
       </div>
       {props.waitForTrigger && !triggered ? (
-        <p
+        <button
+          type="button"
           className="manual-btn"
-          style={{ display: 'flex', justifyContent: 'center' }}
+          style={{
+            display: 'flex',
+            justifyContent: 'center',
+            width: '100%',
+            background: 'transparent',
+            border: 'none',
+            color: 'inherit',
+            padding: '12px',
+          }}
           onClick={() => {
             setConversationItemData([
               new ConversationItemData(
@@ -1073,7 +1102,7 @@ function ConversationCard(props) {
           <span className="icon-and-text">
             <Search size={16} /> {t('Ask ChatGPT')}
           </span>
-        </p>
+        </button>
       ) : (
         <>
           {engineMemoryNote && (
@@ -1198,21 +1227,24 @@ function DshDecisionCard({ decision, onRespond, onCancelQuestion }) {
   const { t } = useTranslation()
   const [selected, setSelected] = useState({})
   const [custom, setCustom] = useState({})
-  const amber = '#d97706' // the waiting color (ui-console D-17), one value
+  const amberBorder = '#d97706'
+  const amberButton = '#b45309'
 
   if (decision.kind === 'approval') {
     return (
       <div
         style={{
-          border: `1px solid ${amber}`,
+          border: `1px solid ${amberBorder}`,
           borderRadius: '8px',
           padding: '10px 12px',
           margin: '8px 0',
           background: 'var(--card, #fff)',
+          color: 'var(--foreground, #1f2937)',
         }}
       >
-        <div style={{ fontSize: '12px', fontWeight: 600, color: amber, marginBottom: '6px' }}>
-          ⚠ {t('The agent is waiting for you')} · {decision.toolName}
+        <div style={{ fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>
+          <span style={{ color: amberBorder }}>⚠</span> {t('The agent is waiting for you')} ·{' '}
+          {decision.toolName}
         </div>
         <pre
           style={{
@@ -1230,12 +1262,13 @@ function DshDecisionCard({ decision, onRespond, onCancelQuestion }) {
         </pre>
         <div style={{ display: 'flex', gap: '8px' }}>
           <button
+            type="button"
             style={{
               fontSize: '13px',
               padding: '5px 12px',
               borderRadius: '6px',
               border: 'none',
-              background: amber,
+              background: amberButton,
               color: '#fff',
               cursor: 'pointer',
             }}
@@ -1244,12 +1277,14 @@ function DshDecisionCard({ decision, onRespond, onCancelQuestion }) {
             {t('Allow once')}
           </button>
           <button
+            type="button"
             style={{
               fontSize: '13px',
               padding: '5px 12px',
               borderRadius: '6px',
               border: '1px solid var(--border, #ddd)',
               background: 'transparent',
+              color: 'var(--foreground, inherit)',
               cursor: 'pointer',
             }}
             onClick={() => onRespond(decision, 'rejected')}
@@ -1276,15 +1311,16 @@ function DshDecisionCard({ decision, onRespond, onCancelQuestion }) {
   return (
     <div
       style={{
-        border: `1px solid ${amber}`,
+        border: `1px solid ${amberBorder}`,
         borderRadius: '8px',
         padding: '10px 12px',
         margin: '8px 0',
         background: 'var(--card, #fff)',
+        color: 'var(--foreground, #1f2937)',
       }}
     >
-      <div style={{ fontSize: '12px', fontWeight: 600, color: amber, marginBottom: '6px' }}>
-        ? {t('The agent is asking')}
+      <div style={{ fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>
+        <span style={{ color: amberBorder }}>?</span> {t('The agent is asking')}
       </div>
       {(decision.questions || []).map((question) => (
         <div key={question.id} style={{ marginBottom: '6px' }}>
@@ -1336,12 +1372,13 @@ function DshDecisionCard({ decision, onRespond, onCancelQuestion }) {
       ))}
       <div style={{ display: 'flex', gap: '8px' }}>
         <button
+          type="button"
           style={{
             fontSize: '13px',
             padding: '5px 12px',
             borderRadius: '6px',
             border: 'none',
-            background: amber,
+            background: amberButton,
             color: '#fff',
             cursor: 'pointer',
           }}
@@ -1350,12 +1387,14 @@ function DshDecisionCard({ decision, onRespond, onCancelQuestion }) {
           {t('Submit')}
         </button>
         <button
+          type="button"
           style={{
             fontSize: '13px',
             padding: '5px 12px',
             borderRadius: '6px',
             border: '1px solid var(--border, #ddd)',
             background: 'transparent',
+            color: 'var(--foreground, inherit)',
             cursor: 'pointer',
           }}
           onClick={() => onCancelQuestion(decision)}

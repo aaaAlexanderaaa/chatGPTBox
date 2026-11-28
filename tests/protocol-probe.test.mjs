@@ -410,4 +410,54 @@ describe('protocol probe service', () => {
     )
     expect(harness.store.protocolProbeReports.reports['chatgpt-web']?.status).toBe('ok')
   })
+
+  it('skips probing when ChatGPT Web is disabled', async () => {
+    const query = vi.fn(async () => [{ id: 7, url: 'https://chatgpt.com/' }])
+    const fetchImpl = vi.fn()
+    const listeners = { updated: [] }
+    registerProtocolProbe({
+      autoStart: false,
+      delay: async () => {},
+      tabSettleMs: 0,
+      getUserConfig: async () => ({ chatgptWebEnabled: false }),
+      tabsApi: {
+        query,
+        onUpdated: { addListener: (fn) => listeners.updated.push(fn) },
+      },
+      alarmsApi: { get: vi.fn(async () => null), create: vi.fn(), onAlarm: { addListener() {} } },
+      storageApi: { get: async () => ({}), set: vi.fn() },
+      fetchImpl,
+      notificationsApi: { create: vi.fn() },
+    })
+    const result = await runProtocolProbeOnOpenTabs({ trigger: 'startup' })
+    expect(result).toEqual({ ran: false, reason: 'disabled', count: 0 })
+    await listeners.updated[0](7, { status: 'complete' }, { id: 7, url: 'https://chatgpt.com/' })
+    expect(query).not.toHaveBeenCalled()
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('fails closed without probing when getUserConfig rejects', async () => {
+    const query = vi.fn(async () => [{ id: 7, url: 'https://chatgpt.com/' }])
+    const fetchImpl = vi.fn()
+    registerProtocolProbe({
+      autoStart: false,
+      delay: async () => {},
+      tabSettleMs: 0,
+      getUserConfig: async () => {
+        throw new Error('storage read error')
+      },
+      tabsApi: {
+        query,
+        onUpdated: { addListener: vi.fn() },
+      },
+      alarmsApi: { get: vi.fn(async () => null), create: vi.fn(), onAlarm: { addListener() {} } },
+      storageApi: { get: async () => ({}), set: vi.fn() },
+      fetchImpl,
+      notificationsApi: { create: vi.fn() },
+    })
+    const result = await runProtocolProbeOnOpenTabs({ trigger: 'startup' })
+    expect(result).toEqual({ ran: false, reason: 'disabled', count: 0 })
+    expect(query).not.toHaveBeenCalled()
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
 })

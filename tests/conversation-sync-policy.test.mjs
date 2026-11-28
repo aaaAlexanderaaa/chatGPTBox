@@ -113,6 +113,13 @@ describe('ChatGPT history sync policy', () => {
       }),
     ).toBe(false)
     expect(
+      isChatgptWebHistoryAutoSyncAllowed({
+        chatgptWebEnabled: false,
+        chatgptWebHistorySyncEnabled: true,
+        chatgptWebHistoryAutoSyncMode: 'adaptive',
+      }),
+    ).toBe(false)
+    expect(
       isChatgptWebHistoryAutoSyncAllowed(
         { chatgptWebHistorySyncEnabled: true, chatgptWebHistoryAutoSyncMode: 'adaptive' },
         { safetyLock: { reason: 'rate_limited' } },

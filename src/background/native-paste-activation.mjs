@@ -24,36 +24,44 @@ export function createNativePasteActivation(browser) {
     queue = result.catch(() => {})
     return result
   }
-  const matches = (script) =>
-    Object.entries(NATIVE_PASTE_SCRIPT).every(
-      ([key, value]) => JSON.stringify(script[key]) === JSON.stringify(value),
-    )
   const registered = () =>
     browser.scripting.getRegisteredContentScripts({ ids: [NATIVE_PASTE_SCRIPT.id] })
+  const matchesSpec = (item) =>
+    item?.id === NATIVE_PASTE_SCRIPT.id &&
+    item.runAt === NATIVE_PASTE_SCRIPT.runAt &&
+    item.allFrames === NATIVE_PASTE_SCRIPT.allFrames &&
+    item.persistAcrossSessions === NATIVE_PASTE_SCRIPT.persistAcrossSessions &&
+    JSON.stringify(item.matches) === JSON.stringify(NATIVE_PASTE_SCRIPT.matches) &&
+    JSON.stringify(item.js) === JSON.stringify(NATIVE_PASTE_SCRIPT.js)
   const ensure = async (enabled) => {
     const current = await registered()
     if (!enabled) {
       if (current.length)
         await browser.scripting.unregisterContentScripts({ ids: [NATIVE_PASTE_SCRIPT.id] })
-    } else if (!current.length)
+    } else if (!current.length) {
       await browser.scripting.registerContentScripts([{ ...NATIVE_PASTE_SCRIPT }])
-    else if (!matches(current[0]))
-      await browser.scripting.updateContentScripts([{ ...NATIVE_PASTE_SCRIPT }])
-    const actual = await registered()
-    if (enabled ? actual.length !== 1 || !matches(actual[0]) : actual.length !== 0)
-      throw new Error(FAILURE)
-  }
-  const failed = async () => {
-    // Only report a confirmed off state after verifying browser cleanup. If the
-    // browser cannot confirm either state, retain the flag and an explicit error.
-    let off = false
-    try {
-      await ensure(false)
-      off = true
-    } catch {
-      /* Settings must retain the unconfirmed-state warning. */
+    } else if (!matchesSpec(current[0])) {
+      if (typeof browser.scripting.updateContentScripts === 'function') {
+        await browser.scripting.updateContentScripts([{ ...NATIVE_PASTE_SCRIPT }])
+      } else {
+        await browser.scripting.unregisterContentScripts({ ids: [NATIVE_PASTE_SCRIPT.id] })
+        await browser.scripting.registerContentScripts([{ ...NATIVE_PASTE_SCRIPT }])
+      }
     }
-    await browser.storage.local.set({ ...(off ? { [ENABLED]: false } : {}), [ERROR]: FAILURE })
+  }
+  const recordFailure = async (patch = {}) => {
+    let confirmedOff = false
+    try {
+      const current = await registered()
+      confirmedOff = Array.isArray(current) && current.length === 0
+    } catch {
+      confirmedOff = false
+    }
+    await browser.storage.local.set({
+      ...(confirmedOff ? { [ENABLED]: false } : {}),
+      ...patch,
+      [ERROR]: FAILURE,
+    })
   }
   const sync = () =>
     serial(async () => {
@@ -63,7 +71,7 @@ export function createNativePasteActivation(browser) {
         await ensure(config[ENABLED] === true)
         if (config[ENABLED] === true) await browser.storage.local.set({ [ERROR]: '' })
       } catch (error) {
-        await failed().catch(() => {})
+        await recordFailure().catch(() => {})
         throw new Error(FAILURE, { cause: error })
       }
     })
@@ -81,12 +89,11 @@ export function createNativePasteActivation(browser) {
       return serial(async () => {
         const enabled = message.data.enabled
         try {
-          // Confirm registration/removal before publishing the successful state.
           await ensure(enabled)
           await browser.storage.local.set({ [ENABLED]: enabled, [ERROR]: '' })
           return { enabled, reloadRequired: true }
         } catch (error) {
-          await failed().catch(() => {})
+          await recordFailure().catch(() => {})
           throw new Error(FAILURE, { cause: error })
         }
       })

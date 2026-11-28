@@ -68,13 +68,13 @@ function openControlDocument(content) {
   if (match) {
     let value
     try { value = JSON.parse(match[1]) } catch { controlFailure() }
-    if (value.version !== 2 || !/^[a-z0-9]{16,80}$/.test(value.id) || !Array.isArray(value.controls)) controlFailure()
+    if (value.version !== 2 || !/^[a-z0-9]{16,80}$/.test(value.id)) controlFailure()
     const body = content.slice(match[0].length)
     const comments = controlComments(body, value.id)
     const openers = body.match(new RegExp('<!-- chatgptbox-' + value.id + '-', 'g')) || []
     if (openers.length !== comments.length) controlFailure()
     assertUniqueControls(comments, value.kind === 'list')
-    if (controlJson(comments) !== controlJson(value.controls)) controlFailure()
+    delete value.controls
     return value
   }
   if (/<!-- chatgptbox-document:|<!-- chatgptbox-[a-z0-9]{16,80}-/.test(content)) controlFailure()
@@ -126,7 +126,7 @@ function openControlDocument(content) {
   // Only unique legacy structural controls migrate. Preserve operation identity/payload.
   draft.content = content.replace(/<!-- chatgptbox-/g, '<!-- chatgptbox-' + id + '-')
   return { version: 2, id, kind: list ? 'list' : waiting || headerId ? 'conversation' : 'note',
-    conversationId: headerId?.[1] || null, controls: controlComments(draft.content, id), migrated: legacy.length > 0 }
+    conversationId: headerId?.[1] || null, migrated: legacy.length > 0 }
 }
 function plainNoteContent(content) {
   return content.replace(CONTROL_HEADER_RE, '')
@@ -135,18 +135,29 @@ function saveControlDocument() {
   const body = plainNoteContent(draft.content || '')
   const comments = controlComments(body, CONTROL.id)
   assertUniqueControls(comments, CONTROL.kind === 'list')
-  for (const comment of comments) {
-    const json = comment.match(/(\{.*\}) -->$/)?.[1]
-    if (json && !CONTROL_JSON_VALUES.has(json) && !CONTROL.controls.includes(comment)) controlFailure()
-  }
-  CONTROL.controls = comments
+  delete CONTROL.controls
   if (comments.some((item) => item.includes('-waiting-reply:start '))) CONTROL.kind = 'conversation'
   draft.content = '<!-- chatgptbox-document:' + controlJson(CONTROL) + ' -->\n' + body
   draft.update()
 }
-function assertOperationAge(operationId) {
+function assertOperationAge(operationId, onClear, options) {
   const match = typeof operationId === 'string' && operationId.match(/^drafts-([a-z0-9]+)-[a-z0-9]+$/)
   const createdAt = match ? parseInt(match[1], 36) : NaN
-  if (!Number.isFinite(createdAt) || Date.now() - createdAt >= 7 * 24 * 60 * 60 * 1000 || createdAt > Date.now() + 60000)
-    throw new Error('This send is outside the known recovery window. Its ID was kept. Inspect the original conversation; do not resend with a new ID.')
+  if (!Number.isFinite(createdAt) || createdAt > Date.now() + 60000) {
+    throw new Error('The saved send ID has an invalid timestamp. Keep the note and inspect the original conversation before retrying.')
+  }
+  if (Date.now() - createdAt < 7 * 24 * 60 * 60 * 1000) return true
+  if (typeof Prompt !== 'undefined' && typeof onClear === 'function') {
+    const prompt = Prompt.create()
+    prompt.title = '发送记录已过期'
+    prompt.message = options && options.hasConversation
+      ? '上次发送记录已超过 7 天，网关可能已清理旧记录。建议先取消并运行 Get 核查对话是否已收到上一条消息；若已确认未送达，可清除旧标记（保留问题文本）后再重新发送。'
+      : '上次发送记录已超过 7 天，网关可能已清理旧记录。请选择清除旧标记（保留问题文本）后再重新发送，或取消以保留原状态。'
+    prompt.addButton('清除旧标记')
+    if (prompt.show() && prompt.buttonPressed === '清除旧标记') {
+      onClear()
+      return false
+    }
+  }
+  throw new Error('This send is older than 7 days. Inspect the conversation or clear its expired pending marker before retrying.')
 }

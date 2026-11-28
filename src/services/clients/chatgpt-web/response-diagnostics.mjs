@@ -1,5 +1,5 @@
-// Record server-reported facts, without retaining thought text or credentials.
-// No observed reasoning event does not prove that the model did not reason.
+// Record server-reported facts without retaining thought text or credentials.
+// reasoningObserved tracks only reasoning events present in received responses.
 export function createChatgptWebResponseDiagnostics() {
   const models = new Set()
   const resolvedModels = new Set()

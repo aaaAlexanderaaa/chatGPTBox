@@ -30,15 +30,6 @@ export const ModuleMessage = {
   DshDiagnose: RuntimeMessage.DshModuleDiagnose,
   DshRespond: RuntimeMessage.DshModuleRespond,
   OpenSidePanel: RuntimeMessage.OpenSidePanel,
-  ChatgptWebSyncConversations: RuntimeMessage.ChatgptWebSyncConversations,
-  ChatgptWebStopConversationSync: RuntimeMessage.ChatgptWebStopConversationSync,
-  ChatgptWebUnlockConversationSync: RuntimeMessage.ChatgptWebUnlockConversationSync,
-  ChatgptWebHydrateConversations: RuntimeMessage.ChatgptWebHydrateConversations,
-  ChatgptWebStopConversationHydrate: RuntimeMessage.ChatgptWebStopConversationHydrate,
-  ChatgptWebRetryHydrateFailure: RuntimeMessage.ChatgptWebRetryHydrateFailure,
-  ChatgptWebClearHydrateFailures: RuntimeMessage.ChatgptWebClearHydrateFailures,
-  ChatgptWebResetHydrateCircuit: RuntimeMessage.ChatgptWebResetHydrateCircuit,
-  ChatgptWebReconcileHydrate: RuntimeMessage.ChatgptWebReconcileHydrate,
 }
 
 /**
@@ -55,10 +46,6 @@ export const ModuleMessage = {
  *   (statically imported there so the MV3 service worker bundle stays
  *   chunk-free); the manifest itself stays data-only so UI bundles that
  *   only need settings cards never pull service code.
- * @property {string} [settingsPlacement='engines'] - render site of the
- *   module's settings card. Grown for the second module (chatgptweb, C1):
- *   its card initially stays inside the Advanced tab it always lived in;
- *   the Engines tab (C2) later becomes the single home for every engine.
  * @property {string} [consolePage] - extension page URL of the module's
  *   full-page surface (e.g. 'dsh.html'), for the settings card link.
  */
@@ -95,19 +82,11 @@ export function registerSettingsCard(id, Component) {
 }
 
 /**
- * Registered settings cards, optionally filtered by render site.
- * @param {string} [placement] - manifest settingsPlacement to filter by
- *   (default 'engines'). Omit to get every card.
+ * Registered settings cards for optional engine modules.
  * @returns {Array<{ id: string, Component: unknown }>}
  */
-export function getSettingsCards(placement) {
-  return [...settingsCards.entries()]
-    .filter(([id]) => {
-      if (!placement) return true
-      const manifest = registeredModules.find((m) => m.id === id)
-      return (manifest?.settingsPlacement || 'engines') === placement
-    })
-    .map(([id, Component]) => ({ id, Component }))
+export function getSettingsCards() {
+  return [...settingsCards.entries()].map(([id, Component]) => ({ id, Component }))
 }
 
 /** @returns {ModuleManifest[]} */

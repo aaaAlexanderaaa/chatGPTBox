@@ -3,8 +3,8 @@
 Provider integrations and shared session state for chatGPTBox.
 
 [Project architecture](../../ARCHITECTURE.md) owns runtime and dependency
-boundaries. This guide explains the services layout; it does not supersede
-product or gateway contracts in the [documentation map](../../docs/README.md).
+boundaries; product and gateway contracts live in the
+[documentation map](../../docs/README.md).
 
 ## Layout
 

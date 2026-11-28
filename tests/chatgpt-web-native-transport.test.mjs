@@ -293,93 +293,13 @@ describe('ChatGPT native page transport with auth generation', () => {
 })
 
 describe('ChatGPT native page transport', () => {
-  it.each(['getRequestTarget', 'safePost', 'getChatGptRequestProfile'])(
-    'refuses a discovered request interface %s replaced after connection',
-    async (changed) => {
-      modules.k29.getChatGptRequestProfile = () => ({ kind: 'chatgpt-browser' })
-      const dynamic = {
-        ...contract,
-        capabilityCheck: {
-          requestSources: Object.fromEntries(
-            Object.entries(modules.k29.Request).map(([key, value]) => [key, String(value)]),
-          ),
-          requestProfileSource: String(modules.k29.getChatGptRequestProfile),
-          fetchSource: String(modules.xb.b),
-          prepareSource: String(modules.n9O.f),
-          headersSource: String(modules.n9O.b),
-          preflight: false,
-        },
-      }
-      await connect(dynamic, 'preload', [dynamic])
-      if (changed === 'getChatGptRequestProfile') modules.k29[changed] = () => 'changed'
-      else modules.k29.Request[changed] = () => 'changed'
-      await expect(send()).rejects.toThrow()
-      expect(modules.xb.b).not.toHaveBeenCalled()
-      expect(modules.n9O.f).not.toHaveBeenCalled()
-    },
-  )
-  it.each(['tracking', 'diagnostics', 'telemetryRoutes'])(
-    'refuses %s replaced after connection before any request is sent',
-    async (changed) => {
-      modules.tracking = { trace: () => {} }
-      modules.diagnostics = { send: () => {} }
-      modules.telemetryRoutes = { match: () => {} }
-      const dynamic = {
-        ...contract,
-        filename: '633146.discovered-wrapper.js',
-        capabilityCheck: {
-          fetchSource: String(modules.xb.b),
-          prepareSource: String(modules.n9O.f),
-          headersSource: String(modules.n9O.b),
-          fetchModuleSource: '() => {}',
-          fetchWrappers: [
-            {
-              module: 'tracking',
-              export: 'trace',
-              source: String(modules.tracking.trace),
-              moduleSource: '() => {}',
-            },
-            {
-              module: 'diagnostics',
-              export: 'send',
-              source: String(modules.diagnostics.send),
-              moduleSource: '() => {}',
-            },
-            {
-              module: 'telemetryRoutes',
-              export: 'match',
-              source: String(modules.telemetryRoutes.match),
-              moduleSource: '() => {}',
-            },
-          ],
-          preflight: false,
-        },
-      }
-      await connect(dynamic, 'preload', [dynamic])
-      if (changed === 'tracking') modules.tracking.trace = () => 'changed'
-      else if (changed === 'diagnostics') modules.diagnostics.send = () => 'changed'
-      else modules.telemetryRoutes.match = () => 'changed'
-      await expect(send()).rejects.toThrow()
-      expect(modules.xb.b).not.toHaveBeenCalled()
-      expect(modules.n9O.f).not.toHaveBeenCalled()
-    },
-  )
-
   it('connects discovered generation auth with a read-only preflight, then preserves the identity guard', async () => {
     useGenerationRuntime()
     modules.wl.c.mockImplementation(async () => new Response('{"models":[]}'))
     const dynamic = {
       ...generationContract,
       filename: '633146.discovered-generation.js',
-      capabilityCheck: {
-        fetchSource: String(modules.wl.c),
-        prepareSource: String(modules.lXE.f),
-        headersSource: String(modules.lXE.b),
-        authSources: Object.fromEntries(
-          Object.entries(modules.Qd).map(([key, value]) => [key, String(value)]),
-        ),
-        preflight: true,
-      },
+      capabilityCheck: { preflight: true },
     }
     await connect(dynamic, 'preload', [dynamic])
     expect(modules.wl.c).toHaveBeenCalledTimes(1)
@@ -393,69 +313,6 @@ describe('ChatGPT native page transport', () => {
     await expect(send()).rejects.toThrow()
     expect(modules.wl.c).toHaveBeenCalledTimes(1)
   })
-
-  it.each([
-    'wrapper-export',
-    'wrapper-module',
-    'delegate-export',
-    'delegate-module',
-    'network-module',
-    'auth-export',
-    'request-method',
-    'request-profile',
-  ])(
-    'rejects a discovered %s changed before connection, without reading account state or submitting',
-    async (changed) => {
-      modules.tracking = { trace: () => {} }
-      modules.diagnostics = { send: () => {} }
-      modules.k29.getChatGptRequestProfile = () => ({ kind: 'chatgpt-browser' })
-      const factories = Object.fromEntries(Object.keys(modules).map((id) => [id, () => {}]))
-      const dynamic = {
-        ...contract,
-        capabilityCheck: {
-          requestSources: { getRequestTarget: String(modules.k29.Request.getRequestTarget) },
-          requestProfileSource: String(modules.k29.getChatGptRequestProfile),
-          fetchSource: String(modules.xb.b),
-          prepareSource: String(modules.n9O.f),
-          headersSource: String(modules.n9O.b),
-          authSources: {
-            getBrowserChatGptAuthSnapshot: String(modules.OS.getBrowserChatGptAuthSnapshot),
-          },
-          fetchModuleSource: String(factories.xb),
-          fetchWrappers: [
-            {
-              module: 'tracking',
-              export: 'trace',
-              source: String(modules.tracking.trace),
-              moduleSource: String(factories.tracking),
-            },
-            {
-              module: 'diagnostics',
-              export: 'send',
-              source: String(modules.diagnostics.send),
-              moduleSource: String(factories.diagnostics),
-            },
-          ],
-          preflight: true,
-        },
-      }
-      if (changed === 'wrapper-export') modules.tracking.trace = () => 'changed'
-      if (changed === 'wrapper-module') factories.tracking = () => 'changed'
-      if (changed === 'delegate-export') modules.diagnostics.send = () => 'changed'
-      if (changed === 'delegate-module') factories.diagnostics = () => 'changed'
-      if (changed === 'network-module') factories.xb = () => 'changed'
-      if (changed === 'auth-export') modules.OS.getBrowserChatGptAuthSnapshot = () => null
-      if (changed === 'request-method') modules.k29.Request.getRequestTarget = () => 'changed'
-      if (changed === 'request-profile') modules.k29.getChatGptRequestProfile = () => 'changed'
-      const require = Object.assign((id) => modules[id], { m: factories })
-      const result = await getChatgptWebPageIntegrityInPage([dynamic], async () => ({
-        __webpack_require__: require,
-      }))
-      expect(result).toMatchObject({ ok: false, code: 'CHATGPT_WEB_RUNTIME_UNSUPPORTED' })
-      expect(modules.OS.loadBrowserChatGptAuth).not.toHaveBeenCalled()
-      expect(modules.xb.b).not.toHaveBeenCalled()
-    },
-  )
 
   it('uses the GPT-6 release modules with native verification, identity checks, and no retry', async () => {
     modules.Kwu = modules.k29
@@ -488,12 +345,7 @@ describe('ChatGPT native page transport', () => {
     const dynamic = {
       ...contract,
       filename: '633146.unknown-hash.js',
-      capabilityCheck: {
-        fetchSource: Function.prototype.toString.call(modules.xb.b),
-        prepareSource: Function.prototype.toString.call(modules.n9O.f),
-        headersSource: Function.prototype.toString.call(modules.n9O.b),
-        preflight: true,
-      },
+      capabilityCheck: { preflight: true },
     }
     await connect(dynamic, 'preload', [dynamic])
     expect(modules.xb.b).toHaveBeenCalledTimes(1)
@@ -508,22 +360,6 @@ describe('ChatGPT native page transport', () => {
     expect(modules.k29.Request.safePost).not.toHaveBeenCalled()
   })
 
-  it('rejects a function changed between discovery and connection before reading account state or sending', async () => {
-    const dynamic = {
-      ...contract,
-      capabilityCheck: { fetchSource: 'different function', prepareSource: '', headersSource: '' },
-    }
-    const require = Object.assign((id) => modules[id], {
-      m: Object.fromEntries(Object.keys(modules).map((id) => [id, () => {}])),
-    })
-    expect(
-      await getChatgptWebPageIntegrityInPage([dynamic], async () => ({
-        __webpack_require__: require,
-      })),
-    ).toMatchObject({ ok: false, code: 'CHATGPT_WEB_RUNTIME_UNSUPPORTED' })
-    expect(modules.OS.loadBrowserChatGptAuth).not.toHaveBeenCalled()
-    expect(modules.xb.b).not.toHaveBeenCalled()
-  })
   it('uses the updated runtime transport export only for its exact release', async () => {
     modules.xb.c = vi.fn(async () => new Response('{}'))
     await connect(updatedContract, 'preload')

@@ -42,8 +42,7 @@ export function applyInputReplacement(input, replacement) {
   const value = () => readEditableText(element)
   const richSnapshotIsCurrent = () =>
     isField ||
-    (element.innerHTML === input.html &&
-      input.startNode?.isConnected &&
+    (input.startNode?.isConnected &&
       input.endNode?.isConnected &&
       range?.startContainer === input.startNode &&
       range.startOffset === input.startOffset &&
@@ -150,7 +149,6 @@ export function applyInputReplacement(input, replacement) {
       if (
         invalid ||
         value() !== applied ||
-        element.innerHTML !== appliedHtml ||
         doc.location.href !== url ||
         element.disabled ||
         element.readOnly ||
@@ -159,7 +157,7 @@ export function applyInputReplacement(input, replacement) {
         throw new Error('The input changed. Undo is no longer available.')
       used = true
       dispose()
-      if (!doc.execCommand('undo') || value() !== text || element.innerHTML !== input.html)
+      if (!doc.execCommand('undo') || value() !== text)
         throw new Error('The input changed. Undo is no longer available.')
     }
   }
@@ -177,15 +175,13 @@ export function applyInputReplacement(input, replacement) {
   if (isField && value() !== expected)
     throw new Error('The editor did not confirm insertion. Check the draft before retrying.')
   const applied = value()
-  const appliedHtml = isField ? null : element.innerHTML
   const restore = () => {
     if (
       !element.isConnected ||
       doc.location.href !== url ||
       value() !== applied ||
       element.disabled ||
-      element.readOnly ||
-      (!isField && element.innerHTML !== appliedHtml)
+      element.readOnly
     )
       throw new Error('The input changed. Undo is no longer available.')
     undo()

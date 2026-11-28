@@ -81,18 +81,16 @@ export async function ensureGrokProxyTab({ tabs, createTab } = {}) {
 }
 
 async function injectContentScript(tabId) {
-  try {
-    await Browser.scripting.insertCSS({
+  if (Browser.scripting?.executeScript) {
+    await Browser.scripting.executeScript({
       target: { tabId },
-      files: ['shared.css', 'content-script.css'],
+      files: ['grok-proxy.js'],
     })
-  } catch {
-    /* non-critical */
+    return
   }
-  await Browser.scripting.executeScript({
-    target: { tabId },
-    files: ['shared.js', 'content-script.js'],
-  })
+  if (Browser.tabs?.executeScript) {
+    await Browser.tabs.executeScript(tabId, { file: 'grok-proxy.js' })
+  }
 }
 
 function clearPendingGrokProxyRequest(requestId) {

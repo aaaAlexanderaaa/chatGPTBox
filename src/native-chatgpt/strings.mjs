@@ -18,9 +18,8 @@ export const nativeChatgptMessages = {
     'Keep my draft': '保留我的草稿',
     'Draft kept. Saving will replace the current saved rules.':
       '已保留草稿；再次保存会覆盖当前已保存的规则。',
-    'The selected result is unchanged original text. I confirm sharing it with the website.':
-      '所选结果与原文完全相同。我确认将原文交给网站。',
-    'Original text needs explicit confirmation. Paste again.': '插入原文需要明确确认，请重新粘贴。',
+    'e.g. Acme (Corp|Inc)': '示例[甲乙]公司',
+    '[Client]': '[客户]',
     'Regex replacement rules': '正则替换规则',
     'RE2 syntax; no / delimiters. Flags: i, m, s. Each rule matches globally, left to right without overlapping itself.':
       '使用 RE2 语法，不加 / 分隔符。标志支持 i、m、s；每条从左到右全局匹配，同一条内的命中不重叠。',
@@ -89,6 +88,8 @@ export const nativeChatgptMessages = {
     'Local paste check': '本地粘贴检查',
     'Checks normal text paste in the main ChatGPT editor. Matches require confirmation in an extension window.':
       '检查主对话输入框中的普通文本粘贴。命中后在扩展窗口确认，再插入。',
+    'Desktop Chromium only. Reload ChatGPT after toggling or updating. Checks intercepted paste events using the built-in and custom rules below; websites with clipboard-read permission can still read the clipboard separately.':
+      '仅支持桌面 Chromium，切换或更新后请刷新 ChatGPT。按下方内置和自定义规则检查拦下的粘贴事件；网站若有剪贴板读取权限，仍可单独读取。',
     'Reload ChatGPT after installing or updating the extension. Desktop Chromium only.':
       '安装或更新扩展后请刷新 ChatGPT。自动粘贴检查仅支持桌面 Chromium。',
     'This checks the intercepted paste event, not all clipboard access. A website with clipboard-read permission can read the clipboard separately.':
@@ -115,6 +116,10 @@ export const nativeChatgptMessages = {
     'Paste inserted.': '已插入。',
     'Check incomplete. Original text was not inserted.': '检查未完成，未插入原文。',
     'Images and files are not checked.': '图片和文件不在检查范围内。',
+    'Paste exceeds 20,000 characters and was not scanned. Split it into smaller parts, or insert the original plain text once below.':
+      '粘贴文本超过 20,000 个字符，未执行规则扫描。请分段粘贴，或在下方仅此次插入原文纯文本。',
+    'Paste is too large to review (over 200,000 characters). Split it into smaller parts.':
+      '粘贴文本超过 200,000 个字符，无法打开审查窗口；请分段粘贴。',
     'Paste is too long. Split it into parts of at most 20000 characters.':
       '粘贴文本过长，请分成每段最多 20000 个字符。',
     'Too many matches. Split the text and paste again.': '命中项过多，请分段重新粘贴。',
@@ -124,8 +129,7 @@ export const nativeChatgptMessages = {
     'Paste review': '粘贴审查',
     'Original text': '原文',
     'Text to insert': '将插入的文本',
-    'Choose which matches to replace. Keys stay masked in this result.':
-      '选择需要替换的命中项。此替换结果中的密钥保持遮盖。',
+    'Choose which matches to replace.': '选择需要替换的命中项。',
     'Insert selected text': '插入所选结果',
     'Insert original plain text once': '仅此次插入原文纯文本',
     'I understand that original text will be shared with the website.':
@@ -145,8 +149,7 @@ export const nativeChatgptMessages = {
     'The input changed. Open the assistant again.': '输入框已改变，请重新打开助手。',
     'Could not open the assistant. Reload the page and try again.':
       '无法打开助手，请刷新页面后重试。',
-    'Only the supported rules are checked; an unmatched text is not a privacy guarantee.':
-      '仅检查已支持的规则；未命中不代表文本没有敏感信息。',
+    'Checks only the built-in and custom rules listed here.': '仅检查此处列出的内置与自定义规则。',
   },
   zhHant: {
     'This draft was not saved. Fix it before saving; the saved rules still apply.':
@@ -165,9 +168,8 @@ export const nativeChatgptMessages = {
     'Keep my draft': '保留我的草稿',
     'Draft kept. Saving will replace the current saved rules.':
       '已保留草稿；再次儲存會覆蓋目前已儲存的規則。',
-    'The selected result is unchanged original text. I confirm sharing it with the website.':
-      '所選結果與原文完全相同。我確認將原文交給網站。',
-    'Original text needs explicit confirmation. Paste again.': '插入原文需要明確確認，請重新貼上。',
+    'e.g. Acme (Corp|Inc)': '範例[甲乙]公司',
+    '[Client]': '[客戶]',
     'Regex replacement rules': '正則替換規則',
     'RE2 syntax; no / delimiters. Flags: i, m, s. Each rule matches globally, left to right without overlapping itself.':
       '使用 RE2 語法，不加 / 分隔符。旗標支援 i、m、s；每條由左至右全域比對，同一條內的命中不重疊。',
@@ -227,14 +229,38 @@ export const nativeChatgptMessages = {
       '本機貼上檢查狀態未確認，請勿依賴其保護；請重新載入擴充功能後重試。',
     'Reload ChatGPT to apply local paste checking.':
       '請重新整理 ChatGPT 頁面，使本機貼上檢查設定生效。',
-    'Choose which matches to replace. Keys stay masked in this result.':
-      '選擇需要替換的項目。此替換結果中的金鑰保持遮蓋。',
+    'Choose which matches to replace.': '選擇需要替換的項目。',
+    'Desktop Chromium only. Reload ChatGPT after toggling or updating. Checks intercepted paste events using the built-in and custom rules below; websites with clipboard-read permission can still read the clipboard separately.':
+      '僅支援桌面 Chromium，切換或更新後請重新整理 ChatGPT。依下方內建與自訂規則檢查攔下的貼上事件；網站若有剪貼簿讀取權限，仍可單獨讀取。',
     'ChatGPT website enhancements': 'ChatGPT 官網增強',
     'Rewrite draft': '改寫草稿',
     'Local paste check': '本機貼上檢查',
     'Ready: local paste check.': '本機貼上檢查已就緒。',
     'Checking locally…': '正在本機檢查…',
     'Review this paste in the extension window.': '請在擴充功能視窗確認本次貼上。',
+    'No rule matched. Text inserted.': '規則未命中，已插入文字。',
+    'Paste cancelled.': '已取消貼上。',
+    'The input changed. Paste again.': '輸入位置或內容已變更，請重新貼上。',
+    'Paste review expired. Paste again.': '貼上審查已過期，請重新貼上。',
+    'Could not open the paste review. Paste again.': '無法開啟貼上審查視窗，請重新貼上。',
+    'Paste inserted.': '已插入。',
+    'Check incomplete. Original text was not inserted.': '檢查未完成，未插入原文。',
+    'Images and files are not checked.': '圖片與檔案不在檢查範圍內。',
+    'Paste exceeds 20,000 characters and was not scanned. Split it into smaller parts, or insert the original plain text once below.':
+      '貼上文字超過 20,000 個字元，未執行規則掃描。請分段貼上，或在下方僅本次插入原文純文字。',
+    'Paste is too large to review (over 200,000 characters). Split it into smaller parts.':
+      '貼上文字超過 200,000 個字元，無法開啟審查視窗；請分段貼上。',
+    'Too many matches. Split the text and paste again.': '命中項目過多，請分段重新貼上。',
+    'The local check could not start. Paste again.': '本機檢查無法啟動，請重新貼上。',
+    'This paste also contains formatting. Confirm plain-text insertion.':
+      '本次貼上包含格式，請確認是否僅插入純文字。',
+    'Connecting to the original document…': '正在連接原始頁面…',
+    'This review is no longer available. Close it and paste again.':
+      '本次審查已失效，請關閉後重新貼上。',
+    'Review cancelled or target changed.': '審查已取消或目標已變更。',
+    'API key or bearer token': 'API 金鑰或 Bearer 權杖',
+    Email: '信箱',
+    'Mainland China phone candidate': '中國大陸手機號碼候選',
     'Paste review': '貼上審查',
     'Original text': '原文',
     'Text to insert': '將插入的文字',
@@ -244,6 +270,7 @@ export const nativeChatgptMessages = {
     Close: '關閉',
     'Custom terms (one per line)': '自訂敏感詞（每行一個）',
     'Save terms': '儲存詞條',
+    'Checks only the built-in and custom rules listed here.': '僅檢查此處列出的內建與自訂規則。',
   },
 }
 export function nativeText(language = 'en') {

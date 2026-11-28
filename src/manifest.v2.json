@@ -20,7 +20,6 @@
     "webRequestBlocking",
     "https://*.chatgpt.com/*",
     "https://*.openai.com/",
-    "https://*.moonshot.cn/*",
     "<all_urls>",
     "notifications"
   ],
@@ -52,6 +51,22 @@
       "css": [
         "shared.css",
         "content-script.css"
+      ]
+    },
+    {
+      "matches": [
+        "https://chatgpt.com/*"
+      ],
+      "js": [
+        "chatgpt-proxy.js"
+      ]
+    },
+    {
+      "matches": [
+        "https://grok.com/*"
+      ],
+      "js": [
+        "grok-proxy.js"
       ]
     }
   ],

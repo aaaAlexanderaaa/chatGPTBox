@@ -2,7 +2,7 @@ import { nativeChatgptConfig } from '../config/native-chatgpt.mjs'
 import { RuntimeMessage } from '../protocol/messages.mjs'
 import { nativeChatgptEditor, isNativeChatgptPage } from './editor.mjs'
 import { capturePasteTarget, pasteTargetIsCurrent, insertNativePaste } from './paste-target.mjs'
-import { scanPaste, redactPaste, PASTE_LIMITS } from './redaction.mjs'
+import { PASTE_LIMITS, scanPaste, redactPaste } from './redaction.mjs'
 import {
   PASTE_REVIEW_PORT,
   PASTE_REVIEW_TTL_MS,
@@ -139,14 +139,10 @@ export function installNativePaste({ doc = document, browser, insert = insertNat
         if (data?.action === PasteReviewAction.Cancel) abort()
         else if (data?.action === PasteReviewAction.Apply) {
           if (data.original === true) {
-            if (data.allowOriginal === true) commit(job, job.raw)
-            else finish(job, 'Original text needs explicit confirmation. Paste again.')
+            commit(job, job.raw)
           } else if (job.scan.complete) {
             try {
-              const value = redactPaste(job.raw, job.scan.matches, data.selected)
-              if (job.scan.matches.length > 0 && value === job.raw && data.allowOriginal !== true)
-                finish(job, 'Original text needs explicit confirmation. Paste again.')
-              else commit(job, value)
+              commit(job, redactPaste(job.raw, job.scan.matches, data.selected))
             } catch {
               finish(job, 'Check incomplete. Original text was not inserted.')
             }
@@ -260,8 +256,8 @@ export function installNativePaste({ doc = document, browser, insert = insertNat
     try {
       target = capturePasteTarget(editor)
       raw = event.clipboardData.getData('text/plain')
-      if (raw.length > PASTE_LIMITS.chars) {
-        show('Paste is too long. Split it into parts of at most 20000 characters.')
+      if (raw.length > PASTE_LIMITS.maxReviewChars) {
+        show('Paste is too large to review (over 200,000 characters). Split it into smaller parts.')
         return
       }
     } catch {

@@ -62,9 +62,9 @@ describe('probe source safety', () => {
   })
 })
 
-function createProbeHarness({ cookies = [], tabs = [], fetchOnTab } = {}) {
+function createProbeHarness({ cookies = [], tabs = [], fetchOnTab, grokWebEnabled = true } = {}) {
   const setUserConfig = vi.fn(async () => {})
-  const getUserConfig = vi.fn(async () => ({}))
+  const getUserConfig = vi.fn(async () => ({ grokWebEnabled }))
   const cookieListeners = []
   const tabListeners = []
   const cookiesApi = {
@@ -79,10 +79,17 @@ function createProbeHarness({ cookies = [], tabs = [], fetchOnTab } = {}) {
       addListener: (fn) => tabListeners.push(fn),
     },
   }
+  const storageListeners = []
+  const storageApi = {
+    onChanged: {
+      addListener: (fn) => storageListeners.push(fn),
+    },
+  }
   const fetchImpl = vi.fn()
   registerGrokProbe({
     cookiesApi,
     tabsApi,
+    storageApi,
     fetchImpl,
     fetchOnTab:
       fetchOnTab ||
@@ -98,9 +105,11 @@ function createProbeHarness({ cookies = [], tabs = [], fetchOnTab } = {}) {
     getUserConfig,
     cookiesApi,
     tabsApi,
+    storageApi,
     fetchImpl,
     cookieListeners,
     tabListeners,
+    storageListeners,
   }
 }
 
@@ -175,6 +184,56 @@ describe('registerGrokProbe', () => {
       fetchOnTab: async () => ({ sessionJson: null, rateLimitJson: null }),
     })
     await vi.waitFor(() => expect(setUserConfig).toHaveBeenCalled())
+    expect(setUserConfig).toHaveBeenCalledWith({
+      grokWebSignedIn: true,
+      grokWebAccountTier: '',
+      grokWebAccountModels: [],
+    })
+  })
+
+  it('does not read cookies or inject into grok.com tabs when Grok Web is disabled', async () => {
+    const fetchOnTab = vi.fn()
+    const { cookiesApi, tabsApi, setUserConfig, getUserConfig } = createProbeHarness({
+      cookies: [{ name: 'sso', value: 'x' }],
+      tabs: [{ id: 7, url: 'https://grok.com/chat' }],
+      fetchOnTab,
+      grokWebEnabled: false,
+    })
+    await vi.waitFor(() => expect(getUserConfig).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(cookiesApi.getAll).not.toHaveBeenCalled()
+    expect(tabsApi.query).not.toHaveBeenCalled()
+    expect(fetchOnTab).not.toHaveBeenCalled()
+    expect(setUserConfig).not.toHaveBeenCalled()
+  })
+
+  it('probes immediately when grokWebEnabled turns true in storage', async () => {
+    let enabled = false
+    const getUserConfig = vi.fn(async () => ({ grokWebEnabled: enabled }))
+    const setUserConfig = vi.fn(async () => {})
+    const storageListeners = []
+    const cookiesApi = {
+      getAll: vi.fn(async () => [{ name: 'sso', value: 'x' }]),
+      onChanged: { addListener: vi.fn() },
+    }
+    const tabsApi = {
+      query: vi.fn(async () => []),
+      onUpdated: { addListener: vi.fn() },
+    }
+    registerGrokProbe({
+      cookiesApi,
+      tabsApi,
+      storageApi: { onChanged: { addListener: (fn) => storageListeners.push(fn) } },
+      fetchOnTab: async () => ({ sessionJson: null, rateLimitJson: null }),
+      setUserConfig,
+      getUserConfig,
+    })
+    await vi.waitFor(() => expect(getUserConfig).toHaveBeenCalledTimes(1))
+    expect(setUserConfig).not.toHaveBeenCalled()
+
+    enabled = true
+    storageListeners[0]({ grokWebEnabled: { oldValue: false, newValue: true } })
+    await vi.waitFor(() => expect(setUserConfig).toHaveBeenCalledTimes(1))
     expect(setUserConfig).toHaveBeenCalledWith({
       grokWebSignedIn: true,
       grokWebAccountTier: '',

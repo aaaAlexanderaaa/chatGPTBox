@@ -7,7 +7,7 @@
 | 问题                   | 优先检查                                                                                                                                                   |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 账号模型、默认、强度   | `src/config/limits.mjs`、`src/config/models.mjs`、`src/config/migrations.mjs`、`src/services/clients/chatgpt-web/catalog.mjs`、`thinking.mjs`              |
-| UI 默认与请求转发      | `src/modules/chatgptweb/ui/SettingsCard.jsx`、`src/background/providers/chatgpt-web.mjs`、`src/background/chatgpt-proxy-service.mjs`                       |
+| UI 默认与请求转发      | `src/popup/components/ChatgptWebSettingsSection.jsx`、`src/content-script/chatgpt-proxy-entry.mjs`、`src/background/providers/chatgpt-web.mjs`、`src/background/chatgpt-proxy-service.mjs` |
 | common run 与原生消息身份 | `src/engines/adapters.mjs`、`src/engines/runtime.mjs`；`tests/engine-adapters.test.mjs` 检查 UUID、append、原 run 不重发及精确恢复 |
 | 请求与原生运行时       | `src/services/clients/chatgpt-web/client.mjs`、`request-wire.mjs`、`page-integrity.mjs`、`page-transport.mjs`、`src/background/chatgpt-page-integrity.mjs` |
 | 职责识别、版本映射     | `runtime-inspection.mjs`、`runtime-capabilities.mjs`（上述客户端目录）、`resources/chatgpt-web/integrity/runtime-contracts.json`                           |
@@ -15,7 +15,7 @@
 | 列表、标题、详情缓存   | `conversation-cache.mjs`、`conversation-hydrate.mjs`、`conversation-hydrate-policy.mjs`、`conversation-sync-policy.mjs`（上述客户端目录）                  |
 | 原生可视化和渲染       | `src/services/clients/chatgpt-web/genui*.mjs`、`src/components/MarkdownRender/`（两种构建均检查）                                                           |
 | 网关、桥接、发送账本   | `scripts/api-server.mjs`、`scripts/lib/chatgpt-write-operations.mjs`、`src/pages/ApiServer/`                                                               |
-| Drafts 列表、Get、Send | `docs/drafts/action-1-list-conversations.js`、`action-2-open-checked-conversation.js`、`action-3-send-waiting-reply.js`                                    |
+| Drafts 列表、Get、Send | `docs/drafts/scripts/action-1-list-conversations.js`、`action-2-open-checked-conversation.js`、`action-3-send-waiting-reply.js`                            |
 | 构建和安装             | `build.mjs`、`scripts/build-extension.mjs`                                                                                                                 |
 
 ## 根据故障选择验证
@@ -67,7 +67,7 @@
 ## Git 中保留什么
 
 维护文档和测试只使用公开资源事实及合成占位值，不携带账号或真实会话标识。
-检查本次新增与修改文件的 diff；HAR 的 sanitized 标记不代表响应体没有短期 token。
+提交前检查 diff；HAR 即使标为 sanitized 也需核实响应体不含短期 token。
 本项目已有 `.gitignore` 排除 HAR 和 `local-diagnostics/`，但其他文件名仍可能被跟踪。
 Skill 可在 `.agents/skills/chatgpt-web-adapt/` 进 Git；不要复制整段历史到参考文档。
 
@@ -77,7 +77,7 @@ Skill 可在 `.agents/skills/chatgpt-web-adapt/` 进 Git；不要复制整段历
 
 ## Drafts 预览对照
 
-- 模板入口：`docs/drafts/chatgptbox-preview.html`，用 `%%[[draft]]%%` 保留 Markdown
+- 模板入口：`docs/drafts/templates/chatgptbox-preview.html`，用 `%%[[draft]]%%` 保留 Markdown
   和经过白名单转换的原生 HTML；不依赖远程脚本或 CSS。
 - 先检查真实 GET 的 text 是否仍为 Markdown 回退。CSS 无法重建已被转换器丢失的
   网格、图例与比例条；应修复静态转换后重新 Get。

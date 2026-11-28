@@ -32,6 +32,7 @@ export class OperationLedger {
     this.ttlMs = ttlMs
     this.maxRecords = maxRecords
     this.records = new Map()
+    this.transient = new Map()
     this.executions = new WeakSet()
     this.available = true
     this.loadError = null
@@ -87,12 +88,18 @@ export class OperationLedger {
         error: null,
       }
       this.executions.add(record)
+      this.transient.set(operationId, record)
+      if (this.transient.size > 512) {
+        for (const [id, item] of this.transient) {
+          if (this.transient.size <= 512) break
+          if (!this.executions.has(item)) this.transient.delete(id)
+        }
+      }
       return {
         kind: 'new',
         record,
       }
     }
-
     if (!this.available) {
       const error = new Error(
         `The idempotency ledger is unavailable: ${this.loadError?.message || 'unknown error'}`,
@@ -100,6 +107,7 @@ export class OperationLedger {
       error.code = 'OPERATION_LEDGER_UNAVAILABLE'
       throw error
     }
+
     const existing = this.records.get(normalizedKey)
     if (existing) {
       return existing.fingerprint === fingerprint
@@ -165,8 +173,18 @@ export class OperationLedger {
     return this.update(record, { state: 'completed', result, error: null, runResolved })
   }
 
+  find(id) {
+    return (
+      this.records.get(id) ||
+      this.transient.get(id) ||
+      [...this.records.values()].find((item) => item.operationId === id) ||
+      null
+    )
+  }
+
   abort(record) {
     this.executions.delete(record)
+    if (record?.operationId) this.transient.delete(record.operationId)
     if (!record?.key) return record
     this.records.delete(record.key)
     this.persist()
@@ -220,8 +238,6 @@ export class OperationLedger {
       fs.renameSync(tempFile, this.file)
       fs.chmodSync(this.file, 0o600)
     } catch (error) {
-      this.available = false
-      this.loadError = error
       const ledgerError = new Error(`Failed to persist the idempotency ledger: ${error.message}`)
       ledgerError.code = 'OPERATION_LEDGER_UNAVAILABLE'
       throw ledgerError

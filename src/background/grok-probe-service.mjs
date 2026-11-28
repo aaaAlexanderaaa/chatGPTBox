@@ -72,22 +72,32 @@ export function applyGrokProbeFromParts({ cookies, sessionJson, rateLimitJson } 
 }
 
 /**
- * Register cookie/tab listeners and run an initial probe.
+ * Register cookie/tab listeners and run an initial probe when Grok Web is enabled.
  * Hard-confirm GETs go only through `fetchOnTab(tabId)` — never open a tab.
  *
  * Accepts `{ cookiesApi, tabsApi, fetchImpl, fetchOnTab, setUserConfig, getUserConfig }`.
- * `fetchImpl` / `getUserConfig` are reserved for callers; hard-confirm uses `fetchOnTab` only.
  */
 export function registerGrokProbe(deps = {}) {
-  const { cookiesApi, tabsApi, fetchOnTab, setUserConfig } = deps
+  const { cookiesApi, tabsApi, storageApi, fetchOnTab, setUserConfig, getUserConfig } = deps
   if (!cookiesApi || !setUserConfig || typeof fetchOnTab !== 'function') return
 
   let probing = false
+  let rerunRequested = false
+
+  async function isEnabled() {
+    if (typeof getUserConfig !== 'function') return true
+    const config = await getUserConfig().catch(() => null)
+    return config?.grokWebEnabled === true
+  }
 
   async function runProbe() {
-    if (probing) return
+    if (probing) {
+      rerunRequested = true
+      return
+    }
     probing = true
     try {
+      if (!(await isEnabled())) return
       const cookies = await cookiesApi.getAll({ url: GROK_COOKIE_URL }).catch(() => [])
       if (!hasCookies(cookies)) {
         await setUserConfig(applyGrokProbeFromParts({ cookies: [] }))
@@ -119,6 +129,10 @@ export function registerGrokProbe(deps = {}) {
       await setUserConfig(applyGrokProbeFromParts({ cookies, sessionJson, rateLimitJson }))
     } finally {
       probing = false
+      if (rerunRequested) {
+        rerunRequested = false
+        void runProbe()
+      }
     }
   }
 
@@ -131,6 +145,11 @@ export function registerGrokProbe(deps = {}) {
     if (changeInfo?.status !== 'complete') return
     if (!isLikelyGrokTabUrl(tab?.url)) return
     void runProbe()
+  })
+
+  const storageChanged = storageApi?.onChanged || storageApi?.local?.onChanged
+  storageChanged?.addListener?.((changes) => {
+    if (changes?.grokWebEnabled?.newValue === true) void runProbe()
   })
 
   void runProbe()

@@ -11,6 +11,7 @@ export const EngineOperation = Object.freeze({
   ReadRun: 'run.read',
   RecoverRun: 'run.recover',
   CancelRun: 'run.cancel',
+  ReleaseRun: 'run.release',
 })
 
 export const EngineMethod = Object.freeze({
@@ -20,6 +21,7 @@ export const EngineMethod = Object.freeze({
   Read: 'runs.read',
   Recover: 'runs.recover',
   Cancel: 'runs.cancel',
+  Release: 'runs.release',
   ReadConversation: 'conversations.read',
   ListConversations: 'conversations.list',
 })

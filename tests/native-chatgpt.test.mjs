@@ -187,13 +187,15 @@ describe('native scope and explicit rules', () => {
     expect(output.match(/EMAIL_one_1/g)).toHaveLength(2)
     expect(redactPaste(text, scanPaste(text, [], 'two').matches)).toContain('EMAIL_two_1')
   })
-  it('irreversibly masks complete long key formats and overlapping custom terms', () => {
+  it('masks complete long key formats by default and allows explicit deselection for false positives', () => {
     const key = 'sk-' + 'x'.repeat(500)
     const text = 'token ' + key + ' end'
     const scan = scanPaste(text, [key.slice(0, 20)])
     expect(scan.matches).toHaveLength(1)
-    expect(scan.matches[0].locked).toBe(true)
-    expect(redactPaste(text, scan.matches, [])).toBe('token [SECRET REMOVED] end')
+    expect(scan.matches[0].kind).toBe('secret')
+    expect(scan.matches[0].locked).toBe(false)
+    expect(redactPaste(text, scan.matches)).toBe('token [SECRET REMOVED] end')
+    expect(redactPaste(text, scan.matches, [])).toBe(text)
     expect(scan.matches[0]).not.toHaveProperty('original')
   })
   it('requires review for false positives and supports explicit unchecked nonsecret items', () => {
@@ -434,12 +436,12 @@ describe('paste operation privacy, identity and cancellation', () => {
     expect(third.disconnect).toHaveBeenCalled()
     expect(s.insert).not.toHaveBeenCalled()
   })
-  it('requires an explicit original action and never inserts original on review failure', async () => {
+  it('supports one-click original insertion from review and never inserts original on review failure', async () => {
     const s = setup()
     s.controller.configure(s.enabled)
     s.paste(s.event())
     const port = await s.connect()
-    port.onMessage.emit({ action: PasteReviewAction.Apply, original: true, allowOriginal: true })
+    port.onMessage.emit({ action: PasteReviewAction.Apply, original: true })
     expect(s.insert.mock.calls[0][1]).toBe('demo@example.com')
     s.browser.runtime.sendMessage.mockRejectedValueOnce(new Error('unavailable'))
     s.paste(s.event())
@@ -447,34 +449,16 @@ describe('paste operation privacy, identity and cancellation', () => {
     await Promise.resolve()
     expect(s.insert).toHaveBeenCalledTimes(1)
   })
-  it.each([{ original: true }, { selected: [] }])(
-    'requires original-sharing acknowledgement at the source for %j',
-    async (data) => {
-      const s = setup()
-      s.controller.configure(s.enabled)
-      s.paste(s.event())
-      const rejected = await s.connect()
-      rejected.onMessage.emit({ action: PasteReviewAction.Apply, ...data })
-      expect(s.insert).not.toHaveBeenCalled()
-      s.paste(s.event())
-      const allowed = await s.connect()
-      allowed.onMessage.emit({ action: PasteReviewAction.Apply, ...data, allowOriginal: true })
-      expect(s.insert.mock.calls[0][1]).toBe('demo@example.com')
-    },
-  )
-  it('requires acknowledgement when a custom identity replacement returns original', async () => {
+  it('allows explicit deselection in review, intercepts Shift+paste shortcuts, and reviews formatted rich text', async () => {
     const s = setup()
-    s.controller.configure({
-      ...s.enabled,
-      chatgptNativePasteTerms: [{ pattern: 'demo@example\\.com', flags: '', replacement: '$&' }],
-    })
+    s.controller.configure(s.enabled)
     s.paste(s.event())
     const port = await s.connect()
-    port.onMessage.emit({ action: PasteReviewAction.Apply, selected: [0] })
-    expect(s.insert).not.toHaveBeenCalled()
-  })
-  it('does not take over script-generated input and requires review for rich text', async () => {
-    const s = setup()
+    port.onMessage.emit({ action: PasteReviewAction.Apply, selected: [] })
+    expect(s.insert.mock.calls[0][1]).toBe('demo@example.com')
+    const shifted = s.event('demo@example.com', { shiftKey: true })
+    s.paste(shifted)
+    expect(shifted.preventDefault).toHaveBeenCalled()
     s.controller.configure(s.enabled)
     const script = s.event('script', { isTrusted: false })
     s.paste(script)
@@ -483,9 +467,28 @@ describe('paste operation privacy, identity and cancellation', () => {
       clipboardData: { types: ['text/plain', 'text/html'], files: [], getData: () => 'ordinary' },
     })
     s.paste(rich)
-    expect(s.insert).not.toHaveBeenCalled()
+    expect(s.insert).toHaveBeenCalledTimes(1)
+    const richPort = await s.connect()
+    expect(richPort.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ formatted: true, original: 'ordinary' }),
+    )
+    richPort.onMessage.emit({ action: PasteReviewAction.Apply, selected: [] })
+    expect(s.insert).toHaveBeenCalledWith(expect.anything(), 'ordinary')
+  })
+  it('opens review for >20k paste while blocking >200k pastes upfront', async () => {
+    const s = setup()
+    s.controller.configure(s.enabled)
+    const huge = 'x'.repeat(PASTE_LIMITS.maxReviewChars + 1)
+    s.paste(s.event(huge))
+    expect(s.browser.runtime.sendMessage).not.toHaveBeenCalled()
+    const big = 'x'.repeat(PASTE_LIMITS.chars + 1)
+    s.paste(s.event(big))
     const port = await s.connect()
-    expect(port.postMessage.mock.calls[0][0].formatted).toBe(true)
+    expect(port.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ complete: false, original: big }),
+    )
+    port.onMessage.emit({ action: PasteReviewAction.Apply, original: true })
+    expect(s.insert).toHaveBeenCalledWith(expect.anything(), big)
   })
 })
 

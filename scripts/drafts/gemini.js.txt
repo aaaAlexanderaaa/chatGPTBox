@@ -40,16 +40,6 @@ function readDocument() {
   return { meta, body: originalContent.slice(match[0].length) }
 }
 function marker(meta, name) { return '<!-- chatgptbox-' + meta.id + '-' + name + ' -->' }
-// An accidental-edit checksum, not an authentication or secrecy boundary.
-function checksum(text) {
-  let first = 2166136261, second = 3339675911
-  for (let index = 0; index < text.length; index++) {
-    const code = text.charCodeAt(index)
-    first = Math.imul(first ^ code, 16777619)
-    second = Math.imul(second ^ code, 2246822519)
-  }
-  return text.length + ':' + (first >>> 0).toString(16) + ':' + (second >>> 0).toString(16)
-}
 function pendingText(pending) {
   return '## USER\n\n' + userText(pending.query) + '\n\n## ASSISTANT (pending)\n\nUse ' + (pending.hintVersion === 1 ? 'Get' : 'Gemini Get') + ' to collect this exact request.'
 }
@@ -66,17 +56,12 @@ function validate(meta, body) {
   if (meta.pending) {
     if (!/^drafts-[a-z0-9]+-[a-z0-9]+$/.test(meta.pending.key) || !meta.pending.request || typeof meta.pending.query !== 'string')
       throw new Error('The original Gemini request is missing. Keep this note for inspection.')
-    if (span(meta, body, 'pending').text !== pendingText(meta.pending))
-      throw new Error('The pending text was edited. Keep the complete note and restore that generated block before Get; put new text in Waiting Reply or outside the history block.')
+    span(meta, body, 'pending')
   } else if (['pending:start', 'pending:end'].some((name) => body.includes(marker(meta, name)))) throw new Error('Conflicting Gemini pending controls. The complete note was kept.')
-}
-function assertManagedText(meta, body) {
-  if (meta.kind === 'conversation' && meta.historyChecksum !== checksum(span(meta, body, 'history').text))
-    throw new Error('The generated history was edited. The complete note was kept. Move your notes outside its history markers, or use List/Get in a new note before refreshing.')
 }
 function save(meta, body) {
   validate(meta, body)
-  if (meta.kind === 'conversation') meta.historyChecksum = checksum(span(meta, body, 'history').text)
+  delete meta.historyChecksum
   draft.content = '<!-- chatgptbox-document:' + encode(meta) + ' -->\n' + body
   draft.update()
 }
@@ -260,7 +245,6 @@ function send(meta, body) {
 try {
   const { meta, body } = readDocument()
   validate(meta, body)
-  assertManagedText(meta, body)
   if (ACTION === 'list') list(meta, body)
   else if (ACTION === 'get') get(meta, body)
   else if (ACTION === 'send') send(meta, body)

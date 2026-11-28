@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process'
 import { deflateSync } from 'node:zlib'
 import { fileURLToPath } from 'node:url'
 import { syncDraftsActions } from './sync-drafts-engines.mjs'
-import { syncDraftsPreview } from './sync-drafts-preview.mjs'
+import { computeDraftsPreviewInputHash, syncDraftsPreview } from './sync-drafts-preview.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const cloud = path.join(
@@ -33,26 +33,11 @@ function atomicWrite(file, content) {
   fs.renameSync(staged, file)
 }
 
-function previewInputs() {
-  const files = [
-    'scripts/sync-drafts-preview.mjs',
-    'scripts/drafts/chatgptbox-preview.source.html',
-    'package-lock.json',
-  ]
-  function visit(directory) {
-    for (const entry of fs.readdirSync(path.join(root, directory), { withFileTypes: true })) {
-      const file = path.posix.join(directory, entry.name)
-      if (entry.isDirectory()) visit(file)
-      else files.push(file)
-    }
-  }
-  visit('src/components/MarkdownRender')
-  return digest(
-    files
-      .sort()
-      .map((file) => file + '\0' + read(file))
-      .join('\0'),
-  )
+function previewNeedsRebuild(templateFile) {
+  const templatePath = path.join(root, templateFile)
+  if (!fs.existsSync(templatePath)) return true
+  const marker = `<!-- chatgptbox-preview-inputs:${computeDraftsPreviewInputHash()} -->`
+  return !fs.readFileSync(templatePath, 'utf8').includes(marker)
 }
 
 function launcher(entry) {
@@ -177,20 +162,8 @@ async function main() {
     throw new Error('请先在这台 Mac 启动 Drafts 并启用 iCloud Drive，然后重新运行更新命令。')
   fs.mkdirSync(library, { recursive: true })
   await syncDraftsActions()
-  const inputs = previewInputs()
-  let cache
-  try {
-    cache = JSON.parse(fs.readFileSync(path.join(library, 'build.json'), 'utf8'))
-  } catch {
-    /* first update */
-  }
   const templateFile = 'docs/drafts/templates/chatgptbox-preview.html'
-  if (
-    cache?.previewInputs !== inputs ||
-    !fs.existsSync(path.join(root, templateFile)) ||
-    cache.previewOutput !== digest(read(templateFile))
-  )
-    await syncDraftsPreview()
+  if (previewNeedsRebuild(templateFile)) await syncDraftsPreview()
   const assets = new Map(
     entries
       .filter((entry) => entry[1])
@@ -221,10 +194,6 @@ if (!HTMLPreview.create().show(draft.processTemplate(previewTemplate))) context.
       path.join(library, 'current.json'),
       JSON.stringify({ version: 1, revision, previousRevision: current?.revision || null }),
     )
-  atomicWrite(
-    path.join(library, 'build.json'),
-    JSON.stringify({ previewInputs: inputs, previewOutput: digest(assets.get('preview.html')) }),
-  )
   const keep = new Set([
     revision,
     current?.revision === revision ? current.previousRevision : current?.revision,

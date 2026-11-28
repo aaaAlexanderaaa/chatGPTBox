@@ -6,7 +6,7 @@ import {
 export const GROK_WEB_THREAD_SNAPSHOTS_KEY = 'grokWebThreadSnapshots'
 
 async function getBrowserStorage() {
-  const { default: Browser } = await import('webextension-polyfill')
+  const { default: Browser } = await import(/* webpackMode: "eager" */ 'webextension-polyfill')
   return Browser.storage.local
 }
 

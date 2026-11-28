@@ -1,7 +1,16 @@
 import PropTypes from 'prop-types'
 import { useMemo } from 'preact/hooks'
 import { useTranslation } from 'react-i18next'
-import { Cpu, Globe, Wrench, Sliders, Palette, ChevronRight } from 'lucide-react'
+import {
+  Cpu,
+  Globe,
+  Wrench,
+  Sliders,
+  Palette,
+  Settings,
+  Terminal,
+  ChevronRight,
+} from 'lucide-react'
 import { SettingRow, SettingSection, Divider } from './SettingComponents.jsx'
 import { SelectField } from './SelectField.jsx'
 import { SearchableSelect } from './SearchableSelect.jsx'
@@ -30,11 +39,13 @@ export function QuickSettingsTab({ config, updateConfig, openFullSettings }) {
   }
 
   const sections = [
+    { id: 'general', icon: Settings, label: t('General'), hint: t('Trigger, language, menu') },
+    { id: 'appearance', icon: Palette, label: t('Appearance'), hint: t('Theme, accents') },
     { id: 'engines', icon: Cpu, label: t('Engines'), hint: t('Providers, keys, models') },
     { id: 'behavior', icon: Sliders, label: t('Behavior'), hint: t('Generation, windows') },
     { id: 'tools', icon: Wrench, label: t('Functions'), hint: t('Manage functions and entries') },
     { id: 'sites', icon: Globe, label: t('Sites'), hint: t('Adapters, extractors') },
-    { id: 'appearance', icon: Palette, label: t('Appearance'), hint: t('Theme, accents') },
+    { id: 'advanced', icon: Terminal, label: t('Advanced'), hint: t('API bridge, backup, reset') },
   ]
 
   return (

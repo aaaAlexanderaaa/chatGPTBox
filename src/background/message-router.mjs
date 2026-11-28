@@ -61,18 +61,28 @@ import {
 export function createMessageRouter() {
   registerChatgptWebCacheMutationOwner()
   registerLocalSessionMutationOwner()
+  const isExtensionPageSender = (sender) =>
+    sender?.id === Browser.runtime.id &&
+    (sender?.url || '').startsWith(Browser.runtime.getURL(''))
+  const requireExtensionPageSender = (sender, message) => {
+    if (!isExtensionPageSender(sender)) throw new Error(message)
+  }
   const geminiSettingsCall = (method, sender, data) => {
-    if (
-      sender?.id !== Browser.runtime.id ||
-      !(sender?.url || '').startsWith(Browser.runtime.getURL(''))
+    requireExtensionPageSender(
+      sender,
+      'Gemini account checks and recovery require an extension settings page',
     )
-      throw new Error('Gemini account checks and recovery require an extension settings page')
     // Review must reconcile both the native hold and the common execution
     // lease. Calling the native service alone leaves API/MCP/Drafts blocked.
     const result =
       method === 'review'
         ? dispatchEngineRequest(
             { method: 'engine.review', payload: { engineId: 'geminiweb', query: data } },
+            sender,
+          )
+        : method === 'rebindAccount'
+        ? dispatchEngineRequest(
+            { method: 'engine.rebindAccount', payload: { engineId: 'geminiweb' } },
             sender,
           )
         : geminiWebService[method](data)
@@ -90,15 +100,13 @@ export function createMessageRouter() {
     [RuntimeMessage.GeminiWebInspect]: (_message, sender) => geminiSettingsCall('inspect', sender),
     [RuntimeMessage.GeminiWebOpen]: (_message, sender) => geminiSettingsCall('open', sender),
     [RuntimeMessage.GeminiWebReview]: (message, sender) =>
-      geminiSettingsCall('review', sender, {
-        acknowledgeUnverified: message?.data?.acknowledgeUnverified === true,
-      }),
+      geminiSettingsCall('review', sender, message?.data || {}),
+    [RuntimeMessage.GeminiWebRebindAccount]: (_message, sender) =>
+      geminiSettingsCall('rebindAccount', sender),
+    [RuntimeMessage.GeminiWebCloseIdleTabs]: (_message, sender) =>
+      geminiSettingsCall('closeIdleTabs', sender),
     [RuntimeMessage.LocalSessionMutation]: async (message, sender) => {
-      if (
-        sender?.id !== Browser.runtime.id ||
-        !(sender?.url || '').startsWith(Browser.runtime.getURL(''))
-      )
-        throw new Error('Local session mutation requires an extension page')
+      requireExtensionPageSender(sender, 'Local session mutation requires an extension page')
       try {
         return {
           ok: true,
@@ -169,7 +177,8 @@ export function createMessageRouter() {
           height: 650,
         })
     },
-    [RuntimeMessage.OpenApiServer]: async () => {
+    [RuntimeMessage.OpenApiServer]: async (_message, sender) => {
+      requireExtensionPageSender(sender, 'Opening the API Server page requires an extension page')
       const apiUrl = Browser.runtime.getURL('ApiServer.html')
       const existing = await Browser.tabs.query({ url: apiUrl })
       if (existing.length > 0) {
@@ -178,7 +187,8 @@ export function createMessageRouter() {
         await Browser.tabs.create({ url: apiUrl })
       }
     },
-    [RuntimeMessage.ApiBridgeDiagnose]: async () => {
+    [RuntimeMessage.ApiBridgeDiagnose]: async (_message, sender) => {
+      requireExtensionPageSender(sender, 'API bridge diagnostics require an extension page')
       const diagConfig = await getUserConfig()
       let chatgptTabOk = false
       if (diagConfig.chatgptTabId) {
@@ -186,11 +196,13 @@ export function createMessageRouter() {
         chatgptTabOk = !!(tab && isDedicatedChatgptProxyTabUrl(tab.url))
       }
       let canFetchChatgpt = false
-      try {
-        const r = await fetch('https://chatgpt.com/api/auth/session', { method: 'HEAD' })
-        canFetchChatgpt = r.status !== 0
-      } catch {
-        canFetchChatgpt = false
+      if (diagConfig.chatgptWebEnabled !== false) {
+        try {
+          const r = await fetch('https://chatgpt.com/api/auth/session', { method: 'HEAD' })
+          canFetchChatgpt = r.status !== 0
+        } catch {
+          canFetchChatgpt = false
+        }
       }
       return {
         chatgptTabOk,
@@ -236,32 +248,83 @@ export function createMessageRouter() {
       await refreshMenu()
     },
     [RuntimeMessage.PinTab]: async (message, sender) => {
-      let tabId
-      if (message.data.tabId) tabId = message.data.tabId
-      else tabId = sender.tab.id
+      const requestedTabId = message.data?.tabId
+      if (requestedTabId && !isExtensionPageSender(sender)) {
+        throw new Error('Pinning another tab requires an extension page')
+      }
+      const tabId = requestedTabId || sender?.tab?.id
+      if (!tabId) return
 
       await Browser.tabs.update(tabId, { pinned: true })
-      if (message.data.saveAsChatgptConfig) {
+      if (message.data?.saveAsChatgptConfig) {
+        let allowed = isExtensionPageSender(sender)
+        if (!allowed && sender?.tab?.id === tabId && sender?.tab?.url) {
+          try {
+            allowed = new URL(sender.tab.url).hostname === 'chatgpt.com'
+          } catch {
+            allowed = false
+          }
+        }
+        if (!allowed) {
+          throw new Error('Saving the ChatGPT tab requires an extension page or chatgpt.com tab')
+        }
         await setUserConfig({ chatgptTabId: tabId })
       }
     },
-    [RuntimeMessage.ChatgptWebStopConversationSync]: () =>
-      stopChatgptWebConversationCacheSyncWithFallback(),
-    [RuntimeMessage.ChatgptWebUnlockConversationSync]: () =>
-      unlockChatgptWebConversationSyncWithFallback(),
-    [RuntimeMessage.ChatgptWebHydrateConversations]: (message) =>
-      runChatgptWebConversationHydrateWithFallback(message.data || {}),
-    [RuntimeMessage.ChatgptWebStopConversationHydrate]: () =>
-      stopChatgptWebConversationHydrateWithFallback(),
-    [RuntimeMessage.ChatgptWebRetryHydrateFailure]: (message) =>
-      retryChatgptWebHydrateFailureWithFallback(message.data || {}),
-    [RuntimeMessage.ChatgptWebClearHydrateFailures]: () =>
-      clearChatgptWebHydrateFailuresWithFallback(),
-    [RuntimeMessage.ChatgptWebResetHydrateCircuit]: () =>
-      resetChatgptWebHydrateCircuitWithFallback(),
-    [RuntimeMessage.ChatgptWebReconcileHydrate]: () =>
-      reconcileChatgptWebHydrateStateWithFallback(),
-    [RuntimeMessage.ProtocolProbeRun]: () => runProtocolProbeOnOpenTabs({ trigger: 'manual' }),
+    [RuntimeMessage.ChatgptWebStopConversationSync]: (_message, sender) => {
+      requireExtensionPageSender(sender, 'ChatGPT history sync controls require an extension page')
+      return stopChatgptWebConversationCacheSyncWithFallback()
+    },
+    [RuntimeMessage.ChatgptWebUnlockConversationSync]: (_message, sender) => {
+      requireExtensionPageSender(sender, 'ChatGPT history sync controls require an extension page')
+      return unlockChatgptWebConversationSyncWithFallback()
+    },
+    [RuntimeMessage.ChatgptWebHydrateConversations]: (message, sender) => {
+      requireExtensionPageSender(
+        sender,
+        'ChatGPT history hydration controls require an extension page',
+      )
+      return runChatgptWebConversationHydrateWithFallback(message.data || {})
+    },
+    [RuntimeMessage.ChatgptWebStopConversationHydrate]: (_message, sender) => {
+      requireExtensionPageSender(
+        sender,
+        'ChatGPT history hydration controls require an extension page',
+      )
+      return stopChatgptWebConversationHydrateWithFallback()
+    },
+    [RuntimeMessage.ChatgptWebRetryHydrateFailure]: (message, sender) => {
+      requireExtensionPageSender(
+        sender,
+        'ChatGPT history hydration controls require an extension page',
+      )
+      return retryChatgptWebHydrateFailureWithFallback(message.data || {})
+    },
+    [RuntimeMessage.ChatgptWebClearHydrateFailures]: (_message, sender) => {
+      requireExtensionPageSender(
+        sender,
+        'ChatGPT history hydration controls require an extension page',
+      )
+      return clearChatgptWebHydrateFailuresWithFallback()
+    },
+    [RuntimeMessage.ChatgptWebResetHydrateCircuit]: (_message, sender) => {
+      requireExtensionPageSender(
+        sender,
+        'ChatGPT history hydration controls require an extension page',
+      )
+      return resetChatgptWebHydrateCircuitWithFallback()
+    },
+    [RuntimeMessage.ChatgptWebReconcileHydrate]: (_message, sender) => {
+      requireExtensionPageSender(
+        sender,
+        'ChatGPT history hydration controls require an extension page',
+      )
+      return reconcileChatgptWebHydrateStateWithFallback()
+    },
+    [RuntimeMessage.ProtocolProbeRun]: (_message, sender) => {
+      requireExtensionPageSender(sender, 'Protocol checks require an extension page')
+      return runProtocolProbeOnOpenTabs({ trigger: 'manual' })
+    },
   }
 
   return (message, sender) => {

@@ -90,7 +90,7 @@ None of these commit, tag, push, or publish:
 
 ```bash
 npm run release:prepare -- 4.3.6 --check-only   # validate manifests, tag, and both changelogs
-npm run docs:test && npm run docs:check && npm run lint
+npm run docs:test && npm run docs:check && npm run drafts:check && npm run lint
 npm test
 npm run build
 ```
@@ -106,7 +106,7 @@ publish from the tag:
 
 ```bash
 npm run release:prepare -- X.Y.Z
-npm run docs:test && npm run docs:check && npm run lint && npm test
+npm run docs:test && npm run docs:check && npm run drafts:check && npm run lint && npm test
 git add package.json package-lock.json src/manifest.json src/manifest.v2.json README.md README_CN.md
 git commit -m "chore: release vX.Y.Z"
 git tag "vX.Y.Z"

@@ -1,6 +1,5 @@
 // Nonsecret preferences have one owner outside the replaceable action packages.
 const SETTINGS_PATH = '/ChatGPTBox/settings.json'
-const SETTINGS_STAGE_PATH = '/ChatGPTBox/settings.pending.json'
 
 function defaultPreferences() {
   return { version: 1, baseUrl: null, modelOverride: null, includeThinking: false }
@@ -43,8 +42,7 @@ function preferencesFromSnapshot(text) {
 
 function readPreferences() {
   const text = settingsSnapshot(FileManager.createCloud())
-  if (text === null)
-    throw new Error('此设备未找到共享设置。首次使用请先运行 More → 设置 并保存；若已在其他设备配置，请等待 iCloud Drive/Drafts/ChatGPTBox/settings.json 同步并下载后重试。当前笔记已保留，未发出请求。')
+  if (text === null) return defaultPreferences()
   return preferencesFromSnapshot(text)
 }
 
@@ -54,21 +52,8 @@ function savePreferences(value, original) {
     throw new Error('共享设置已被其他操作修改。请重新打开 More → 设置 后再保存。')
   if (!fm.exists('/ChatGPTBox') && !fm.createDirectory('ChatGPTBox', '/'))
     throw new Error('无法创建共享设置目录。请确认 iCloud Drive 可写后重试。')
-  if (!fm.writeJSON(SETTINGS_STAGE_PATH, value))
-    throw new Error('共享设置暂存失败；未替换原设置。请确认 iCloud Drive 可写后重试。')
-  const staged = fm.readString(SETTINGS_STAGE_PATH)
-  if (typeof staged !== 'string' ||
-      JSON.stringify(preferencesFromSnapshot(staged)) !== JSON.stringify(value))
-    throw new Error('共享设置暂存失败；未替换原设置。请确认 iCloud Drive 可写后重试。')
-  if (settingsSnapshot(fm) !== original)
-    throw new Error('共享设置已被其他操作修改。请重新打开 More → 设置 后再保存。')
-  // Native Drafts can reject moveItem/copyItem when the destination exists,
-  // even with overwrite=true. Write the verified staged text, then read it back.
-  if (!fm.writeString(SETTINGS_PATH, staged))
-    throw new Error('无法确认共享设置已保存。请重新打开 More → 设置 检查后重试。')
-  const saved = settingsSnapshot(fm)
-  if (saved === null || JSON.stringify(preferencesFromSnapshot(saved)) !== JSON.stringify(value))
-    throw new Error('无法确认共享设置已保存。请重新打开 More → 设置 检查后重试。')
+  if (!fm.writeJSON(SETTINGS_PATH, value))
+    throw new Error('无法保存共享设置。请确认 iCloud Drive 可写后重试。')
 }
 
 function editPreferences() {
@@ -87,7 +72,7 @@ function editPreferences() {
   for (;;) {
     const prompt = Prompt.create()
     prompt.title = 'ChatGPTBox 设置'
-    prompt.message = '所有动作共用。地址留空沿用共享凭据中的地址；模型留空跟随扩展或会话。\n模型和思考显示仅用于 ChatGPT；显示思考不会改变思考强度。更换地址后，已有笔记仍绑定原网关。'
+    prompt.message = '所有动作共用。地址留空沿用共享凭据中的地址；模型留空跟随扩展或会话。\n模型和思考显示仅用于 ChatGPT；显示思考不会改变思考强度。'
     const textOptions = { autocapitalization: 'none', autocorrect: false }
     prompt.addTextField('baseUrl', '网关地址（留空沿用原地址）', fields.baseUrl, { ...textOptions, keyboard: 'URL' })
     prompt.addTextField('modelOverride', 'ChatGPT 模型（留空自动）', fields.modelOverride, textOptions)

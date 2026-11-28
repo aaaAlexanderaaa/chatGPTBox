@@ -1,7 +1,7 @@
 import PropTypes from 'prop-types'
+import Browser from 'webextension-polyfill'
 import { useTranslation } from 'react-i18next'
 import { SettingRow, SettingSection, Divider } from './SettingComponents.jsx'
-import { getSettingsCards } from '../../modules/api.mjs'
 
 function openAdvancedBridge() {
   const url = new URL(window.location.href)
@@ -10,23 +10,10 @@ function openAdvancedBridge() {
   window.location.assign(url.toString())
 }
 
-function Placeholder({ title, body, t }) {
-  return (
-    <SettingSection title={t(title)}>
-      <p className="text-xs text-muted-foreground">{t(body)}</p>
-    </SettingSection>
-  )
-}
-
-Placeholder.propTypes = {
-  title: PropTypes.string.isRequired,
-  body: PropTypes.string.isRequired,
-  t: PropTypes.func.isRequired,
-}
-
 export function GrokWebTab({ config, updateConfig }) {
   const { t } = useTranslation()
-  const Card = getSettingsCards().find((card) => card.id === 'grokweb')?.Component
+  const signedIn = config.grokWebSignedIn === true
+  const tier = config.grokWebAccountTier || ''
   const catalog = Array.isArray(config.grokWebAccountModels)
     ? config.grokWebAccountModels.filter(Boolean)
     : []
@@ -45,7 +32,30 @@ export function GrokWebTab({ config, updateConfig }) {
         title={t('Account and login')}
         description={t('Grok Web uses your grok.com session')}
       >
-        {Card ? <Card config={config} /> : null}
+        <div className="rounded-lg border border-border bg-card p-4 space-y-3">
+          <div className="flex items-center gap-3">
+            <span className="font-medium text-sm">{t('Grok (Web)')}</span>
+          </div>
+          {!signedIn ? (
+            <button
+              type="button"
+              className="text-xs px-2.5 py-1 rounded-md border border-border hover:bg-secondary"
+              onClick={() => void Browser.tabs.create({ url: 'https://grok.com/' })}
+            >
+              {t('Open grok.com to sign in')}
+            </button>
+          ) : (
+            <div className="space-y-1 text-xs text-muted-foreground">
+              <p>{t('Signed in to grok.com')}</p>
+              {tier ? (
+                <p>
+                  {t('Grok plan')}: {tier}
+                </p>
+              ) : null}
+              {catalog.length > 0 ? <p>{catalog.join(', ')}</p> : null}
+            </div>
+          )}
+        </div>
       </SettingSection>
 
       <Divider />
@@ -74,42 +84,10 @@ export function GrokWebTab({ config, updateConfig }) {
         )}
       </SettingSection>
 
-      <Divider />
-      <Placeholder
-        title="Official site history"
-        body="Not enabled yet. v1 conversations stay on grok.com and cannot be turned off."
-        t={t}
-      />
-      <Divider />
-      <Placeholder
-        title="History sync"
-        body="Not enabled yet. Local Grok list sync is not in this version."
-        t={t}
-      />
-      <Divider />
-      <Placeholder
-        title="Requests and polling"
-        body="Not enabled yet. Polling and thinking controls are not exposed for Grok."
-        t={t}
-      />
-      <Divider />
-      <Placeholder
-        title="Endpoint"
-        body="Not enabled yet. A custom grok.com base URL is not available."
-        t={t}
-      />
-      <Divider />
-      <Placeholder
-        title="Debug"
-        body="Not enabled yet. Grok request debugging is not available."
-        t={t}
-      />
-      <Divider />
-      <Placeholder
-        title="Protocol probe"
-        body="Not enabled yet. Grok protocol probe is not wired in."
-        t={t}
-      />
+      <p className="text-xs text-muted-foreground">
+        {t('Grok Web keeps conversations on grok.com and uses the default grok.com endpoint.')}
+      </p>
+
       <Divider />
       <SettingSection title={t('API Bridge')}>
         <SettingRow

@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
-const source = readFileSync(new URL('../src/content-script/index.jsx', import.meta.url), 'utf8')
+const source = readFileSync(
+  new URL('../src/content-script/chatgpt-proxy-entry.mjs', import.meta.url),
+  'utf8',
+)
 const start = source.indexOf('async function overwriteAccessToken()')
 const end = source.indexOf('\nasync function prepareForForegroundRequests()', start)
 const code = source.slice(start, end)
@@ -27,13 +30,13 @@ describe('site enhancements do not bootstrap a disabled ChatGPT provider', () =>
     expect(s.fetch).not.toHaveBeenCalled()
     expect(s.setAccessToken).not.toHaveBeenCalled()
   })
-  it('preserves explicit engine-enabled authentication and the unrelated Kimi capture', async () => {
+  it('preserves explicit engine-enabled authentication and ignores retired Kimi hosts', async () => {
     const s = await run(true)
     expect(s.fetch).toHaveBeenCalledTimes(1)
     expect(s.setAccessToken).toHaveBeenCalledWith('synthetic-only')
     const other = await run(false, 'kimi.com')
     expect(other.fetch).not.toHaveBeenCalled()
-    expect(other.setUserConfig).toHaveBeenCalledWith({ kimiMoonShotRefreshToken: 'synthetic-kimi' })
+    expect(other.setUserConfig).not.toHaveBeenCalled()
   })
 })
 

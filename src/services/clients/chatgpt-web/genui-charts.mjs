@@ -117,10 +117,31 @@ function text(value, tag, key, required = false) {
   if (typeof value !== 'string' || value.length > 256 || (required && !value)) invalid(tag, key)
   return value
 }
+const CONTENT_CHART_KEYS = new Set([
+  'data',
+  'series',
+  'axes',
+  'rows',
+  'columns',
+  'items',
+  'ticks',
+  'domain',
+  'values',
+])
+
 function keys(value, allowed, tag, property) {
   if (!isObject(value)) invalid(tag, property)
-  for (const key of Object.keys(value))
-    if (!allowed.includes(key)) throw new GenuiError('unsupported-property', tag, property)
+  for (const key of Object.keys(value)) {
+    if (key === '__proto__' || key === 'prototype' || key === 'constructor') {
+      invalid(tag, property)
+    }
+    if (!allowed.includes(key)) {
+      const prop = value[key]
+      if ((prop !== null && typeof prop === 'object') || CONTENT_CHART_KEYS.has(key)) {
+        throw new GenuiError('unsupported-property', tag, `${tag}.${property || key}`)
+      }
+    }
+  }
 }
 function number(value, range, tag, key) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < range[0] || value > range[1])

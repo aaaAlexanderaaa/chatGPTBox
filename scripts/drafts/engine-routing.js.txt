@@ -20,7 +20,7 @@ function selectEngine(original) {
   if (document) {
     meta = document.meta
     if (!meta || !/^[a-z0-9]{16,80}$/.test(meta.id) ||
-        (meta.version === 2 && (!Array.isArray(meta.controls) || !['note', 'list', 'conversation'].includes(meta.kind))) ||
+        (meta.version === 2 && !['note', 'list', 'conversation'].includes(meta.kind)) ||
         (meta.version === 3 && !['new', 'list', 'conversation'].includes(meta.kind)))
       throw new Error('Unsupported ChatGPTBox header. The complete note was kept.')
     if (meta.version === 2 && (meta.engineId === undefined || meta.engineId === 'chatgptweb')) engineId = 'chatgptweb'
@@ -68,9 +68,7 @@ function gatewaySettings() {
   return { ...preferences, baseUrl, apiToken }
 }
 
-function bufferedDraft(originalDraft, route, settings) {
-  if (route.meta?.gatewayUrl && route.meta.gatewayUrl !== settings.baseUrl)
-    throw new Error('This note belongs to a different gateway URL. Restore its original gateway configuration; the note and request identity were kept.')
+function bufferedDraft(originalDraft, route) {
   let content = route.content
   return {
     get content() { return content },
@@ -83,7 +81,7 @@ function bufferedDraft(originalDraft, route, settings) {
       if ((route.engineId === 'chatgptweb' && meta.version !== 2) ||
           (route.engineId === 'geminiweb' && (meta.version !== 3 || meta.engineId !== route.engineId)))
         throw new Error('The action returned a different engine binding. The original note was kept.')
-      meta.gatewayUrl = settings.baseUrl
+      delete meta.gatewayUrl
       const body = content.slice(match[0].length)
       const next = adapterDraftsDocument(meta, body)
       const previous = originalDraft.content
@@ -129,7 +127,7 @@ function runAction() {
   checkOperation(route, operation)
   const settings = gatewaySettings()
   if (!settings) return
-  const input = bufferedDraft(draft, route, settings)
+  const input = bufferedDraft(draft, route)
   ENGINE_ADAPTERS[route.engineId](input, settings, operation)
 }
 
