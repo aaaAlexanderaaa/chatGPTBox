@@ -15,6 +15,7 @@ import { loadOrCreateBridgeToken, timingSafeEquals } from './lib/bridge-auth.mjs
 import { isAllowedHost } from './lib/gateway-access.mjs'
 import { createTurnCallLimiter } from './lib/mcp-conversations.mjs'
 import { createEngineGateway, waitForEngineRun } from './lib/engine-gateway.mjs'
+import { projectEngineRun } from './lib/output-format.mjs'
 
 const option = (name, fallback) => {
   const index = process.argv.indexOf(`--${name}`)
@@ -75,13 +76,13 @@ const serverInstructions = [
   'This HTTP MCP connects to the user’s local ChatGPTBox gateway.',
   'ask_chatgpt starts a new, stateless ChatGPT Web conversation in the cloud; ask_engine starts a new, stateless conversation on an explicitly authorized engine; get_engine_run reads or recovers an existing run without creating a conversation.',
   'Remote engines are isolated from your local environment, repository, terminal, tools, and previous calls. Put all required problem context, facts, constraints, code excerpts, and prior findings directly in query (file paths or earlier-turn references do not supply contents).',
-  'Treat ChatGPT as a peer researcher: ask one clear, self-contained natural-language question, keep the account’s existing model/thinking/memory settings, and let it decide how to investigate and answer. Do not send trivial test probes or connectivity checks.',
-  'For ask_chatgpt only, the server appends a short text-response instruction requesting inline text and reference links without downloadable files or generated images.',
+  'Treat ChatGPT as a peer researcher: keep each call focused on one clear, self-contained natural-language question, preserve the account’s existing model/thinking/memory settings, and let it decide how to investigate and answer. For complex research, design trade-offs, or independent reviews, you are encouraged to make multiple sequential or parallel calls using distinct angles, blind framings without author bias, or separate sub-questions to surface complementary insights and counter-examples (up to 4 active calls total across ask_chatgpt and ask_engine; no server-side queuing, so wait for an active slot before sending more). Do not send trivial test probes or connectivity checks.',
+  'For ask_chatgpt only, the server appends a short response instruction requesting plain Markdown text and reference links without visual cards, interactive widgets, downloadable files, or generated images. All MCP tools return Markdown text by default, converting native HTML/GenUI blocks to Markdown when present.',
 ].join(' ')
 const chatgptTextResponseInstruction =
-  '\n\n请直接以文本回答；如有参考链接，请附上链接。请不要创建需要下载的文件或图片。'
+  '\n\n请直接以纯 Markdown 文本回答，不要使用可视化卡片或交互组件；如有参考链接，请附上链接。请不要创建需要下载的文件或图片。'
 const turnLimitDescription =
-  'At most 4 calls may run concurrently; requests above the limit fail before sending.'
+  'Supports up to 4 concurrent calls across ask_chatgpt and ask_engine; requests above 4 fail immediately with concurrency_limit rather than queuing.'
 
 const input = {
   query: z
@@ -92,21 +93,24 @@ const input = {
       'One self-contained natural-language question with all required context, facts, constraints, and code excerpts included inline. Each call starts a new, isolated conversation with no access to local files or previous calls.',
     ),
 }
-const result = (run, legacy = false) => ({
-  content: [{ type: 'text', text: run.result.content }],
-  structuredContent: legacy
-    ? {
-        conversation_id: run.result.metadata?.conversationId ?? null,
-        message_id: run.result.metadata?.messageId || run.runId,
-        thought_duration_seconds: run.result.metadata?.thoughtDurationSec ?? null,
-        status: 'completed',
-        text: run.result.content,
-        run_id: run.runId,
-        engine_id: run.engineId,
-        format: run.result.format,
-      }
-    : run,
-})
+const result = (run, legacy = false) => {
+  const projected = projectEngineRun(run, 'markdown')
+  return {
+    content: [{ type: 'text', text: projected.result.content }],
+    structuredContent: legacy
+      ? {
+          conversation_id: projected.result.metadata?.conversationId ?? null,
+          message_id: projected.result.metadata?.messageId || projected.runId,
+          thought_duration_seconds: projected.result.metadata?.thoughtDurationSec ?? null,
+          status: 'completed',
+          text: projected.result.content,
+          run_id: projected.runId,
+          engine_id: projected.engineId,
+          format: projected.result.format,
+        }
+      : projected,
+  }
+}
 const failure = (error, ack) => ({
   isError: true,
   content: [
@@ -174,7 +178,7 @@ const handler = createMcpHandler(
     server.registerTool(
       'ask_chatgpt',
       {
-        description: `Ask the user's configured ChatGPT Web in a new, isolated conversation and return its final text answer (using the account's existing model, thinking, and memory settings). Use when ChatGPT's judgment helps—not for keyword search or connectivity tests. Structured output includes thinking duration when reported. ${turnLimitDescription}`,
+        description: `Ask the user's configured ChatGPT Web in a new, isolated conversation and return its final text answer (using the account's existing model, thinking, and memory settings). Use when ChatGPT's judgment helps—not for keyword search or connectivity tests. Multiple sequential or parallel calls with distinct angles or blind framings are encouraged for complex research and reviews. Structured output includes thinking duration when reported. ${turnLimitDescription}`,
         inputSchema: z.object(input).strict(),
       },
       (args, ctx) => runTurn(ctx, 'chatgptweb', args, true),
@@ -205,9 +209,12 @@ const handler = createMcpHandler(
       },
       async (args, ctx) => {
         try {
-          const run = await (args.recover
-            ? gateway.recover(args.run_id, ctx.mcpReq.signal)
-            : gateway.read(args.run_id, ctx.mcpReq.signal))
+          const run = projectEngineRun(
+            await (args.recover
+              ? gateway.recover(args.run_id, ctx.mcpReq.signal)
+              : gateway.read(args.run_id, ctx.mcpReq.signal)),
+            'markdown',
+          )
           return { content: [{ type: 'text', text: JSON.stringify(run) }], structuredContent: run }
         } catch (error) {
           return failure(error, { runId: args.run_id })

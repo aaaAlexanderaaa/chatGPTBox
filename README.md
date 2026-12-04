@@ -229,10 +229,18 @@ configuration exports and diagnostic captures private when they contain credenti
 ### Unreleased
 
 - Simplified Gemini Web compatibility to structural contract discovery (`structural-core`) with default **4 Neon / High** (following the active page selection when omitted, or switching `low` / `medium` / `high` thinking effort per API/MCP/engine request), one-click recovery, per-run release, account rebind, and idle-tab cleanup.
+- Restored ChatGPT Web transport discovery across request-tracking and diagnostics wrappers, with identity, cancellation and single-send checks retained. The standalone ChatGPT proxy now initializes translated progress and errors itself.
+- Fixed Gemini account-pause recovery and preserved active, edited or changed tabs during cleanup and account rebinding. Releasing a completed run can clear a residual native hold after storage cleanup fails while retaining its verified result.
 - Streamlined external engine access to one toggle per engine, added `POST /runs/:runId/release`, made `Idempotency-Key` optional for ad-hoc gateway callers, aligned `npm run services` defaults to ports 18080/18081, and removed dead HTTP polling bridge code.
-- Reduced Drafts and native paste friction: Drafts uses default preferences when `settings.json` is absent, follows the active gateway URL across Mac and iPhone, removes Gemini note checksum locks, and prompts before clearing expired pending markers; native paste inserts clean plain text up to 20,000 characters directly, opens `PasteReview` for formatted rich pastes, matches, or pastes up to 200,000 characters, allows unchecking false-positive secrets, and always writes plain text.
+- Unified Drafts into five shared actions with `:c ` / `:g ` engine selection, readable note titles, shared settings, and `npm run drafts:update` after one-time initialization. Preview adds offline math, SVG and Mermaid rendering.
+- Fixed Drafts recovery of lost first-send receipts while preserving edited questions and pending identities. Reads and new sends use the current gateway URL; unresolved ChatGPT sends retain their original destination and recover through Get before Send can use another address.
+- Reduced Drafts and native paste friction: Drafts uses default preferences when `settings.json` is absent, removes Gemini note checksum locks, and prompts before clearing expired pending markers; native paste inserts clean plain text up to 20,000 characters directly, opens `PasteReview` for formatted rich pastes, matches, or pastes up to 200,000 characters, allows unchecking false-positive secrets, and always writes plain text.
 - Split ChatGPT and Grok proxy handlers into origin-scoped content scripts (`chatgpt-proxy.js`, `grok-proxy.js`), replaced `@nem035/gpt-3-encoder` with a zero-dependency token estimator, removed retired Kimi capture, guarded admin messages to extension pages, and improved keyboard navigation and dark-mode contrast.
 - Fixed ChatGPT Web native message UUID mapping and plain-text rewrite application, and added `npm run services` and the manual-dispatch [Release workflow](RELEASING.md).
+
+**Update:** reload ChatGPTBox and refresh its provider and API Server Bridge pages. Update the gateway/MCP source and restart both Node.js processes, keeping existing addresses, ports, tokens and operation records. Engines upgraded from restricted external operation grants require re-enabling **Engines → External engine access → Allow external API access**, which now grants all supported external operations, including history reads.
+
+Replace the Drafts List/Get/Send/More actions together and update Preview using the [Drafts installation guide](docs/drafts/README.md). Disable old ChatGPT/Gemini actions before sending prefixed questions; old Send treats `:g` as ordinary ChatGPT text. Keep credentials, settings, existing notes and unresolved request identities. Initialized Mac installations use `npm run drafts:update` for later updates.
 
 ### v4.3.5
 

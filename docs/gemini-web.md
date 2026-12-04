@@ -4,7 +4,7 @@ status: current
 authority: normative
 implementation: implemented
 verification_status: partial
-last_reconciled: 2026-11-28
+last_reconciled: 2026-12-01
 ---
 
 # Gemini Web
@@ -63,6 +63,9 @@ salt and a fingerprint of its native account label. Raw account labels remain
 in the website context. A later account mismatch refuses work until the user
 explicitly clicks **Rebind current account** in `Settings → Gemini Web` (available when
 no generation is active).
+Rebinding keeps the selected document's owner identity while checking the
+current account without the previous expected fingerprint. Existing native
+context and document checks still apply.
 
 The local selector `geminiweb/gemini-4-neon-high` identifies this adapter; it is
 not a Google API model ID. When a request explicitly specifies a model or
@@ -212,6 +215,9 @@ old binding, and allows new work without ever replaying the old prompt.
 Releasing an individual run clears only that run's hold and lease without
 clearing an active account pause. `Settings → Gemini Web` also provides
 `Close idle Gemini tabs` and `Rebind current account` controls.
+Account review checks native readiness separately from the saved submission
+pause. It clears the captured pause only after the native checks succeed and
+no newer pause was observed, then updates the connection's readiness.
 A check that positively fails before native preparation/submission
 does not claim an uncertain write occurred and need not create a hold.
 
@@ -247,6 +253,13 @@ while leaving their pages open for inspection.
 Missing response identity refuses automatic retirement. Exact recovery may mark
 only its own now-completed, unreserved writer as a candidate; the same fresh
 document/head checks still apply before it is closed.
+Explicit idle-tab cleanup and account-change cleanup use these same checks.
+Empty owned writers and read tabs can close after a fresh zero-turn, no-draft,
+idle check in the original document. Failed checks and failed browser closes
+retain the page. If an old history tab has an unsupported website version, the
+owner leaves it open and performs the read once in a fresh tab if that retained
+tab had previously completed a history read. Repeated failures on the fresh
+page keep the same read tab. A compatibility failure cannot prove a page empty.
 
 Gemini's successful navigation can remove the fragment used to mark a newly
 created writer. After refresh, a tracked writer may use its canonical conversation

@@ -2,7 +2,7 @@
 doc_type: guide
 status: current
 authority: guidance
-last_reconciled: 2026-11-28
+last_reconciled: 2026-12-03
 projection_of: ["docs/api-server.md", "docs/chatgpt-web-genui.md"]
 ---
 
@@ -149,9 +149,12 @@ conflicting selector before a bound note fails before HTTP and preserves it. Use
 a new note for another engine. A selector inside a reply, transcript or any other
 body line is ordinary text and cannot change engines.
 
-Notes follow your currently configured gateway address so the same conversation
-note can be opened and continued across Mac (`127.0.0.1`) and iPhone (LAN/VPN
-address) without editing note metadata.
+Reads and new sends use your current gateway address. If a ChatGPT text or photo
+send lost its acknowledgement, keep its original address for Send, or use Get
+at the new address to recover its receipt. This also applies to Mac
+(`127.0.0.1`) and iPhone (LAN/VPN) aliases. Older pending notes without a saved
+address can recover through Get. A missing operation at the new address leaves
+the original send protected; return to the original gateway to inspect it.
 
 The user selected this prefix/binding behavior on 2026-11-15. Its normative owner
 is [Drafts engine selection](../api-server.md#drafts-engine-selection).
@@ -257,6 +260,11 @@ the installed Drafts actions continue to use the same Get/Send contract.
 If an operation already has a successful acknowledgement, Send recovers it and
 leaves later edited text in Waiting Reply. Get the original answer before sending
 the edited question. If the outcome is unknown, keep the original ID instead of minting a new key.
+For a first send without a conversation ID, Get reads the original operation
+receipt before loading its exact conversation and message. It preserves any
+edited question for the next turn. Without a receipt, Get can still refresh a
+known conversation while retaining the unresolved send. A first send with no
+conversation ID keeps its note unchanged until its receipt is available.
 
 Text and photo sends share the gateway's **seven-day recovery window**. If a
 pending operation marker is older than seven days, Send prompts to confirm
@@ -374,7 +382,10 @@ and action sync are separate; download the template before offline use. See the
 
 The HTML uses `%%[[draft]]%%`, inline styles and the packaged offline script
 (ECharts + KaTeX MathML + Mermaid). Keep HTML enabled in the Markdown parser so the
-gateway's portable HTML survives. The reading view hides gateway metadata and
+gateway's portable HTML survives. Because the API gateway defaults to Markdown
+output, the Drafts Get, Send refresh, and More (older history) scripts explicitly
+request `format=safe-html` so ChatGPT GenUI cards, offline charts, and Gemini
+tables stay intact for Preview. The reading view hides gateway metadata and
 supports light/dark appearance, narrow-screen stacking, table-local scrolling
 (including nested Gemini tables), collapsible `<details>` blocks, definition
 lists (`<dl>`), task checkboxes, `<kbd>`/`<mark>`, and offline LaTeX math

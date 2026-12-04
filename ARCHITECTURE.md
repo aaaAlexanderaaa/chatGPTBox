@@ -2,7 +2,7 @@
 doc_type: architecture
 status: current
 authority: normative
-last_reconciled: 2026-11-28
+last_reconciled: 2026-12-03
 ---
 
 # ChatGPTBox architecture
@@ -49,6 +49,18 @@ session. The gateway streams or acknowledges the result according to its
 [interface contract](docs/api-server.md); an uncertain write is not silently
 replayed. The [MCP server](docs/mcp-server.md) is an additional client of this
 gateway, not an extension-internal agent runtime.
+
+ChatGPT's standalone proxy initializes its own instance of the shared
+[language owner](src/_locales/i18n.mjs) before handling translated progress or
+errors. Its isolated bundle cannot rely on the generic content script's state.
+Unknown native transports pass static single-send checks in
+[runtime-fetch-capabilities](src/services/clients/chatgpt-web/runtime-fetch-capabilities.mjs).
+Wrapper forwarding, diagnostics delegation and telemetry-only routing have
+separate validators, sharing AST inspection primitives. These checks follow
+actual imports and preserve request arguments, cancellation, response/error
+identity and the `retry: never` return path without executing candidate code.
+Guarded bindings also reject repeated initialized declarations in the same
+scope; independent nested bindings remain separate.
 
 Gemini Web uses the same provider registry and conversation Port. Its
 [background owner](src/background/gemini-web-service.mjs) coordinates dedicated

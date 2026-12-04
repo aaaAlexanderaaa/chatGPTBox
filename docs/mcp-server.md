@@ -4,7 +4,7 @@ status: current
 authority: normative
 implementation: implemented
 verification_status: partial
-last_reconciled: 2026-11-28
+last_reconciled: 2026-12-03
 ---
 
 # ChatGPTBox MCP Server
@@ -64,6 +64,12 @@ browser bridge is ready; service status and engine readiness are separate.
 - `ask_chatgpt({query})` retains its strict query-only schema, account defaults,
   context-isolation instructions and old final text/structured fields. It adds
   `run_id`, `engine_id` and result format for observation.
+
+All three MCP tools return Markdown by default: the gateway projects `safe-html`
+and GenUI answers to Markdown unless a caller explicitly opts into `safe-html`,
+and the MCP server applies the same conversion as a safeguard so `content` and
+`structuredContent` remain Markdown (`format: "markdown"`) across ChatGPT Web,
+Grok Web, and Gemini Web.
 
 A cancelled or timed-out wait can leave the original engine running. Continue
 by reading the known `run_id`, not by sending the question again. A completed run
@@ -130,9 +136,9 @@ synthetic connectivity tests. The HTTP MCP accepts the question text only;
 paths and file references do not attach or read local files, and earlier results
 are not automatically included.
 
-`ask_chatgpt` accepts only `query`. The server automatically appends this response preference to the question: "请直接以文本回答；如有参考链接，请附上链接。请不要创建需要下载的文件或图片。" Its ordinary text result contains only the final answer; `structuredContent` also contains the conversation and message IDs and `thought_duration_seconds` for diagnostics. The duration sums ChatGPT Web's reported `finished_duration_sec` values for the turn. It is `null` if ChatGPT does not report a duration; it is never inferred from the MCP call's elapsed time. The MCP server does not expose native conversation listing, continuation, or arbitrary native-turn lookup. `get_engine_run` observes only runs owned by its credential. The server generates an internal idempotency key for each dispatch; an ambiguous dispatch is reported as an error, not automatically resent.
+`ask_chatgpt` accepts only `query`. The server automatically appends this response preference to the question: "请直接以纯 Markdown 文本回答，不要使用可视化卡片或交互组件；如有参考链接，请附上链接。请不要创建需要下载的文件或图片。" Its ordinary text result contains only the final answer; `structuredContent` also contains the conversation and message IDs and `thought_duration_seconds` for diagnostics. The duration sums ChatGPT Web's reported `finished_duration_sec` values for the turn. It is `null` if ChatGPT does not report a duration; it is never inferred from the MCP call's elapsed time. The MCP server does not expose native conversation listing, continuation, or arbitrary native-turn lookup. `get_engine_run` observes only runs owned by its credential. The server generates an internal idempotency key for each dispatch; an ambiguous dispatch is reported as an error, not automatically resent.
 
-The server permits **four active generation calls across `ask_chatgpt` and `ask_engine`**. A fifth call returns a `concurrency_limit` error before sending a message to an engine. Wait for an active call to finish before retrying.
+The server permits **four active generation calls across `ask_chatgpt` and `ask_engine`** (multiple sequential or parallel calls with distinct angles or blind framings are encouraged within this limit for complex research and independent reviews). A fifth call returns a `concurrency_limit` error before sending a message to an engine rather than queuing. Wait for an active call to finish before retrying.
 
 ### Updating the advertised description
 
@@ -161,6 +167,9 @@ exact readonly recovery is bounded to once per minute and shared by the
 background owner. ChatGPT and Gemini support it; Grok reports it as unadapted.
 Missing local output, bridge reconnects, and lost acknowledgements never
 trigger another generation request.
+Idempotency keys belong to the configured gateway's ledger. Changing the gateway
+does not transfer uncertain operations or authorize replay when the new gateway
+has no record; retain the original gateway for recovery.
 
 Only a common completed run with nonempty available final content ends a call
 successfully. A stale cache, preview or same-text older question cannot do so.

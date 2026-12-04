@@ -89,9 +89,23 @@ beforeAll(async () => {
         source: 'controlled',
         availability: 'observed',
       }),
-      generate: async (_request, context) => {
+      generate: async (request, context) => {
         writes++
         await context.report({ type: 'accepted', evidence: { kind: 'controlled-native-response' } })
+        if (request.input.prompt === 'Return safe-html fixture') {
+          return {
+            outcome: 'completed',
+            submission: 'accepted',
+            finalOutput: {
+              version: 1,
+              format: 'safe-html',
+              content:
+                id === 'geminiweb'
+                  ? '<p>Gemini <strong>table</strong></p><table><tr><td>A</td><td>B</td></tr><tr><td>1</td><td>2</td></tr></table>'
+                  : '<div class="chatgptbox-genui"><h3 class="chatgptbox-genui-title">Card</h3><div class="chatgptbox-genui-text">Body</div></div>',
+            },
+          }
+        }
         return {
           outcome: 'completed',
           submission: 'accepted',
@@ -146,9 +160,56 @@ beforeAll(async () => {
   })
   await once(bridge, 'open')
   const socket = bridge
+  const genuiHtml =
+    '<div class="chatgptbox-genui"><h3 class="chatgptbox-genui-title">Card</h3><div class="chatgptbox-genui-text">Body</div></div>'
   bridge.on('message', async (raw) => {
     const frame = JSON.parse(String(raw))
+    if (frame.type === 'request') {
+      const answer = frame.command?.payload?.model?.startsWith('gemini-')
+        ? '<p>Gemini <strong>completion</strong></p>'
+        : genuiHtml
+      if (socket.readyState === 1) {
+        socket.send(
+          JSON.stringify({
+            type: 'done',
+            id: frame.id,
+            answer,
+            format: 'safe-html',
+          }),
+        )
+      }
+      return
+    }
     if (frame.type !== 'control_request') return
+    if (frame.command?.method === 'compat.control') {
+      const type = frame.command.payload?.type
+      const snapshot = {
+        conversationId: 'conv-genui',
+        pending: false,
+        message: { text: genuiHtml, rendering: { format: 'html', status: 'rendered' } },
+        messages: [
+          { role: 'user', text: 'Question' },
+          {
+            role: 'assistant',
+            text: genuiHtml,
+            rendering: { format: 'html', status: 'rendered' },
+          },
+        ],
+      }
+      const data =
+        type === 'CHATGPT_WEB_REFRESH_CONVERSATION'
+          ? {
+              conversationId: 'conv-genui',
+              pending: false,
+              text: genuiHtml,
+              conversation: snapshot,
+            }
+          : snapshot
+      if (socket.readyState === 1) {
+        socket.send(JSON.stringify({ type: 'control_response', id: frame.id, data }))
+      }
+      return
+    }
     const reply = await respond(frame)
     if (socket.readyState === 1) socket.send(JSON.stringify(reply))
   })
@@ -308,5 +369,123 @@ describe('versioned gateway → bridge → common runtime', () => {
     })
     expect(released.status).toBe(200)
     expect((await released.json()).runId).toBe(receipt.runId)
+  })
+
+  it('defaults API outputs to markdown and returns safe-html only when requested explicitly', async () => {
+    const started = await fetch(`${base}/engines/geminiweb/runs`, {
+      method: 'POST',
+      headers: { ...apiHeaders, 'Idempotency-Key': 'safe-html-projection' },
+      body: JSON.stringify(invoke('Return safe-html fixture')),
+    })
+    expect(started.status).toBe(202)
+    const { runId } = await started.json()
+    await vi.waitFor(async () => {
+      const run = await (await fetch(`${base}/runs/${runId}`, { headers: apiHeaders })).json()
+      expect(run.phase).toBe('settled')
+    })
+
+    const defaultRunRes = await fetch(`${base}/runs/${runId}`, { headers: apiHeaders })
+    expect(defaultRunRes.headers.get('x-chatgptbox-output-format')).toBe('markdown')
+    const defaultRun = await defaultRunRes.json()
+    expect(defaultRun.result).toMatchObject({
+      format: 'markdown',
+      content: 'Gemini **table**\n\n| A | B |\n| --- | --- |\n| 1 | 2 |',
+    })
+
+    const safeHtmlRunRes = await fetch(`${base}/runs/${runId}?format=safe-html`, {
+      headers: apiHeaders,
+    })
+    expect(safeHtmlRunRes.headers.get('x-chatgptbox-output-format')).toBe('safe-html')
+    expect((await safeHtmlRunRes.json()).result).toMatchObject({
+      format: 'safe-html',
+      content:
+        '<p>Gemini <strong>table</strong></p><table><tr><td>A</td><td>B</td></tr><tr><td>1</td><td>2</td></tr></table>',
+    })
+
+    const completionMd = await fetch(`${base}/v1/chat/completions`, {
+      method: 'POST',
+      headers: apiHeaders,
+      body: JSON.stringify({
+        model: 'gpt-6-thinking',
+        messages: [{ role: 'user', content: 'Card please' }],
+        stream: false,
+      }),
+    })
+    expect(completionMd.status).toBe(200)
+    expect(completionMd.headers.get('x-chatgptbox-output-format')).toBe('markdown')
+    expect((await completionMd.json()).choices[0].message.content).toBe('### Card\n\nBody')
+
+    const completionStreamMd = await fetch(`${base}/v1/chat/completions`, {
+      method: 'POST',
+      headers: apiHeaders,
+      body: JSON.stringify({
+        model: 'gemini-4-neon-high',
+        messages: [{ role: 'user', content: 'Stream please' }],
+        stream: true,
+      }),
+    })
+    expect(completionStreamMd.status).toBe(200)
+    expect(completionStreamMd.headers.get('x-chatgptbox-output-format')).toBe('markdown')
+    const sseText = await completionStreamMd.text()
+    expect(sseText).toContain('Gemini **completion**')
+    expect(sseText).not.toContain('<p>Gemini')
+
+    const completionHtml = await fetch(`${base}/v1/chat/completions`, {
+      method: 'POST',
+      headers: { ...apiHeaders, 'X-ChatGPTBox-Output-Format': 'safe-html' },
+      body: JSON.stringify({
+        model: 'gpt-6-thinking',
+        messages: [{ role: 'user', content: 'HTML please' }],
+        stream: false,
+      }),
+    })
+    expect(completionHtml.status).toBe(200)
+    expect(completionHtml.headers.get('x-chatgptbox-output-format')).toBe('safe-html')
+    expect((await completionHtml.json()).choices[0].message.content).toContain(
+      '<div class="chatgptbox-genui">',
+    )
+
+    const invalidCompletion = await fetch(`${base}/v1/chat/completions`, {
+      method: 'POST',
+      headers: apiHeaders,
+      body: JSON.stringify({
+        model: 'gpt-6-thinking',
+        messages: [{ role: 'user', content: 'Bad format' }],
+        output_format: 'html',
+      }),
+    })
+    expect(invalidCompletion.status).toBe(400)
+    expect((await invalidCompletion.json()).error.dispatched).toBe(false)
+
+    const legacyGetMd = await (
+      await fetch(`${base}/chatgpt/conversations/conv-genui`, { headers: apiHeaders })
+    ).json()
+    expect(legacyGetMd.message.text).toBe('### Card\n\nBody')
+    expect(legacyGetMd.messages[1].text).toBe('### Card\n\nBody')
+
+    const legacyGetHtml = await (
+      await fetch(`${base}/chatgpt/conversations/conv-genui?format=safe-html`, {
+        headers: apiHeaders,
+      })
+    ).json()
+    expect(legacyGetHtml.message.text).toContain('<div class="chatgptbox-genui">')
+
+    const legacyRefreshMd = await (
+      await fetch(`${base}/chatgpt/conversations/conv-genui/refresh`, {
+        method: 'POST',
+        headers: apiHeaders,
+        body: JSON.stringify({}),
+      })
+    ).json()
+    expect(legacyRefreshMd.text).toBe('### Card\n\nBody')
+
+    const legacyRefreshHtml = await (
+      await fetch(`${base}/chatgpt/conversations/conv-genui/refresh`, {
+        method: 'POST',
+        headers: apiHeaders,
+        body: JSON.stringify({ format: 'safe-html' }),
+      })
+    ).json()
+    expect(legacyRefreshHtml.text).toContain('<div class="chatgptbox-genui">')
   })
 })

@@ -202,6 +202,12 @@ function chatgpt_photos(draft, settings) {
     draft.content = '<!-- chatgptbox-document:' + controlJson(CONTROL) + ' -->\n' + body
     draft.update()
   }
+  function assertOperationGateway() {
+    if (CONTROL.gatewayUrl !== settings.baseUrl)
+      throw new Error(
+        'This pending send belongs to a different or unknown gateway address. Run Get to recover its receipt, or return to its original gateway URL before retrying. The question, photos and send ID were kept; no message was sent.',
+      )
+  }
   function assertOperationAge(operationId, onClear, options) {
     const match =
       typeof operationId === 'string' && operationId.match(/^drafts-([a-z0-9]+)-[a-z0-9]+$/)
@@ -468,6 +474,7 @@ function chatgpt_photos(draft, settings) {
           ...(MODEL_OVERRIDE ? { model: MODEL_OVERRIDE } : {}),
         },
       }
+      CONTROL.gatewayUrl = BASE_URL
       draft.content =
         (draft.content || '').trimEnd() +
         controlText('\n\n<!-- chatgptbox-photo-operation:') +
@@ -475,7 +482,6 @@ function chatgpt_photos(draft, settings) {
         ' -->\n'
       saveControlDocument()
     }
-    stagePhotoFiles(readPhotoMetadata(draft.content || ''))
     const createdAt = typeof job.createdAt === 'string' ? new Date(job.createdAt).getTime() : NaN
     if (!Number.isFinite(createdAt) || createdAt > Date.now() + 60000)
       fail(
@@ -503,6 +509,8 @@ function chatgpt_photos(draft, settings) {
         'This send is older than the gateway recovery window. Inspect the original conversation; its send ID was kept.',
       )
     }
+    assertOperationGateway()
+    stagePhotoFiles(readPhotoMetadata(draft.content || ''))
     const status = requestJson(BASE_URL + job.path, 'POST', job.request, job.id)
     if (!finishPhotoOperation(status, job)) photoStatus(status)
   }
@@ -534,7 +542,7 @@ function chatgpt_photos(draft, settings) {
           encodeURIComponent(conversationId) +
           '?force_refresh=true&think=' +
           String(includeThinking) +
-          '&user_message_id=' +
+          '&format=safe-html&user_message_id=' +
           encodeURIComponent(messageId),
         'GET',
       )
@@ -836,6 +844,12 @@ function chatgpt_project(draft, settings) {
     draft.content = '<!-- chatgptbox-document:' + controlJson(CONTROL) + ' -->\n' + body
     draft.update()
   }
+  function assertOperationGateway() {
+    if (CONTROL.gatewayUrl !== settings.baseUrl)
+      throw new Error(
+        'This pending send belongs to a different or unknown gateway address. Run Get to recover its receipt, or return to its original gateway URL before retrying. The question, photos and send ID were kept; no message was sent.',
+      )
+  }
   function assertOperationAge(operationId, onClear, options) {
     const match =
       typeof operationId === 'string' && operationId.match(/^drafts-([a-z0-9]+)-[a-z0-9]+$/)
@@ -1113,7 +1127,10 @@ function runGemini(draft, settings, ACTION) {
   function detailFor(meta, cursor) {
     let ref = meta.conversationRef || resolveConversationRef(meta.nativeConversationId)
     const suffix =
-      '?limit=' + HISTORY_PAGE_SIZE + (cursor ? '&cursor=' + encodeURIComponent(cursor) : '')
+      '?limit=' +
+      HISTORY_PAGE_SIZE +
+      '&format=safe-html' +
+      (cursor ? '&cursor=' + encodeURIComponent(cursor) : '')
     try {
       return request('/engines/' + ENGINE + '/conversations/' + encodeURIComponent(ref) + suffix)
     } catch (error) {
@@ -1249,13 +1266,17 @@ function runGemini(draft, settings, ACTION) {
           )
         save(meta, body)
       }
-      let run = request('/runs/' + encodeURIComponent(pending.runId))
+      let run = request('/runs/' + encodeURIComponent(pending.runId) + '?format=safe-html')
       if (run.engineId !== ENGINE || run.runId !== pending.runId)
         throw new Error(
           'The returned run does not match this Gemini request. The original note was kept.',
         )
       if (!run.result && run.resultAvailability === 'recoverable' && run.phase === 'settled') {
-        run = request('/runs/' + encodeURIComponent(pending.runId) + '/recover', 'POST', {})
+        run = request(
+          '/runs/' + encodeURIComponent(pending.runId) + '/recover?format=safe-html',
+          'POST',
+          {},
+        )
         if (run.engineId !== ENGINE || run.runId !== pending.runId)
           throw new Error(
             'The recovered run does not match this Gemini request. The original note was kept.',
@@ -1781,7 +1802,6 @@ function bufferedDraft(originalDraft, route) {
         throw new Error(
           'The action returned a different engine binding. The original note was kept.',
         )
-      delete meta.gatewayUrl
       const body = content.slice(match[0].length)
       const next = adapterDraftsDocument(meta, body)
       const previous = originalDraft.content

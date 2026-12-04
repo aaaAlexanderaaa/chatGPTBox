@@ -1,4 +1,5 @@
 import Browser from 'webextension-polyfill'
+import { i18nReady } from '../_locales/i18n.mjs'
 import { getUserConfig, setAccessToken } from '../config/storage.mjs'
 import { isUsingChatgptWebModel } from '../config/predicates.mjs'
 import {
@@ -27,6 +28,7 @@ async function handleChatgptProxyRequest(session, requestId) {
   const port = Browser.runtime.connect({ name: `chatgpt-proxy-response:${requestId}` })
   let providerEntered = false
   try {
+    await i18nReady
     const accessToken = await ensureChatgptAccessToken()
     if (isUsingChatgptWebModel(session)) {
       providerEntered = true
@@ -62,6 +64,7 @@ async function handleChatgptProxyControlRequest(action, payload = {}) {
     throw new Error('ChatGPT proxy control requests require an open chatgpt.com tab')
   }
 
+  await i18nReady
   const accessToken = await ensureChatgptAccessToken()
 
   switch (action) {
@@ -110,6 +113,7 @@ async function overwriteAccessToken() {
 async function prepareForForegroundRequests() {
   if (location.hostname !== 'chatgpt.com' || location.pathname === '/auth/login') return
   if ((await getUserConfig()).chatgptWebEnabled === false) return
+  await i18nReady
 
   if (isDedicatedChatgptProxyTabUrl(window.location.href)) {
     await Browser.runtime.sendMessage({

@@ -362,6 +362,37 @@ export function createGeminiWebService(deps = {}) {
   const reservedWriter = (state, tabId) =>
     holds(state).some((hold) => hold.tabId === tabId) ||
     [...activeRuns.values()].some((run) => run.tabId === tabId)
+  async function closeVerifiedIdleTab(state, entry) {
+    if (reservedWriter(state, entry.tabId) || !entry.documentId) return false
+    const tab = await browser.tabs.get(entry.tabId).catch(() => null)
+    if (!tab || tab.active || !isGeminiPage(tab.url)) return false
+    const probe = { ...entry, documentId: undefined }
+    const checked = await invoke(probe, 'inspect').catch(() => null)
+    if (checked?.accountBlocked) throw nativeError(checked, true)
+    if (
+      !checked?.ok ||
+      !checked.ready ||
+      checked.busy ||
+      checked.draft ||
+      probe.documentId !== entry.documentId
+    )
+      return false
+    const unchanged = entry.completed
+      ? entry.conversationId &&
+        entry.serverTurnId &&
+        entry.responseId &&
+        checked.conversationId === entry.conversationId &&
+        checked.serverHead === entry.serverTurnId &&
+        checked.responseHead === entry.responseId
+      : !checked.conversationId && checked.turnCount === 0
+    if (!unchanged) return false
+    const current = await browser.tabs.get(entry.tabId).catch(() => null)
+    if (!current || current.active || current.url !== tab.url) return false
+    return browser.tabs.remove(entry.tabId).then(
+      () => true,
+      () => false,
+    )
+  }
   async function reclaimFinishedWriter(state) {
     const candidates = state.tabs
       .filter(
@@ -370,28 +401,9 @@ export function createGeminiWebService(deps = {}) {
       )
       .sort((left, right) => left.completedAt - right.completedAt)
     for (const entry of candidates) {
-      if (reservedWriter(state, entry.tabId)) continue
-      const tab = await browser.tabs.get(entry.tabId).catch(() => null)
-      if (!tab || tab.active || !isGeminiPage(tab.url)) continue
-      const probe = { ...entry, documentId: undefined }
-      const checked = await invoke(probe, 'inspect').catch(() => null)
-      if (checked?.accountBlocked) throw nativeError(checked, true)
-      if (
-        !checked?.ok ||
-        !checked.ready ||
-        checked.busy ||
-        checked.draft ||
-        probe.documentId !== entry.documentId ||
-        checked.conversationId !== entry.conversationId ||
-        checked.serverHead !== entry.serverTurnId ||
-        checked.responseHead !== entry.responseId
-      )
-        continue
-      const current = await browser.tabs.get(entry.tabId).catch(() => null)
-      if (!current || current.active || current.url !== tab.url) continue
       // Only a hidden, unchanged, verified completed writer is retired. The
       // conversation remains in native history; future append revalidates it.
-      await browser.tabs.remove(entry.tabId)
+      if (!(await closeVerifiedIdleTab(state, entry))) continue
       state.tabs = state.tabs.filter((item) => item.tabId !== entry.tabId)
       return
     }
@@ -832,15 +844,17 @@ export function createGeminiWebService(deps = {}) {
         return value
       })
     }
-    const owned = rebind ? null : state.tabs.find((item) => item.tabId === tab.id)
+    const owned = [...state.tabs, ...(state.readTab ? [state.readTab] : [])].find(
+      (item) => item.tabId === tab.id,
+    )
     const result = await invoke(
-      owned
-        ? { ...owned, documentId: undefined }
-        : {
-            tabId: tab.id,
-            accountSalt: state.accountSalt,
-            accountFingerprint: rebind ? '' : state.accountFingerprint,
-          },
+      {
+        ...owned,
+        tabId: tab.id,
+        documentId: undefined,
+        accountSalt: state.accountSalt,
+        accountFingerprint: rebind ? '' : state.accountFingerprint,
+      },
       'inspect',
     )
     if (result.accountBlocked) await pauseAccount(nativeError(result))
@@ -849,17 +863,14 @@ export function createGeminiWebService(deps = {}) {
       if (!/^[a-f0-9]{64}$/.test(result.accountFingerprint || ''))
         throw new Error('The Gemini account check returned no verifiable identity.')
       accountChanged = Boolean(
-        rebind && state.accountFingerprint && state.accountFingerprint !== result.accountFingerprint,
+        rebind &&
+          state.accountFingerprint &&
+          state.accountFingerprint !== result.accountFingerprint,
       )
       if (accountChanged) {
-        // Only close idle tabs without unresolved holds; keep held tabs open on screen for user inspection.
-        const idleOldTabIds = [
-          ...state.tabs
-            .filter((item) => !reservedWriter(state, item.tabId))
-            .map((item) => item.tabId),
-          ...(state.readTab ? [state.readTab.tabId] : []),
-        ].filter((id) => id !== tab.id)
-        for (const id of idleOldTabIds) await browser.tabs.remove(id).catch(() => {})
+        for (const entry of [...state.tabs, ...(state.readTab ? [state.readTab] : [])]) {
+          if (entry.tabId !== tab.id) await closeVerifiedIdleTab(state, entry).catch(() => false)
+        }
       }
       await mutate((value) => {
         if (accountChanged) {
@@ -880,6 +891,7 @@ export function createGeminiWebService(deps = {}) {
     void _privateIdentity
     return {
       ...publicResult,
+      nativeReady: result.ok && result.ready === true,
       ready: effectiveReady,
       hold: holds(latest).length > 0,
       ...(rebind ? { accountChanged } : {}),
@@ -927,16 +939,11 @@ export function createGeminiWebService(deps = {}) {
       await mutate(async (state) => {
         const kept = []
         for (const entry of state.tabs) {
-          if (reservedWriter(state, entry.tabId)) {
-            kept.push(entry)
-            continue
-          }
-          await browser.tabs.remove(entry.tabId).catch(() => {})
-          closedCount += 1
+          if (await closeVerifiedIdleTab(state, entry)) closedCount += 1
+          else kept.push(entry)
         }
         state.tabs = kept
-        if (state.readTab && !reading) {
-          await browser.tabs.remove(state.readTab.tabId).catch(() => {})
+        if (state.readTab && (await closeVerifiedIdleTab(state, state.readTab))) {
           delete state.readTab
           closedCount += 1
         }
@@ -949,6 +956,9 @@ export function createGeminiWebService(deps = {}) {
             ? `Closed ${closedCount} idle Gemini tab(s).`
             : 'No idle Gemini tabs to close.',
       }
+    } catch (error) {
+      await pauseAccount(error)
+      throw error
     } finally {
       maintenance = false
     }
@@ -967,9 +977,7 @@ export function createGeminiWebService(deps = {}) {
   }
   async function review({ protectedRuns = [], requestId, runId, allowAccountUnpause = true } = {}) {
     if (maintenance || reading)
-      throw new Error(
-        'Wait for the active Gemini check to finish before allowing new requests.',
-      )
+      throw new Error('Wait for the active Gemini check to finish before allowing new requests.')
     const singleTarget = !!(requestId || runId)
     if (
       (requestId && activeRuns.has(requestId)) ||
@@ -983,13 +991,14 @@ export function createGeminiWebService(deps = {}) {
     maintenance = true
     try {
       const state = await stateAction((value) => value)
+      const observedPauseBeforeReview = observedAccountPause
       const idleHolds = holds(state).filter(
         (hold) => !activeRuns.has(hold.requestId) && matchesTarget(hold),
       )
       let inspectedReady = false
       if (!activeRuns.size && !singleTarget && allowAccountUnpause !== false) {
         const checked = await inspectImpl()
-        if (!checked.ok || !checked.ready)
+        if (!checked.ok || !checked.nativeReady)
           throw new Error(
             checked.message ||
               'Check Gemini, its draft and active generation before allowing new requests.',
@@ -1002,11 +1011,7 @@ export function createGeminiWebService(deps = {}) {
         const session = record.nativeRef?.session || {}
         const targetRequestId = session.geminiWebRequestId || `unconfirmed:${record.runId}`
         if (activeRuns.has(targetRequestId)) continue
-        if (
-          singleTarget &&
-          record.runId !== runId &&
-          (!requestId || targetRequestId !== requestId)
-        )
+        if (singleTarget && record.runId !== runId && (!requestId || targetRequestId !== requestId))
           continue
         if (
           targets.some(
@@ -1061,6 +1066,14 @@ export function createGeminiWebService(deps = {}) {
       let accountStillPaused = false
       await submissionAction(async () => {
         await mutate((value) => {
+          if (
+            inspectedReady &&
+            (observedAccountPause !== observedPauseBeforeReview ||
+              JSON.stringify(value.accountPause) !== JSON.stringify(state.accountPause))
+          )
+            throw new Error(
+              'Gemini reported a new account pause during review. Check its website again.',
+            )
           for (const { hold, unverified, native } of reviewed) {
             const current = value.holds[hold.requestId]
             if (native && (!current || JSON.stringify(current) !== JSON.stringify(hold)))
@@ -1097,6 +1110,7 @@ export function createGeminiWebService(deps = {}) {
         if (inspectedReady) observedAccountPause = null
         accountStillPaused = accountStillPaused || !!observedAccountPause
       })
+      if (inspectedReady) await setConfig({ geminiWebReady: !accountStillPaused })
       return { ok: true, ready: !accountStillPaused, hold: remainingHold }
     } catch (error) {
       await pauseAccount(error)
@@ -1155,16 +1169,16 @@ export function createGeminiWebService(deps = {}) {
     }
     if (!entry) entry = await createReadTab()
     let result = await invokeHydrated(entry, action, query)
-    // If a long-lived background read tab still holds an older website build,
-    // retire only that read-only tab once and retry on a fresh read tab.
+    // An unsupported document cannot prove it is still idle. Leave it open
+    // for the user and move history reads to a fresh tab once.
     if (
       reusedReadTab &&
+      state.readTab?.documentId &&
       !result.ok &&
       result.code === 'GEMINI_RUNTIME_UNSUPPORTED' &&
       result.dispatched === false &&
       result.accountBlocked !== true
     ) {
-      await browser.tabs.remove(entry.tabId).catch(() => {})
       await mutate((value) => {
         if (value.readTab?.tabId === entry.tabId) delete value.readTab
       })
@@ -1181,6 +1195,10 @@ export function createGeminiWebService(deps = {}) {
           : 'ENGINE_NOT_READY',
         result.message,
       )
+    await mutate((value) => {
+      if (value.readTab?.ownerId === entry.ownerId && value.readTab.tabId === entry.tabId)
+        value.readTab.documentId = entry.documentId
+    })
     const { accountFingerprint: _privateAccount, ok: _ok, ...data } = result
     void _privateAccount
     void _ok

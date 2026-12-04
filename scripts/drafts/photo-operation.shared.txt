@@ -122,10 +122,10 @@ function sendPhotoOperation(content, waitingReply) {
       request: { query, attachments: (metadata.images || []).map((image) => image.id), async: true,
         ...(metadata.projectId ? { project_id: metadata.projectId } : {}),
         ...(MODEL_OVERRIDE ? { model: MODEL_OVERRIDE } : {}) } }
+    CONTROL.gatewayUrl = BASE_URL
     draft.content = (draft.content || '').trimEnd() + controlText('\n\n<!-- chatgptbox-photo-operation:') + controlJson(job) + ' -->\n'
     saveControlDocument()
   }
-  stagePhotoFiles(readPhotoMetadata(draft.content || ''))
   const createdAt = typeof job.createdAt === 'string' ? new Date(job.createdAt).getTime() : NaN
   if (!Number.isFinite(createdAt) || createdAt > Date.now() + 60000)
     fail('The saved send time is invalid. Run Get or inspect the original conversation; its send ID was kept.')
@@ -144,6 +144,8 @@ function sendPhotoOperation(content, waitingReply) {
     }
     fail('This send is older than the gateway recovery window. Inspect the original conversation; its send ID was kept.')
   }
+  assertOperationGateway()
+  stagePhotoFiles(readPhotoMetadata(draft.content || ''))
   const status = requestJson(BASE_URL + job.path, 'POST', job.request, job.id)
   if (!finishPhotoOperation(status, job)) photoStatus(status)
 }
@@ -160,7 +162,7 @@ function getPhotoOperation(content, includeThinking = false) {
     const conversationId = decodeURIComponent(target[1])
     const messageId = status.operationId
     const conversation = requestJson(BASE_URL + '/chatgpt/conversations/' + encodeURIComponent(conversationId) +
-      '?force_refresh=true&think=' + String(includeThinking) + '&user_message_id=' + encodeURIComponent(messageId), 'GET')
+      '?force_refresh=true&think=' + String(includeThinking) + '&format=safe-html&user_message_id=' + encodeURIComponent(messageId), 'GET')
     const found = conversation.conversationId === conversationId && Array.isArray(conversation.messages) &&
       conversation.messages.some((message) => message.role === 'user' && message.messageId === messageId)
     if (found && finishPhotoOperation({ result: {

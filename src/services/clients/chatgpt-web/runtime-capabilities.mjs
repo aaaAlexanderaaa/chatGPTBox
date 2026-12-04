@@ -4,6 +4,7 @@ import {
   getChatgptWebFetchWrappers,
   hasCompatibleChatgptWebNativeFetch,
 } from './runtime-fetch-capabilities.mjs'
+import { shadowsGlobalFetch } from './runtime-fetch-ast.mjs'
 
 export { hasCompatibleChatgptWebNativeFetch } from './runtime-fetch-capabilities.mjs'
 
@@ -137,6 +138,7 @@ export function resolveChatgptWebRuntimeCapabilities(inspections = []) {
           : []
       })
       const fetches = modules.flatMap((module) => {
+        if (shadowsGlobalFetch(functionNode(module.source))) return []
         const wrappers = getChatgptWebFetchWrappers(module, modules)
         return Object.entries(module.functions || {})
           .filter(([, source]) => hasCompatibleChatgptWebNativeFetch(source, wrappers))

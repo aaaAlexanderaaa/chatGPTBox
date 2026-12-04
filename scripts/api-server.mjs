@@ -54,6 +54,15 @@ import {
   isGrokWebPrePostControlError,
   isGrokWebRateLimitError,
 } from '../src/services/clients/grok-web/pre-post-errors.mjs'
+import {
+  formatOutputContent,
+  projectChatgptConversationSnapshot,
+  projectChatgptRefreshResult,
+  projectChatgptTurnStatus,
+  readHeaderFormat,
+  readQueryFormat,
+  resolveOutputFormat,
+} from './lib/output-format.mjs'
 
 // ---------------------------------------------------------------------------
 // Configuration: CLI args > env vars > defaults
@@ -641,10 +650,10 @@ function handleBridgeMessage(msg) {
   if (!pending) return
 
   if (msg.type === 'chunk') {
-    pending.onChunk(msg.answer)
+    pending.onChunk(msg.answer, msg)
   } else if (msg.type === 'done') {
-    pending.onChunk(msg.answer)
-    pending.resolve(msg.answer)
+    pending.onChunk(msg.answer, msg)
+    pending.resolve(msg.answer, msg)
   } else if (msg.type === 'error') {
     stats.totalErrors++
     const error = Object.assign(
@@ -753,7 +762,7 @@ function sendControlRequestToBridge(
 // HTTP handlers
 // ---------------------------------------------------------------------------
 
-async function handleChatCompletions(req, res) {
+async function handleChatCompletions(req, res, url) {
   let body
   try {
     body = JSON.parse(await readBody(req))
@@ -779,6 +788,7 @@ async function handleChatCompletions(req, res) {
             'projectId',
             'idempotency_key',
             'idempotencyKey',
+            'output_format',
           ].includes(key),
       )
       if (unknown.length)
@@ -790,6 +800,30 @@ async function handleChatCompletions(req, res) {
       sendJson(res, 400, { error: serializeEngineError(error) })
       return
     }
+  }
+  let outputFormat
+  try {
+    outputFormat = resolveOutputFormat({
+      query: readQueryFormat(url?.searchParams),
+      header: readHeaderFormat(req.headers),
+      body: body.output_format,
+    })
+  } catch (error) {
+    res.writeHead(400, { 'Content-Type': 'application/json' })
+    res.end(
+      JSON.stringify({
+        error: {
+          message: error.message,
+          type: 'invalid_request_error',
+          code: error.code,
+          dispatched: false,
+        },
+      }),
+    )
+    return
+  }
+  if (outputFormat !== 'markdown' && body.output_format === undefined) {
+    body = { ...body, output_format: outputFormat }
   }
   const model = body.model || DEFAULT_MODEL
   const isGeminiRequest = isGeminiWebModel(model)
@@ -899,12 +933,24 @@ async function handleChatCompletions(req, res) {
   log(`Request ${completionId}: model=${model} messages=${messages.length} stream=${stream}`)
 
   // OpenAI-compatible requests must work without any gateway-specific headers.
+  res.setHeader('X-ChatGPTBox-Output-Format', outputFormat)
   const operationBegin = beginWriteOperation(req, '/v1/chat/completions', body)
   if (respondForExistingOperation(res, operationBegin, { stream, completionId, model })) return
   const operation = operationBegin.record
   res.setHeader('X-Operation-Id', operation.operationId)
   // Official OpenAI SDKs ignore JSON retryable and retry 409/5xx unless told not to.
   res.setHeader('x-should-retry', 'false')
+
+  const formatCompletionAnswer = (answer, bridgeMsg) => {
+    if (typeof answer !== 'string') return ''
+    const sourceFormat =
+      typeof bridgeMsg?.format === 'string'
+        ? bridgeMsg.format
+        : isGeminiRequest
+        ? 'safe-html'
+        : undefined
+    return formatOutputContent(answer, { sourceFormat, targetFormat: outputFormat }).content
+  }
 
   if (stream) {
     res.writeHead(200, {
@@ -983,9 +1029,9 @@ async function handleChatCompletions(req, res) {
     }, requestTimeoutMs)
 
     pendingRequests.set(requestId, {
-      onChunk(answer) {
+      onChunk(answer, bridgeMsg) {
         if (state.resolved) return
-        const nextAnswer = typeof answer === 'string' ? answer : ''
+        const nextAnswer = formatCompletionAnswer(answer, bridgeMsg)
         if (!nextAnswer) return
         if (previousAnswer && !nextAnswer.startsWith(previousAnswer)) {
           state.nonMonotonic = true
@@ -1001,14 +1047,16 @@ async function handleChatCompletions(req, res) {
           safeWrite(`data: ${JSON.stringify(chunk)}\n\n`)
         }
       },
-      resolve(answer) {
+      resolve(answer, bridgeMsg) {
         if (state.resolved) return
         if (state.nonMonotonic) {
           this.reject(new Error('ChatGPT returned a non-monotonic final stream snapshot'))
           return
         }
         try {
-          operationLedger.complete(operation, typeof answer === 'string' ? answer : previousAnswer)
+          const finalAnswer =
+            typeof answer === 'string' ? formatCompletionAnswer(answer, bridgeMsg) : previousAnswer
+          operationLedger.complete(operation, finalAnswer)
         } catch (error) {
           this.reject(error)
           return
@@ -1075,8 +1123,8 @@ async function handleChatCompletions(req, res) {
         })
 
         pendingRequests.set(requestId, {
-          onChunk(answer) {
-            state.answer = answer
+          onChunk(answer, bridgeMsg) {
+            state.answer = formatCompletionAnswer(answer, bridgeMsg)
           },
           resolve() {
             if (state.settled) return
@@ -1439,7 +1487,20 @@ async function handleChatgptConversationCreate(req, res) {
   }
 }
 
-async function handleChatgptConversationGet(conversationId, url, res) {
+async function handleChatgptConversationGet(conversationId, url, res, req) {
+  let outputFormat
+  try {
+    outputFormat = resolveOutputFormat({
+      query: readQueryFormat(url.searchParams),
+      header: readHeaderFormat(req?.headers),
+    })
+  } catch (error) {
+    sendJson(res, 400, {
+      error: { message: error.message, type: 'invalid_request_error', code: error.code },
+    })
+    return
+  }
+
   if (!isBridgeConnected()) {
     res.writeHead(503, { 'Content-Type': 'application/json' })
     res.end(
@@ -1462,8 +1523,11 @@ async function handleChatgptConversationGet(conversationId, url, res) {
       think: url.searchParams.get('think') === 'true',
       forceRefresh: url.searchParams.get('force_refresh') === 'true',
     })
-    res.writeHead(200, { 'Content-Type': 'application/json' })
-    res.end(JSON.stringify(result))
+    res.writeHead(200, {
+      'Content-Type': 'application/json',
+      'X-ChatGPTBox-Output-Format': outputFormat,
+    })
+    res.end(JSON.stringify(projectChatgptConversationSnapshot(result, outputFormat)))
   } catch (error) {
     res.writeHead(500, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify({ error: { message: error.message, type: 'server_error' } }))
@@ -1472,7 +1536,20 @@ async function handleChatgptConversationGet(conversationId, url, res) {
 
 // Normal polls read the local snapshot. An explicit recovery check reconciles
 // the exact turn with a bounded upstream GET when the live completion is lost.
-async function handleChatgptTurnStatus(conversationId, messageId, url, res) {
+async function handleChatgptTurnStatus(conversationId, messageId, url, res, req) {
+  let outputFormat
+  try {
+    outputFormat = resolveOutputFormat({
+      query: readQueryFormat(url.searchParams),
+      header: readHeaderFormat(req?.headers),
+    })
+  } catch (error) {
+    sendJson(res, 400, {
+      error: { message: error.message, type: 'invalid_request_error', code: error.code },
+    })
+    return
+  }
+
   if (!isBridgeConnected()) {
     res.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
     res.end(JSON.stringify({ error: { message: 'Extension bridge not connected' } }))
@@ -1487,18 +1564,21 @@ async function handleChatgptTurnStatus(conversationId, messageId, url, res) {
     res.writeHead(result ? 200 : 404, {
       'Content-Type': 'application/json',
       'Cache-Control': 'no-store',
+      ...(result ? { 'X-ChatGPTBox-Output-Format': outputFormat } : {}),
     })
     res.end(
       JSON.stringify(
-        result || {
-          error: {
-            code: 'turn_status_not_found',
-            message:
-              'No local turn status matches these IDs. Check the conversationId and messageId from the create or follow-up acknowledgement. If the record expired, inspect the existing conversation instead of sending a new prompt to test the connection.',
-            type: 'not_found',
-            retryable: false,
-          },
-        },
+        result
+          ? projectChatgptTurnStatus(result, outputFormat)
+          : {
+              error: {
+                code: 'turn_status_not_found',
+                message:
+                  'No local turn status matches these IDs. Check the conversationId and messageId from the create or follow-up acknowledgement. If the record expired, inspect the existing conversation instead of sending a new prompt to test the connection.',
+                type: 'not_found',
+                retryable: false,
+              },
+            },
       ),
     )
   } catch (error) {
@@ -1507,7 +1587,22 @@ async function handleChatgptTurnStatus(conversationId, messageId, url, res) {
   }
 }
 
-async function handleChatgptConversationRefresh(req, res, conversationId) {
+async function handleChatgptConversationRefresh(req, res, conversationId, url) {
+  const body = await readBodyObject(req)
+  let outputFormat
+  try {
+    outputFormat = resolveOutputFormat({
+      query: readQueryFormat(url?.searchParams),
+      header: readHeaderFormat(req.headers),
+      body: body.format,
+    })
+  } catch (error) {
+    sendJson(res, 400, {
+      error: { message: error.message, type: 'invalid_request_error', code: error.code },
+    })
+    return
+  }
+
   if (!isBridgeConnected()) {
     res.writeHead(503, { 'Content-Type': 'application/json' })
     res.end(
@@ -1522,8 +1617,6 @@ async function handleChatgptConversationRefresh(req, res, conversationId) {
     return
   }
 
-  const body = await readBodyObject(req)
-
   try {
     const result = await sendControlRequestToBridge('chatgpt_web_refresh_conversation', {
       conversationId,
@@ -1535,8 +1628,11 @@ async function handleChatgptConversationRefresh(req, res, conversationId) {
       conduitToken: body.conduitToken,
       think: body.think,
     })
-    res.writeHead(200, { 'Content-Type': 'application/json' })
-    res.end(JSON.stringify(result))
+    res.writeHead(200, {
+      'Content-Type': 'application/json',
+      'X-ChatGPTBox-Output-Format': outputFormat,
+    })
+    res.end(JSON.stringify(projectChatgptRefreshResult(result, outputFormat)))
   } catch (error) {
     res.writeHead(500, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify({ error: { message: error.message, type: 'server_error' } }))
@@ -1925,11 +2021,11 @@ async function handleHttpRequest(req, res) {
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
     res.setHeader(
       'Access-Control-Allow-Headers',
-      'Content-Type, Authorization, X-Bridge-Token, Idempotency-Key, X-Idempotency-Key, X-ChatGPTBox-Engine-Contract',
+      'Content-Type, Authorization, X-Bridge-Token, Idempotency-Key, X-Idempotency-Key, X-ChatGPTBox-Engine-Contract, X-ChatGPTBox-Output-Format',
     )
     res.setHeader(
       'Access-Control-Expose-Headers',
-      'X-Operation-Id, X-Idempotent-Replay, x-should-retry',
+      'X-Operation-Id, X-Idempotent-Replay, x-should-retry, X-ChatGPTBox-Output-Format',
     )
   }
   if (req.method === 'OPTIONS') {
@@ -2021,7 +2117,7 @@ async function handleHttpRequest(req, res) {
   } else if (url.pathname === '/v1/models' && req.method === 'GET') {
     await handleModels(res)
   } else if (url.pathname === '/v1/chat/completions' && req.method === 'POST') {
-    await handleChatCompletions(req, res)
+    await handleChatCompletions(req, res, url)
   } else if (url.pathname === '/status' && req.method === 'GET') {
     handleStatus(res)
   } else if (url.pathname === '/health' && req.method === 'GET') {
@@ -2031,18 +2127,24 @@ async function handleHttpRequest(req, res) {
   } else if (url.pathname === '/chatgpt/conversations' && req.method === 'GET') {
     await handleChatgptConversationList(url, res)
   } else if (conversationGetMatch && req.method === 'GET') {
-    await handleChatgptConversationGet(decodeRequestId(conversationGetMatch[1]), url, res)
+    await handleChatgptConversationGet(decodeRequestId(conversationGetMatch[1]), url, res, req)
   } else if (turnStatusMatch && req.method === 'GET') {
     await handleChatgptTurnStatus(
       decodeRequestId(turnStatusMatch[1]),
       decodeRequestId(turnStatusMatch[2]),
       url,
       res,
+      req,
     )
   } else if (conversationMessageMatch && req.method === 'POST') {
     await handleChatgptConversationMessage(req, res, decodeRequestId(conversationMessageMatch[1]))
   } else if (conversationRefreshMatch && req.method === 'POST') {
-    await handleChatgptConversationRefresh(req, res, decodeRequestId(conversationRefreshMatch[1]))
+    await handleChatgptConversationRefresh(
+      req,
+      res,
+      decodeRequestId(conversationRefreshMatch[1]),
+      url,
+    )
   } else if (grokRoute?.kind === 'collection' && req.method === 'GET') {
     await handleGrokConversationList(url, res)
   } else if (grokRoute?.kind === 'collection' && req.method === 'POST') {

@@ -15,7 +15,7 @@ function fail(message) {
   throw new Error(message)
 }
 
-function requestJson(url, method, body) {
+function requestJson(url, method, body, allowMissing = false) {
   const http = HTTP.create()
   const request = {
     url,
@@ -33,6 +33,7 @@ function requestJson(url, method, body) {
   }
 
   const response = http.request(request)
+  if (allowMissing && response.statusCode === 404) return null
 
   const payload = response.responseData || {}
   const serverMessage =
@@ -164,6 +165,39 @@ function resolveConversationTarget(content) {
   }
 
   fail('Check one conversation from the list, or run Get on an already opened conversation')
+}
+
+// A changed/unknown address may observe the original key but cannot replay it.
+// First sends have no conversation ID until this exact receipt is recovered.
+function recoverTextOperationTarget(content) {
+  const newOperation = content.match(controlRegex(/\n?<!-- chatgptbox-new-operation:([^ ]+)(?: (\{.*\}))? -->\n?/))
+  const waiting = findWaitingReply(content)
+  const key = newOperation?.[1] || waiting?.metadata.operationId
+  if (!key || (!newOperation && CONTROL.gatewayUrl === BASE_URL)) return null
+  const request = newOperation ? JSON.parse(newOperation[2] || 'null') : waiting.metadata.operationRequest
+  if (!request || typeof request.query !== 'string' || !request.query.trim())
+    fail('The original send request is missing. Keep the note and its send ID, and inspect the original conversation.')
+  const status = requestJson(BASE_URL + '/chatgpt/operations/' + encodeURIComponent(key), 'GET', null, !!waiting)
+  // A known conversation remains readable even when its operation is unknown.
+  // The existing target/render path retains the frozen key and request.
+  if (waiting && status?.phase !== 'accepted') return null
+  const receipt = status?.result
+  if (status?.phase !== 'accepted' || !receipt ||
+      typeof receipt.conversationId !== 'string' || !receipt.conversationId.trim() ||
+      typeof receipt.messageId !== 'string' || !receipt.messageId.trim())
+    fail('The original send has no confirmed receipt yet. Its request and ID were kept; run Get again later or check the original gateway.')
+  if ((waiting && receipt.conversationId !== waiting.metadata.conversationId) ||
+      (typeof receipt.query === 'string' && receipt.query !== request.query))
+    fail('The receipt does not match the original conversation or question. The note and send ID were kept.')
+  const edited = waiting ? waiting.query : photoPrompt(content, null).replace(newOperation[0].trim(), '').trim()
+  const anchor = { messageId: receipt.messageId, query: request.query, sentAt: receipt.createdAt || '' }
+  return {
+    conversationId: receipt.conversationId,
+    draftReply: edited === request.query ? '' : edited,
+    metadata: { conversationId: receipt.conversationId },
+    anchor,
+    forceRefresh: true,
+  }
 }
 
 function section(title, body) {
@@ -403,10 +437,12 @@ try {
     const photoMetadata = PHOTO_METADATA_RE.test(draft.content || '')
       ? readPhotoMetadata(draft.content)
       : null
-    const target = resolveConversationTarget(draft.content || '')
+    const recovered = recoverTextOperationTarget(draft.content || '')
+    const target = recovered || resolveConversationTarget(draft.content || '')
     const pendingMessageId = target.anchor ? target.anchor.messageId : ''
     const query = [
       'think=' + String(INCLUDE_THINKING),
+      'format=safe-html',
       target.forceRefresh ? 'force_refresh=true' : '',
       // Anchor the snapshot to the turn being awaited. Without it the snapshot
       // describes the previous answer for as long as this one is still generating.
@@ -424,6 +460,8 @@ try {
           query,
         'GET',
       )
+    if (recovered && payload.conversationId !== target.conversationId)
+      fail('The returned conversation does not match the recovered receipt. The note and send ID were kept.')
     if (
       target.anchor &&
       !target.anchor.query &&

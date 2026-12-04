@@ -41,9 +41,20 @@ export function createEngineGateway({ baseUrl, token, fetchImpl = fetch }) {
         signal,
         key,
       }),
-    read: (runId, signal) => request(`/runs/${encodeURIComponent(runId)}`, { signal }),
-    recover: (runId, signal) =>
-      request(`/runs/${encodeURIComponent(runId)}/recover`, { body: {}, signal }),
+    read: (runId, signal, { format } = {}) =>
+      request(
+        `/runs/${encodeURIComponent(runId)}${
+          format ? `?format=${encodeURIComponent(format)}` : ''
+        }`,
+        { signal },
+      ),
+    recover: (runId, signal, { format } = {}) =>
+      request(
+        `/runs/${encodeURIComponent(runId)}/recover${
+          format ? `?format=${encodeURIComponent(format)}` : ''
+        }`,
+        { body: {}, signal },
+      ),
     release: (runId, signal) =>
       request(`/runs/${encodeURIComponent(runId)}/release`, { body: {}, signal }),
   }

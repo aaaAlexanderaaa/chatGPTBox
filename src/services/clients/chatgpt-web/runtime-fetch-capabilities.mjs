@@ -1,116 +1,20 @@
-import { parse } from 'acorn'
+import {
+  functionNode,
+  visit,
+  identifier,
+  member,
+  terms,
+  unboundCallee,
+  hasDynamicCode,
+  mutatesScoped,
+  shadowsGlobalFetch,
+} from './runtime-fetch-ast.mjs'
 
-export function functionNode(source) {
-  try {
-    const node = parse(`(${source})`, { ecmaVersion: 'latest' }).body[0].expression
-    return ['FunctionExpression', 'ArrowFunctionExpression'].includes(node.type) ? node : null
-  } catch {
-    try {
-      return parse(`({${source}})`, { ecmaVersion: 'latest' }).body[0].expression.properties[0]
-        .value
-    } catch {
-      return null
-    }
-  }
-}
+export { functionNode, visit } from './runtime-fetch-ast.mjs'
+export { getChatgptWebFetchWrappers } from './runtime-fetch-wrapper.mjs'
 
-export function visit(node, callback, descendFunctions = true) {
-  if (!node || typeof node !== 'object') return
-  if (Array.isArray(node)) {
-    node.forEach((child) => visit(child, callback, descendFunctions))
-    return
-  }
-  if (typeof node.type !== 'string') return
-  callback(node)
-  if (!descendFunctions && /Function/.test(node.type)) return
-  for (const value of Object.values(node)) {
-    if (value && typeof value === 'object') visit(value, callback, descendFunctions)
-  }
-}
-
-function identifier(node, name) {
-  return node?.type === 'Identifier' && node.name === name
-}
-
-function member(node, object, property) {
-  return (
-    node?.type === 'MemberExpression' &&
-    identifier(node.object, object) &&
-    (node.computed ? node.property?.value : node.property?.name) === property
-  )
-}
-
-function terms(node, operator) {
-  return node?.type === 'LogicalExpression' && node.operator === operator
-    ? [...terms(node.left, operator), ...terms(node.right, operator)]
-    : [node]
-}
-
-function unboundCallee(node) {
-  return node?.type === 'SequenceExpression' &&
-    node.expressions.length === 2 &&
-    node.expressions[0].value === 0
-    ? node.expressions[1]
-    : node
-}
-
-function hasDynamicCode(node) {
-  let found = false
-  visit(node, (entry) => {
-    if (found) return
-    if (
-      entry.type === 'WithStatement' ||
-      entry.type === 'ImportExpression' ||
-      (entry.type === 'CallExpression' && identifier(entry.callee, 'eval')) ||
-      (entry.type === 'NewExpression' && identifier(entry.callee, 'Function'))
-    ) {
-      found = true
-    }
-  })
-  return found
-}
-
-// Recognize imported fetch wrappers (such as ChatGPT's request-tracking helper)
-// without pinning OpenAI's internal telemetry implementation details.
-export function getChatgptWebFetchWrappers(module, modules) {
-  const factory = functionNode(module.source)
-  const loader = factory?.params?.[2]?.name
-  if (!loader) return []
-  const bindings = (factory.body?.body || [])
-    .flatMap((node) => node.declarations || [])
-    .filter(
-      (node) =>
-        node.id?.type === 'Identifier' &&
-        node.init?.type === 'CallExpression' &&
-        identifier(node.init.callee, loader) &&
-        node.init.arguments.length === 1 &&
-        typeof node.init.arguments[0].value === 'string',
-    )
-  return bindings.flatMap((binding) => {
-    const dependency = modules.find((entry) => entry.id === binding.init.arguments[0].value)
-    if (!dependency) return []
-    return Object.entries(dependency.functions || {})
-      .filter(([, source]) => {
-        const fn = functionNode(source)
-        if (!fn || fn.params.length < 2 || hasDynamicCode(fn)) return false
-        let referencesFetch = false
-        visit(fn.body, (node) => {
-          if (node.type === 'Identifier' && node.name === 'fetch') referencesFetch = true
-        })
-        return referencesFetch
-      })
-      .map(([name, source]) => ({
-        object: binding.id.name,
-        property: name,
-        module: dependency.id,
-        export: name,
-        source,
-      }))
-  })
-}
-
-// Only expressions that execute on every path to the first request confirm
-// pre-request identity and assertion checks.
+// Only expressions that execute on every path to the first request can prove
+// identity/assertion checks. In particular, a loop body or an if branch cannot.
 function eager(node, callback) {
   if (!node || typeof node !== 'object' || /Function/.test(node.type || '')) return
   callback(node)
@@ -121,7 +25,7 @@ function eager(node, callback) {
   } else if (node.type === 'ForOfStatement' || node.type === 'ForInStatement') {
     eager(node.right, callback)
   } else if (/^(?:For|While|DoWhile|Switch|Try)Statement$/.test(node.type)) {
-    // Skip conditional/loop/try bodies.
+    // No evidence is inferred from paths that may not execute or may catch errors.
   } else {
     for (const value of Object.values(node)) {
       if (Array.isArray(value)) value.forEach((child) => eager(child, callback))
@@ -136,7 +40,8 @@ export function hasCompatibleChatgptWebNativeFetch(source, wrappers = []) {
     !fn?.async ||
     fn.params.length < 4 ||
     fn.params.slice(0, 4).some((parameter) => parameter.type !== 'Identifier') ||
-    hasDynamicCode(fn)
+    hasDynamicCode(fn) ||
+    shadowsGlobalFetch(fn)
   )
     return false
   const options = fn.params[1].name
@@ -157,7 +62,12 @@ export function hasCompatibleChatgptWebNativeFetch(source, wrappers = []) {
       node.init?.type === 'AwaitExpression' &&
       isRequest(node.init.argument),
   )
-  if (!first || calls[0] !== first.init.argument) return false
+  if (
+    !first ||
+    calls[0] !== first.init.argument ||
+    !fn.body.body.some((statement) => statement.declarations?.includes(first))
+  )
+    return false
   const response = first.id.name
   const flag = nodes.find(
     (node) =>
@@ -170,7 +80,8 @@ export function hasCompatibleChatgptWebNativeFetch(source, wrappers = []) {
             (term.right?.value === 'never' && member(term.left, options, 'retry'))),
       ),
   )
-  if (!flag?.id?.name) return false
+  if (!flag?.id?.name || !fn.body.body.some((statement) => statement.declarations?.includes(flag)))
+    return false
   const stop = fn.body.body.find(
     (node) =>
       node.type === 'IfStatement' &&
@@ -179,9 +90,32 @@ export function hasCompatibleChatgptWebNativeFetch(source, wrappers = []) {
       node.consequent?.type === 'ReturnStatement' &&
       identifier(node.consequent.argument, response),
   )
-  if (!stop || flag.end > stop.start || calls.slice(1).some((call) => call.start < stop.end)) {
+  if (
+    !stop ||
+    flag.end > stop.start ||
+    calls.slice(1).some((call) => call.start < stop.end) ||
+    mutatesScoped(fn.body, new Set([options, flag.id.name, response]), {
+      initializers: new Set([first, flag]),
+      before: stop.end,
+    })
+  )
     return false
+  const requestCallees = new Set(calls.map((call) => unboundCallee(call.callee)))
+  let escapedRequest = false
+  for (const statement of fn.body.body.filter((entry) => entry.start < stop.end)) {
+    // Includes nested callbacks and aliases: the request must occur at one of
+    // the verified call sites, not in a closure skipped by outer-flow analysis.
+    visit(statement, (node) => {
+      if (
+        (identifier(node, 'fetch') ||
+          ['window', 'globalThis', 'self'].some((name) => member(node, name, 'fetch')) ||
+          wrappers.some((wrapper) => member(node, wrapper.object, wrapper.property))) &&
+        !requestCallees.has(node)
+      )
+        escapedRequest = true
+    })
   }
+  if (escapedRequest) return false
   const before = []
   for (const statement of fn.body.body) {
     if (statement.start > first.start) break
@@ -204,6 +138,17 @@ export function hasCompatibleChatgptWebNativeFetch(source, wrappers = []) {
       : before.find(
           (node) => node.type === 'VariableDeclarator' && identifier(node.id, input?.name),
         )?.init
+  if (
+    nodes.some(
+      (node) =>
+        node.start < first.start &&
+        node.type === 'AssignmentExpression' &&
+        ((input?.type === 'Identifier' &&
+          (identifier(node.left, input.name) || member(node.left, input.name, 'signal'))) ||
+          identifier(node.left, assertion)),
+    )
+  )
+    return false
   const passesSignal = inputObject?.properties?.some(
     (node) =>
       node.type === 'Property' &&

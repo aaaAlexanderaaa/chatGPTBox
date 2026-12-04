@@ -606,11 +606,11 @@ export function createEngineRuntime({
       )
     if (record.phase !== 'settled')
       throw new EngineError('ENGINE_BUSY', 'Only settled unresolved runs can be released.')
-    if (record.resolved) return snapshot(record)
     const { adapter } = entry(record.engineId)
     if (adapter.releaseRun) {
       await adapter.releaseRun(copy(record), { config: await config() })
     }
+    if (record.resolved) return snapshot(record)
     const updated = await store.transaction((draft) => {
       const current = draft.protections[runId]
       if (!current)
@@ -620,7 +620,10 @@ export function createEngineRuntime({
       current.disposition = { at: now(), kind: 'caller-released' }
       current.updatedAt = now()
       current.revision += 1
-      if (current.conversationRef && draft.bindings[current.conversationRef]?.pendingRunId === runId)
+      if (
+        current.conversationRef &&
+        draft.bindings[current.conversationRef]?.pendingRunId === runId
+      )
         delete draft.bindings[current.conversationRef]
       store.releaseLeases(draft, runId)
       return current

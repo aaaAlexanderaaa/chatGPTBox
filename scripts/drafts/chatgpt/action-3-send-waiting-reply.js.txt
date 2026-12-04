@@ -32,6 +32,7 @@ function requestJson(url, method, body, idempotencyKey) {
       return null
     }
   }
+  if (idempotencyKey) assertOperationGateway()
   const http = HTTP.create()
   const request = {
     url,
@@ -146,6 +147,7 @@ function prepareNewConversationOperation(content, requestBody) {
   }
 
   const operationId = makeOperationId()
+  CONTROL.gatewayUrl = BASE_URL
   draft.content =
     content.trim() +
     controlText('\n\n<!-- chatgptbox-new-operation:') +
@@ -168,6 +170,7 @@ function persistWaitingReplyOperation(content, waitingReply, requestBody) {
     )
   if (waitingReply.metadata.operationId) return waitingReply.metadata.operationId
   const operationId = makeOperationId()
+  CONTROL.gatewayUrl = BASE_URL
   const nextMetadata = { ...waitingReply.metadata, operationId, operationRequest: requestBody }
   draft.content = content.replace(
     WAITING_REPLY_START_RE,
@@ -622,6 +625,7 @@ try {
           preferResume: false,
           resumeTimeoutMs: 10_000,
           think: INCLUDE_THINKING,
+          format: 'safe-html',
         },
       )
       const refreshedConversation = refreshPayload.conversation || refreshPayload

@@ -78,6 +78,7 @@ describe('MCP HTTP conversation flow', () => {
     let recoveryReads = 0
     let bridgeFailures = 0
     let refuseStatusReads = false
+    let runResultOverride = null
     const createdBodies = []
     const gateway = http.createServer(async (req, res) => {
       if (req.headers.authorization !== 'Bearer gateway-test-token') {
@@ -124,7 +125,7 @@ describe('MCP HTTP conversation flow', () => {
           resultAvailability: missingLocalTurn && !recovering ? 'recoverable' : 'available',
         }
         if (!holdTurns && statusReads >= 3 && (!missingLocalTurn || recovering))
-          run.result = {
+          run.result = runResultOverride || {
             version: 1,
             format: 'markdown',
             content: 'Final answer',
@@ -298,7 +299,7 @@ describe('MCP HTTP conversation flow', () => {
       operation: 'generation.start',
       input: {
         prompt:
-          'Research something\n\n请直接以文本回答；如有参考链接，请附上链接。请不要创建需要下载的文件或图片。',
+          'Research something\n\n请直接以纯 Markdown 文本回答，不要使用可视化卡片或交互组件；如有参考链接，请附上链接。请不要创建需要下载的文件或图片。',
       },
       extensions: { chatgptweb: { historyDisabled: false } },
     })
@@ -394,5 +395,41 @@ describe('MCP HTTP conversation flow', () => {
       },
     })
     expect(creates).toBe(10)
+
+    refuseStatusReads = false
+    missingLocalTurn = false
+    runResultOverride = {
+      version: 1,
+      format: 'safe-html',
+      content:
+        '<div class="chatgptbox-genui"><h3 class="chatgptbox-genui-title">Summary</h3><div class="chatgptbox-genui-table-scroll"><table><thead><tr><th>Key</th><th>Value</th></tr></thead><tbody><tr><td>Status</td><td>OK</td></tr></tbody></table></div></div>',
+      metadata: {
+        conversationId: 'conversation-genui',
+        messageId: 'message-genui',
+        thoughtDurationSec: 5,
+      },
+    }
+    const genuiRes = await callTool(12, 'ask_chatgpt', { query: 'Summarize status' })
+    expect(genuiRes.isError).not.toBe(true)
+    expect(genuiRes.content[0].text).toBe(
+      '### Summary\n\n| Key | Value |\n| --- | --- |\n| Status | OK |',
+    )
+    expect(genuiRes.structuredContent).toMatchObject({
+      format: 'markdown',
+      text: '### Summary\n\n| Key | Value |\n| --- | --- |\n| Status | OK |',
+    })
+
+    runResultOverride = {
+      version: 1,
+      format: 'safe-html',
+      content: '<p>Gemini <strong>markdown</strong> output</p><ul><li>One</li><li>Two</li></ul>',
+      metadata: { conversationId: 'c_gemini', messageId: 'run-1' },
+    }
+    const readRunRes = await callTool(13, 'get_engine_run', { run_id: 'run-1' })
+    expect(readRunRes.isError).not.toBe(true)
+    expect(readRunRes.structuredContent.result).toMatchObject({
+      format: 'markdown',
+      content: 'Gemini **markdown** output\n\n- One\n- Two',
+    })
   }, 30_000)
 })

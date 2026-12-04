@@ -4,7 +4,7 @@ status: current
 authority: normative
 implementation: implemented
 verification_status: partial
-last_reconciled: 2026-11-28
+last_reconciled: 2026-12-03
 ---
 
 # API Server Bridge
@@ -79,7 +79,14 @@ have `nextCursor`; every page still checks the current native head.
 A receipt confirms local registration, not provider acceptance. Only
 `phase: settled`, `outcome: completed` and an available `result` permit a success
 body. `preview` never substitutes for a final answer. Results include format
-and version; supported native HTML/GenUI remains intact. Final bodies are bounded
+and version. The extension runtime retains supported native HTML/GenUI internally;
+HTTP API endpoints default to `markdown` output (converting native `safe-html`
+and embedded GenUI widgets to Markdown while leaving surrounding Markdown and
+code fences intact). Clients that render portable HTML, such as Drafts Preview,
+must opt in explicitly with `?format=safe-html` (or `X-ChatGPTBox-Output-Format: safe-html`,
+JSON body `format: "safe-html"` on `/runs/:runId/recover` and `/chatgpt/conversations/:id/refresh`,
+or `output_format: "safe-html"` on `/v1/chat/completions`). Invalid or conflicting
+format values return `400` without dispatching a write. Final bodies are bounded
 in memory (30 finished runs); durable metadata and protected identities are
 separate. After a worker restart, reads report unknown or recoverable state,
 not a fresh execution. Unsupported recovery returns a typed capability error.
@@ -109,7 +116,7 @@ npm run api-server
 5. Copy the `Bridge token` the server prints on startup into the `Bridge token` field on the bridge page.
 6. Read the separate API token from `~/.chatgptbox/gateway-api-token` and configure your HTTP client to send `Authorization: Bearer <API token>`.
    Paste the same API token into the bridge page's `API token` field so its Server Health and ChatGPT Conversations panels can make authenticated HTTP requests.
-7. In `Engines → External engine access`, toggle `Allow external API access` for each web engine you want to expose. Existing bridge-enabled configurations keep their prior enabled engines.
+7. In `Engines → External engine access`, toggle `Allow external API access` for each web engine you want to expose. Upgrades retain full external grants. Engines with an older restricted operation list require you to enable this toggle again because it now grants all supported external operations, including private history reads.
 8. Keep the bridge page open.
 9. Sign in to the websites of the web engines you want to use. The default examples below use ChatGPT Web.
 
@@ -252,8 +259,13 @@ HTTP and keeps the original note. A bound conversation cannot change engines.
 Use a new note for another engine. List accepts an empty/selector-only note or
 an existing generated list; it cannot overwrite a conversation or unsent text.
 Version 2 itself remains the implicit ChatGPT binding, without a new required
-field. Existing notes follow the currently configured gateway URL so the same
-note works seamlessly across Mac (`127.0.0.1`) and iPhone (LAN/VPN address).
+field. Reads and new operations follow the currently configured gateway URL.
+An unresolved ChatGPT text or photo send retains its original `gatewayUrl` with
+its frozen key and request. Send can replay that key only at the saved address;
+a different or missing address permits observation through Get. This includes
+Mac (`127.0.0.1`) and iPhone (LAN/VPN) aliases until Get recovers the original
+receipt. The URL records the destination, not a durable gateway identity; keep
+the original gateway ledger when changing processes or addresses.
 
 On 2026-11-16 the user requested readable note beginnings and a single command
 for frequent updates after initialization. New saves put the document's versioned
@@ -305,9 +317,10 @@ must be entered once in the settings window. Import the common network actions
 together so an older copy cannot ignore the shared preferences.
 
 Opening, cancelling or saving settings makes no HTTP request and never changes
-the current note, its engine binding or frozen pending request. Existing notes
-follow the currently configured gateway URL so the same note works across Mac
-(`127.0.0.1`) and iPhone (LAN/VPN address). Changing model or display
+the current note, its engine binding or frozen pending request. Reads and new
+operations use the configured URL; unresolved ChatGPT sends retain the address
+restriction described in [Drafts engine selection](#drafts-engine-selection).
+Changing model or display
 preferences does not change a saved operation's original payload or key;
 Get/recovery continue to use the adapter's existing recovery semantics.
 
@@ -465,6 +478,7 @@ OpenAI-compatible chat completions endpoint.
 - Requires a non-empty `messages` array
 - Defaults to model `gpt-6-thinking` with `xhigh` thinking effort (sent as `max` for Chat Thinking) if `model` and effort are omitted. Explicit per-request overrides are preserved. Chat GPT-6 Pro is `gpt-6-pro` (quota-limited); Work / TPP uses `gpt-6-astra-wm` and other `*-wm` slugs.
 - Accepts `reasoning_effort` or `thinking_effort` per request with `min`, `standard`, `extended`, `xhigh`, or `max`; both are forwarded as ChatGPT Web `thinking_effort`
+- Returns `markdown` by default across ChatGPT Web, Grok Web, and Gemini Web, converting native `safe-html` and GenUI widgets to Markdown; opt into `safe-html` explicitly with `?format=safe-html`, `X-ChatGPTBox-Output-Format: safe-html`, or body `output_format: "safe-html"`. The response sets `X-ChatGPTBox-Output-Format` to the applied projection format.
 - ChatGPT model slugs pass through to ChatGPT's backend, including `auto` and new model slugs not yet in the extension's local config. Explicit Grok and Gemini selectors route to their own adapters.
 
 Minimal request:
@@ -563,6 +577,13 @@ The protocol contract is:
   optional `Idempotency-Key`; when supplied, the same key and payload return the recorded result or
   uncertain state without contacting the web provider again. The Drafts actions always persist and
   send an `Idempotency-Key` before HTTP submission.
+- Keys are scoped to the gateway's own ledger. A missing key at another gateway
+  does not prove that the original request was unsent. Drafts Get can recover a
+  text send by reading `/chatgpt/operations/:key` and then the exact conversation
+  and message from its accepted receipt, including a first send with no saved
+  conversation ID. Missing or ambiguous receipts preserve the saved key, request
+  and user text; Get can still observe a known follow-up conversation. They do
+  not authorize a new write.
 - A separate retry of a standard request is a new request and cannot be safely deduplicated by the
   gateway. Standard clients should decide explicitly whether to retry an `ambiguous_dispatch` error.
 
@@ -719,6 +740,7 @@ Optional query parameters:
 - `assistant_message_id`
 - `think`
 - `force_refresh`
+- `format` (`markdown` by default; pass `format=safe-html` or header `X-ChatGPTBox-Output-Format: safe-html` for portable GenUI/HTML output used by Drafts Preview)
 
 Example:
 
@@ -876,6 +898,7 @@ Optional JSON body:
 - `conduitToken` (`X-Conduit-Token`; required for HTTP resume)
 - `resumeTimeoutMs` (clamped; thinking turns need much more than 10s)
 - `think`
+- `format` (`markdown` by default; pass `"safe-html"` in the body, `?format=safe-html`, or header `X-ChatGPTBox-Output-Format: safe-html` for portable GenUI/HTML output)
 
 Example:
 

@@ -85,7 +85,7 @@ function resolveConversationRef(nativeConversationId) {
 }
 function detailFor(meta, cursor) {
   let ref = meta.conversationRef || resolveConversationRef(meta.nativeConversationId)
-  const suffix = '?limit=' + HISTORY_PAGE_SIZE + (cursor ? '&cursor=' + encodeURIComponent(cursor) : '')
+  const suffix = '?limit=' + HISTORY_PAGE_SIZE + '&format=safe-html' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : '')
   try {
     return request('/engines/' + ENGINE + '/conversations/' + encodeURIComponent(ref) + suffix)
   } catch (error) {
@@ -154,10 +154,10 @@ function get(meta, body, older = false) {
       if (!pending.runId) throw new Error('Submission is still unconfirmed. The original request was kept; no resubmission occurred.')
       save(meta, body)
     }
-    let run = request('/runs/' + encodeURIComponent(pending.runId))
+    let run = request('/runs/' + encodeURIComponent(pending.runId) + '?format=safe-html')
     if (run.engineId !== ENGINE || run.runId !== pending.runId) throw new Error('The returned run does not match this Gemini request. The original note was kept.')
     if (!run.result && run.resultAvailability === 'recoverable' && run.phase === 'settled') {
-      run = request('/runs/' + encodeURIComponent(pending.runId) + '/recover', 'POST', {})
+      run = request('/runs/' + encodeURIComponent(pending.runId) + '/recover?format=safe-html', 'POST', {})
       if (run.engineId !== ENGINE || run.runId !== pending.runId) throw new Error('The recovered run does not match this Gemini request. The original note was kept.')
     }
     if (run.phase === 'settled' && run.outcome === 'completed' && run.result?.content) {

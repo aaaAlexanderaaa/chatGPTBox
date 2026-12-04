@@ -5,6 +5,10 @@ import { JSDOM } from 'jsdom'
 import { runGeminiNativeOperation } from '../src/services/clients/gemini-web/native-runtime.mjs'
 import { GEMINI_NATIVE_CONTRACTS } from '../src/services/clients/gemini-web/native-profiles.mjs'
 import { inspectGeminiPublicCompilation } from '../src/services/clients/gemini-web/runtime-inspection.mjs'
+import {
+  createGeminiWebService,
+  GEMINI_WEB_RUNTIME_KEY,
+} from '../src/background/gemini-web-service.mjs'
 
 let dom
 afterEach(() => {
@@ -337,6 +341,65 @@ async function prepare(f, question = 'Explain a careful migration of a browser e
   expect(await f.op('connect')).toEqual({ ok: true })
   expect(await f.op('prepare', { question })).toEqual({ ok: true })
 }
+
+it.each(['writer', 'reader'])(
+  'rebinds an already-owned %s through the actual MAIN function',
+  async (kind) => {
+    const f = fixture()
+    expect(await f.op('connect')).toEqual({ ok: true })
+    const entry = {
+      tabId: 1,
+      ownerId: 'owner',
+      binding: 'fixture',
+      documentId: 'document-1',
+      accountSalt: f.accountSalt,
+      accountFingerprint: f.expectedAccountFingerprint,
+    }
+    let stored = {
+      version: 2,
+      accountSalt: f.accountSalt,
+      accountFingerprint: f.expectedAccountFingerprint,
+      tabs: kind === 'writer' ? [entry] : [],
+      holds: {},
+      ...(kind === 'reader' ? { readTab: entry } : {}),
+    }
+    const tab = { id: 1, url: f.win.location.href, active: true }
+    const executeScript = vi.fn(async (call) => [
+      {
+        frameId: 0,
+        documentId: 'document-1',
+        result: await call.func({ ...call.args[0], contracts: f.contracts }),
+      },
+    ])
+    const service = createGeminiWebService({
+      getConfig: async () => ({ geminiWebEnabled: true }),
+      setConfig: async () => {},
+      browser: {
+        storage: {
+          local: {
+            get: async () => ({ [GEMINI_WEB_RUNTIME_KEY]: structuredClone(stored) }),
+            set: async (patch) => {
+              stored = patch[GEMINI_WEB_RUNTIME_KEY]
+            },
+          },
+        },
+        tabs: { query: async () => [tab], get: async () => tab },
+        scripting: { executeScript },
+      },
+    })
+    expect(await service.inspect()).toMatchObject({ ok: true, ready: true })
+    expect(await service.rebindAccount()).toMatchObject({
+      ok: true,
+      rebound: true,
+      accountChanged: false,
+    })
+    expect(executeScript.mock.calls.at(-1)[0].args[0]).toMatchObject({
+      ownerId: 'owner',
+      expectedAccountFingerprint: '',
+    })
+    expect(f.service.calls).toBe(0)
+  },
+)
 
 function historyFixture(f, overrides = {}) {
   const rows = [

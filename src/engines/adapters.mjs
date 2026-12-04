@@ -668,6 +668,7 @@ export function createNativeEngineAdapters(deps = {}) {
         }
       }
       adapter.releaseRun = async (record) => {
+        if (record.resolved) return
         const conversationId = record?.nativeRef?.session?.conversationId
         if (definition.id === 'chatgptweb' && conversationId) {
           let detail = null
@@ -790,13 +791,19 @@ export function createNativeEngineAdapters(deps = {}) {
         gemini.review({ ...query, protectedRuns: context.protectedRuns })
       adapter.rebindAccount = () => gemini.rebindAccount()
       adapter.supportsConcurrentReview = true
-      adapter.releaseRun = (record) =>
-        gemini.review({
+      adapter.releaseRun = async (record) => {
+        if (
+          record.resolved &&
+          !(await adapter.capacityReservations([record])).includes(`run:${record.runId}`)
+        )
+          return
+        return gemini.review({
           protectedRuns: [record],
           runId: record.runId,
           requestId: record.nativeRef?.session?.geminiWebRequestId,
           allowAccountUnpause: false,
         })
+      }
       adapter.capacityReservations = async (protections) => {
         const held = await gemini.reservations()
         return held.map((hold) => {

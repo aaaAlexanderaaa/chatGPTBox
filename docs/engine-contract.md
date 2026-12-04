@@ -4,7 +4,7 @@ status: current
 authority: normative
 implementation: implemented
 verification_status: partial
-last_reconciled: 2026-11-28
+last_reconciled: 2026-12-03
 ---
 
 # 统一引擎语义、接口与功能开放
@@ -144,8 +144,12 @@ type RunSnapshot = {
 - `stopped` 表示 Box 按显式 Stop 结束本地观察；仅当适配器确认远端取消时记为 `cancellation: confirmed`。
 
 显示快照和最终结果分开。预览可以替换，最终内容只能来自验证完成的快照。
-纯文本、Markdown、现有受控 HTML/图表都保留自己的格式与渲染路径；统一语义
-不能把 ChatGPT 的可视化降成截断文字，也不能执行模型生成的任意代码。
+扩展内部与运行时保留各引擎的原生完整格式（纯文本、Markdown 或现有受控 `safe-html`/图表），
+不把 ChatGPT 的可视化降成截断文字，也不执行模型生成的任意代码。
+外部 HTTP API 与 MCP 默认以 `markdown` 投影输出（网关将受控 `safe-html` 与嵌入的
+GenUI 组件确定性转换为标准 Markdown，外层 Markdown 与代码块保持原样）；需要保留
+受控 `safe-html` 的调用方（如 Drafts HTML Preview）通过显式传参 `format=safe-html`
+（或对应请求体/请求头 `X-ChatGPTBox-Output-Format: safe-html`）获取。
 对三家当前问答配置，成功必须有非空最终内容；未来其他结果类型须另行定义。
 
 Port/HTTP 关闭只结束观察者连接，运行 owner 在既定期限内继续观察；无法继续时记为 `unknown`。
@@ -474,6 +478,9 @@ bridge 仅使用 WebSocket（`WS /bridge`）传输。
 | `GET /engines/:engineId/conversations` | 已授权、已适配的平台历史列表 |
 | `GET /engines/:engineId/conversations/:ref` | 已授权、已适配的平台历史快照 |
 
+`Idempotency-Key` 的去重范围是当前网关的操作记录。更换网关后查不到旧 key
+不能证明未发送；未决写入的恢复规则由 [API 契约](api-server.md#at-most-once-writes-and-bounded-recovery) 拥有。
+
 路径与 body 的 engine ID 冲突时拒绝。缺少可选方法返回能力错误，不降级到
 ChatGPT。`conversation.append` 的引用、版本、追加输入都须显式；`generation.start`
 带 continuation 则拒绝。初版用 `GET /runs/:runId` 的有界轮询即可，不新增另一套公共
@@ -512,7 +519,8 @@ HTTP 请求仍是新写，服务端不能承诺替客户端的自动 retry 去�
 `stream: true` 承诺 SSE 传输，不承诺逐字生成。适配器上报的可替换预览与
 append-only delta 分开；不能保证单调追加时，兼容 facade 统一等待完整最终
 快照并发一个内容片段，等待期间发送 heartbeat。停止、不完整或不确定都不
-产生成功 `stop / [DONE]`。保留完整 Markdown/受控 HTML 和引用，不补造 token 计数。
+产生成功 `stop / [DONE]`。默认输出完整 Markdown 和引用（将受控 HTML/GenUI
+转换为 Markdown；显式请求 `safe-html` 时保留原受控 HTML），不补造 token 计数。
 输入投影方式、结果格式在兼容文档和响应扩展元数据中说明。
 
 MCP 的目标公共工具是 `ask_engine(engineId, query, modelId?)`：每次独立执行，
@@ -561,6 +569,8 @@ nextAction`，以及经过脱敏的 provider cause。下表为公共 HTTP 映射
 未知字段保持未知。Gemini 的单任务 `POST /runs/:runId/release` 只释放该笔已结束或未确认运行的租约和
 对应 native hold，不会解除账号安全暂停（`accountPause`）；整引擎审阅与账号暂停解除
 仍仅限扩展设置页的“允许新请求”（`engine.review`）。两者均保留旧运行记录，不重发旧问题。
+已完成的 Gemini 运行若因存储写入失败残留 native hold，单任务释放仍会清理该占用，
+保留已验证的完成状态和结果；没有残留占用时重复释放不再进行原生审阅。
 
 ChatGPT 的图片/Projects 通过注册的输入 schema 与命名空间参数保留；Grok/Gemini
 的同类请求在派发前返回不支持。只有平台专有扩展的验证/转换可以检查具体引擎；

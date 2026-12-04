@@ -5,6 +5,9 @@ import {
 } from '../src/background/gemini-web-service.mjs'
 import { GEMINI_WEB_SELECTION } from '../src/config/gemini-web.mjs'
 import { createPortRunGuard } from '../src/services/wrappers.mjs'
+import { createNativeEngineAdapters } from '../src/engines/adapters.mjs'
+import { createEngineRuntime } from '../src/engines/runtime.mjs'
+import { createEngineStore } from '../src/engines/store.mjs'
 
 function event() {
   const listeners = new Set()
@@ -148,6 +151,208 @@ function setup(overrides = {}) {
   const service = createGeminiWebService(deps)
   return { service, deps, session, stored, calls, tabs, config }
 }
+
+function trackedTab(f, id = 1, extra = {}) {
+  f.tabs.set(id, {
+    id,
+    url: `https://gemini.google.com/app#chatgptbox-gemini-owner-${id}`,
+    active: false,
+  })
+  const entry = {
+    tabId: id,
+    ownerId: `owner-${id}`,
+    documentId: 'document-1',
+    binding: `binding-${id}`,
+    accountSalt: 'fixture-salt',
+    accountFingerprint: 'a'.repeat(64),
+    ...extra,
+  }
+  f.stored[GEMINI_WEB_RUNTIME_KEY].tabs.push(entry)
+  return entry
+}
+
+it('releases a residual native hold after completed-run cleanup failed once', async () => {
+  let failedCleanup = false
+  const f = setup({
+    failStorage: (patch) => {
+      if (
+        !failedCleanup &&
+        f.calls.some((call) => call.op === 'observe') &&
+        pendingHolds(patch[GEMINI_WEB_RUNTIME_KEY]).length === 0
+      ) {
+        failedCleanup = true
+        return true
+      }
+      return false
+    },
+  })
+  const adapters = createNativeEngineAdapters({
+    geminiService: f.service,
+    providers: { geminiweb: { run: (value) => f.service.run(value) } },
+  }).filter((adapter) => adapter.describe().id === 'geminiweb')
+  let sequence = 0
+  const runtime = createEngineRuntime({
+    adapters,
+    store: createEngineStore({ storage: f.deps.browser.storage.local }),
+    getConfig: f.deps.getConfig,
+    setConfig: f.deps.setConfig,
+    uuid: () => 'cleanup-run-' + ++sequence,
+  })
+  const caller = { kind: 'extension', principal: 'cleanup-test' }
+  const receipt = await runtime.invoke(
+    {
+      contractVersion: 1,
+      engineId: 'geminiweb',
+      operation: 'generation.start',
+      input: { prompt: 'Explain a careful migration with recovery conditions.' },
+    },
+    caller,
+  )
+  const completed = await runtime.wait(receipt.runId, caller)
+  expect(completed.outcome).toBe('completed')
+  expect(failedCleanup).toBe(true)
+  expect(firstHold(f)).not.toBeNull()
+  const released = await runtime.release(receipt.runId, caller)
+  expect(firstHold(f)).toBeNull()
+  expect(released).toEqual(completed)
+  const reviews = f.calls.filter((call) => call.op === 'review').length
+  expect(await runtime.release(receipt.runId, caller)).toEqual(completed)
+  expect(f.calls.filter((call) => call.op === 'review')).toHaveLength(reviews)
+  expect(f.calls.filter((call) => call.op === 'send')).toHaveLength(1)
+})
+
+describe('Gemini maintenance preserves native work', () => {
+  const completed = {
+    completed: true,
+    conversationId: 'c_native0001',
+    serverTurnId: 'server-1',
+    responseId: 'response-1',
+  }
+  const idle = {
+    ok: true,
+    ready: true,
+    busy: false,
+    draft: false,
+    accountFingerprint: 'a'.repeat(64),
+    conversationId: 'c_native0001',
+    serverHead: 'server-1',
+    responseHead: 'response-1',
+    turnCount: 1,
+  }
+
+  it.each([
+    'draft',
+    'busy',
+    'foreground',
+    'foreground-after-inspect',
+    'head',
+    'document',
+    'unsupported',
+    'held',
+    'remove-failed',
+  ])('keeps a completed writer with %s during explicit cleanup', async (reason) => {
+    const f = setup({
+      documentId: () => (reason === 'document' ? 'changed-document' : 'document-1'),
+      operation(op) {
+        if (op !== 'inspect') return
+        if (reason === 'foreground-after-inspect') f.tabs.get(1).active = true
+        return {
+          ...idle,
+          ...(reason === 'draft' ? { draft: true, ready: false } : {}),
+          ...(reason === 'busy' ? { busy: true, ready: false } : {}),
+          ...(reason === 'head' ? { serverHead: 'manual-followup' } : {}),
+          ...(reason === 'unsupported' ? { ok: false } : {}),
+        }
+      },
+    })
+    trackedTab(f, 1, completed)
+    if (reason === 'foreground') f.tabs.get(1).active = true
+    if (reason === 'held') setHold(f, { requestId: 'held', tabId: 1 })
+    if (reason === 'remove-failed')
+      f.deps.browser.tabs.remove = async () => {
+        throw new Error('Could not close')
+      }
+    expect(await f.service.closeIdleTabs()).toMatchObject({ closedCount: 0 })
+    expect(f.tabs.has(1)).toBe(true)
+    expect(f.stored[GEMINI_WEB_RUNTIME_KEY].tabs).toHaveLength(1)
+    expect(f.calls.some((call) => call.op === 'send')).toBe(false)
+  })
+
+  it('closes only a verified completed writer and an unchanged empty read tab', async () => {
+    const f = setup({
+      operation: (op, call) =>
+        op === 'inspect'
+          ? call.target.tabId === 1
+            ? idle
+            : { ...idle, conversationId: '', turnCount: 0 }
+          : undefined,
+    })
+    trackedTab(f, 1, completed)
+    const reader = trackedTab(f, 2)
+    f.stored[GEMINI_WEB_RUNTIME_KEY].tabs.pop()
+    f.stored[GEMINI_WEB_RUNTIME_KEY].readTab = reader
+    expect(await f.service.closeIdleTabs()).toMatchObject({ closedCount: 2 })
+    expect(f.tabs.size).toBe(0)
+    expect(f.stored[GEMINI_WEB_RUNTIME_KEY].readTab).toBeUndefined()
+  })
+
+  it('leaves an old account page containing a native draft open during rebind', async () => {
+    const f = setup({
+      operation: (op, call) =>
+        op === 'inspect'
+          ? {
+              ...idle,
+              ...(call.target.tabId === 1
+                ? { draft: true, ready: false }
+                : { accountFingerprint: 'b'.repeat(64) }),
+            }
+          : undefined,
+    })
+    trackedTab(f, 1, completed)
+    f.tabs.set(2, { id: 2, url: 'https://gemini.google.com/app', active: true })
+    expect(await f.service.rebindAccount()).toMatchObject({ rebound: true, accountChanged: true })
+    expect(f.tabs.has(1)).toBe(true)
+  })
+
+  it('checks native readiness while paused and clears the pause only on explicit review', async () => {
+    const f = setup({ operation: (op) => (op === 'inspect' ? idle : undefined) })
+    trackedTab(f)
+    const pause = { code: 'GEMINI_ACCOUNT_BLOCKED', message: 'Previous challenge', at: 1 }
+    f.stored[GEMINI_WEB_RUNTIME_KEY].accountPause = pause
+    f.config.geminiWebReady = false
+    expect(await f.service.inspect()).toMatchObject({ ready: false, nativeReady: true })
+    expect(f.stored[GEMINI_WEB_RUNTIME_KEY].accountPause).toEqual(pause)
+    expect(await f.service.review()).toMatchObject({ ready: true })
+    expect(f.stored[GEMINI_WEB_RUNTIME_KEY].accountPause).toBeNull()
+    expect(f.config.geminiWebReady).toBe(true)
+  })
+
+  it('preserves a new account pause observed while reviewing old holds', async () => {
+    const f = setup({
+      operation(op) {
+        if (op === 'inspect') return idle
+        if (op === 'review')
+          return {
+            ok: false,
+            code: 'GEMINI_CHALLENGE',
+            message: 'New challenge',
+            accountBlocked: true,
+          }
+      },
+    })
+    trackedTab(f)
+    setHold(f, { requestId: 'held', tabId: 1, ownerId: 'owner-1', documentId: 'document-1' })
+    f.stored[GEMINI_WEB_RUNTIME_KEY].accountPause = {
+      code: 'GEMINI_ACCOUNT_BLOCKED',
+      message: 'Previous challenge',
+      at: 1,
+    }
+    await expect(f.service.review()).rejects.toThrow('New challenge')
+    expect(firstHold(f)).toBeTruthy()
+    expect(f.stored[GEMINI_WEB_RUNTIME_KEY].accountPause.code).toBe('GEMINI_CHALLENGE')
+    expect(f.config.geminiWebReady).toBe(false)
+  })
+})
 
 describe('Gemini background submission owner', () => {
   it('does not hold the submission gate while a dispatched writer awaits its browser reply', async () => {
@@ -1435,11 +1640,12 @@ describe('Gemini background submission owner', () => {
     expect(firstHold(f)).toBeTruthy()
   })
 
-  it('supports explicit account rebinding and closing idle Gemini tabs', async () => {
+  it('retains unverified old tabs on rebind and closes verified empty tabs', async () => {
     const newFp = 'b'.repeat(64)
     const f = setup({
       operation(op) {
-        if (op === 'inspect') return { ok: true, ready: true, accountFingerprint: newFp }
+        if (op === 'inspect')
+          return { ok: true, ready: true, turnCount: 0, accountFingerprint: newFp }
       },
     })
     f.tabs.set(1, {
@@ -1464,7 +1670,7 @@ describe('Gemini background submission owner', () => {
     const rebound = await f.service.rebindAccount()
     expect(rebound).toMatchObject({ ok: true, ready: true, rebound: true })
     expect(f.stored[GEMINI_WEB_RUNTIME_KEY].accountFingerprint).toBe(newFp)
-    expect(f.tabs.has(2)).toBe(false)
+    expect(f.tabs.has(2)).toBe(true)
 
     f.tabs.set(3, {
       id: 3,
@@ -1474,6 +1680,7 @@ describe('Gemini background submission owner', () => {
     })
     f.stored[GEMINI_WEB_RUNTIME_KEY].tabs.push({
       tabId: 3,
+      documentId: 'document-1',
       ownerId: 'idle',
       binding: 'b2',
       accountSalt: 'fixture-salt',
@@ -1570,7 +1777,7 @@ describe('Gemini background submission owner', () => {
     expect(firstHold(f)).toBeNull()
   })
 
-  it('surfaces public build diagnostics on inspect failure and retires a stale readTab once on version mismatch', async () => {
+  it('surfaces build diagnostics and leaves an unsupported old read tab open when replacing it', async () => {
     const version = 'boq-gemini-web-uiserver.BardChatUi.en.futureBuild.2018.O'
     const urls = [
       `https://gemini.gstatic.com/_/mss/boq-gemini-web-uiserver/_/js/k=${version}/m=_b`,
@@ -1628,6 +1835,7 @@ describe('Gemini background submission owner', () => {
     })
     fRead.stored[GEMINI_WEB_RUNTIME_KEY].readTab = {
       tabId: 50,
+      documentId: 'previously-working-document',
       ownerId: 'old',
       binding: 'readonly-history',
       accountSalt: fRead.stored[GEMINI_WEB_RUNTIME_KEY].accountSalt,
@@ -1635,8 +1843,32 @@ describe('Gemini background submission owner', () => {
     }
     const listed = await fRead.service.listConversations({ limit: 5 })
     expect(listed.items).toEqual([{ id: 'c_fresh1234', title: 'Fresh tab' }])
-    expect(fRead.tabs.has(50)).toBe(false)
+    expect(fRead.tabs.has(50)).toBe(true)
     expect(fRead.stored[GEMINI_WEB_RUNTIME_KEY].readTab.tabId).not.toBe(50)
+  })
+
+  it('keeps repeated unsupported history reads bounded even after a worker restart', async () => {
+    const f = setup({
+      operation(op) {
+        if (op === 'history.list')
+          return {
+            ok: false,
+            code: 'GEMINI_RUNTIME_UNSUPPORTED',
+            dispatched: false,
+            message: 'Unsupported website',
+          }
+      },
+    })
+    const stale = trackedTab(f, 50)
+    f.stored[GEMINI_WEB_RUNTIME_KEY].tabs.pop()
+    f.stored[GEMINI_WEB_RUNTIME_KEY].readTab = stale
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const service = createGeminiWebService(f.deps)
+      await expect(service.listConversations()).rejects.toThrow('Unsupported website')
+      expect(f.tabs.size).toBe(2)
+      expect(f.tabs.has(50)).toBe(true)
+      expect(f.stored[GEMINI_WEB_RUNTIME_KEY].readTab.documentId).toBeUndefined()
+    }
   })
 
   it('scopes single-run release to one hold without clearing other holds or accountPause', async () => {

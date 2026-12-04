@@ -223,10 +223,18 @@ ChatGPTBox 运行在浏览器中，也可配合本地网关和 MCP 进程使用�
 ### 尚未发布
 
 - 精简 Gemini Web 兼容机制为单层结构锚点校验（`structural-core`），默认模型为 **4 Neon / High**（未显式指定时跟随页面当前选择，API/MCP/引擎请求可按次指定 `low` / `medium` / `high` 思考档位），支持一键恢复、按运行释放、重新绑定账号与清理空闲标签页。
+- 恢复 ChatGPT Web 对请求追踪及诊断包装函数的识别，保留身份、取消与单次发送检查；独立 ChatGPT 代理脚本自行初始化进度和错误翻译。
+- 修复 Gemini 账号暂停恢复，清理或重新绑定账号时保留活跃、已编辑或已变化的标签页。完成后若存储清理失败，单任务释放可清除残留占用并保留已验证结果。
 - 简化外部引擎访问为每引擎一个总开关，新增 `POST /runs/:runId/release`，使网关写入的 `Idempotency-Key` 对临时调用可选，`npm run services` 新装默认端口对齐 18080/18081，并移除闲置的 HTTP 轮询桥接代码。
-- 减少 Drafts 与原生粘贴摩擦：缺失 `settings.json` 时使用默认配置、解除笔记的网关地址绑定以支持 Mac/iPhone 跨设备续聊、取消 Gemini 笔记的校验和编辑锁、7 天过期改为弹窗确认清理；原生粘贴对 20,000 字符内无命中纯文本直接插入，对带格式富文本、规则命中或不超过 200,000 字符的长文本打开粘贴审查，允许取消误报密钥并统一写入纯文本。
+- 将 Drafts 统一为五个共享动作，支持 `:c ` / `:g ` 引擎选择、可读笔记标题、共享设置及初始化后的 `npm run drafts:update` 更新；Preview 新增离线公式、SVG 与 Mermaid 渲染。
+- 修复 Drafts 首次发送丢失收据后的恢复，保留已编辑问题和未决身份。读取与新发送使用当前网关地址；未决 ChatGPT 发送保留原目标地址，换地址后先用 Get 恢复收据，再使用 Send。
+- 减少 Drafts 与原生粘贴摩擦：缺失 `settings.json` 时使用默认配置、取消 Gemini 笔记的校验和编辑锁、7 天过期改为弹窗确认清理；原生粘贴对 20,000 字符内无命中纯文本直接插入，对带格式富文本、规则命中或不超过 200,000 字符的长文本打开粘贴审查，允许取消误报密钥并统一写入纯文本。
 - 将 ChatGPT 与 Grok 代理脚本拆分到各自域名（`chatgpt-proxy.js`、`grok-proxy.js`），用零依赖 token 估算替换 `@nem035/gpt-3-encoder`，移除废弃 Kimi 抓取、限制管理消息仅扩展页可调，并补齐键盘导航、暗色对比度与中文文案。
 - 修复 ChatGPT Web 原生消息 UUID 映射与纯文本改写应用，新增 `npm run services` 与手动触发的 [GitHub Release 发版流程](RELEASING.md)。
+
+**更新方式：**重新加载 ChatGPTBox 并刷新提供商页面和 API Server Bridge。更新网关/MCP 源码并重启两个 Node.js 进程，保留现有地址、端口、token 和操作记录。旧版外部操作授权受限的引擎，升级后需在 **Engines → External engine access → Allow external API access** 重新启用；此开关现在授予包括历史读取在内的全部已支持外部操作。
+
+按 [Drafts 安装指南](docs/drafts/README.md) 成组替换 List/Get/Send/More，并更新 Preview。发送带前缀的问题前停用旧 ChatGPT/Gemini 动作；旧 Send 会把 `:g` 当作普通 ChatGPT 文本。保留凭据、设置、已有笔记和未决请求身份；已初始化的 Mac 安装以后使用 `npm run drafts:update` 更新。
 
 ### v4.3.5
 

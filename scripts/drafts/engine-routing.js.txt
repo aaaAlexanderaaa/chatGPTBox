@@ -81,7 +81,6 @@ function bufferedDraft(originalDraft, route) {
       if ((route.engineId === 'chatgptweb' && meta.version !== 2) ||
           (route.engineId === 'geminiweb' && (meta.version !== 3 || meta.engineId !== route.engineId)))
         throw new Error('The action returned a different engine binding. The original note was kept.')
-      delete meta.gatewayUrl
       const body = content.slice(match[0].length)
       const next = adapterDraftsDocument(meta, body)
       const previous = originalDraft.content

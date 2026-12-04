@@ -49,6 +49,7 @@ it.each(['authentication', 'provider'])(
     const failure = new Error('Synthetic failure')
     const context = vm.createContext({
       location: { hostname: 'chatgpt.com' },
+      i18nReady: Promise.resolve(),
       Browser: { runtime: { connect: () => ({ disconnect() {} }) } },
       ensureChatgptAccessToken: async () => {
         if (phase === 'authentication') throw failure

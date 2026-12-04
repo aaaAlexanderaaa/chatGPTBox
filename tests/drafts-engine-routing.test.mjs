@@ -434,7 +434,7 @@ describe('Drafts engine prefix routing at the generated action boundary', () => 
     })
     expect(result.error).toBeUndefined()
     expect(result.requests).toHaveLength(1)
-    expect(result.requests[0].url).toBe('http://other-host:18080/runs/run-one')
+    expect(result.requests[0].url).toBe('http://other-host:18080/runs/run-one?format=safe-html')
   })
 
   it('collects an actual pre-migration v3 pending fixture through common Get, retaining its original run and future reply', () => {

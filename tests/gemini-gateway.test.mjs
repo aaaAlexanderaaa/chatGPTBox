@@ -9,6 +9,12 @@ import { describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import vm from 'node:vm'
 import { normalizeGatewayImageMessages } from '../scripts/lib/image-attachments.mjs'
+import {
+  formatOutputContent,
+  readHeaderFormat,
+  readQueryFormat,
+  resolveOutputFormat,
+} from '../scripts/lib/output-format.mjs'
 import { normalizeChatgptProjectId } from '../src/services/clients/chatgpt-web/image-content.mjs'
 import {
   GEMINI_WEB_MODEL,
@@ -44,6 +50,10 @@ function completionHandler() {
     isGeminiWebModel,
     normalizeChatgptProjectId,
     normalizeGatewayImageMessages,
+    formatOutputContent,
+    readHeaderFormat,
+    readQueryFormat,
+    resolveOutputFormat,
     makeCompletionId: () => 'completion',
     getRequestTimeoutMs: () => 60000,
     SUPPORTED_THINKING_EFFORTS: new Set(['min', 'standard', 'extended', 'xhigh', 'max']),
@@ -93,6 +103,20 @@ describe('Gemini gateway boundary', () => {
         expect.objectContaining({ model, thinkingEffort: 'high', images: [] }),
       )
       expect(JSON.parse(res.end.mock.calls.at(-1)[0]).choices[0].message.content).toBe(
+        'Verified final answer',
+      )
+
+      const safeRes = response()
+      await f.handler(
+        {
+          model,
+          reasoning_effort: 'high',
+          output_format: 'safe-html',
+          messages: [{ role: 'user', content: 'Explain a reversible migration.' }],
+        },
+        safeRes,
+      )
+      expect(JSON.parse(safeRes.end.mock.calls.at(-1)[0]).choices[0].message.content).toBe(
         '<p>Verified final answer</p>',
       )
     },

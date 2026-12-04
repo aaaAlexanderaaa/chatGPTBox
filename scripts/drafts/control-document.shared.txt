@@ -140,6 +140,10 @@ function saveControlDocument() {
   draft.content = '<!-- chatgptbox-document:' + controlJson(CONTROL) + ' -->\n' + body
   draft.update()
 }
+function assertOperationGateway() {
+  if (CONTROL.gatewayUrl !== settings.baseUrl)
+    throw new Error('This pending send belongs to a different or unknown gateway address. Run Get to recover its receipt, or return to its original gateway URL before retrying. The question, photos and send ID were kept; no message was sent.')
+}
 function assertOperationAge(operationId, onClear, options) {
   const match = typeof operationId === 'string' && operationId.match(/^drafts-([a-z0-9]+)-[a-z0-9]+$/)
   const createdAt = match ? parseInt(match[1], 36) : NaN

@@ -36,7 +36,7 @@ function managed(content) {
   const controls = body.match(new RegExp('<!-- chatgptbox-' + id + '-[^\\n]*? -->', 'g')) || []
   return (
     '<!-- chatgptbox-document:' +
-    JSON.stringify({ version: 2, id, kind: 'note', controls })
+    JSON.stringify({ version: 2, id, kind: 'note', controls, gatewayUrl: 'http://127.0.0.1:18080' })
       .replace(/</g, '\\u003c')
       .replace(/>/g, '\\u003e') +
     ' -->\n' +
@@ -136,6 +136,30 @@ const ok = (payload, statusCode = 200) => ({ success: true, statusCode, response
 const job = (content) =>
   JSON.parse(visible(content).match(/<!-- chatgptbox-photo-operation:(\{.*\}) -->/)[1])
 describe('Drafts photo sends', () => {
+  it.each(['changed', 'unknown'])(
+    'blocks %s gateway provenance before restaging or replaying a photo send',
+    (provenance) => {
+      const first = run(3, note(), [ok({ phase: 'sending' }, 202)])
+      let content = first.draft.content.replace(
+        '"pendingPhotos":[]',
+        '"pendingPhotos":[{"path":"/queued.json"}]',
+      )
+      if (provenance === 'unknown') content = content.replace(/,"gatewayUrl":"[^"]+"/, '')
+      const preferences = { baseUrl: 'http://other-gateway.invalid:18080' }
+      const fetched = run(2, content, [ok({ phase: 'sending' })], { preferences })
+      expect(fetched.error).toBeUndefined()
+      expect(fetched.requests.map((request) => request.method)).toEqual(['GET'])
+      const retry = run(3, fetched.draft.content, [], {
+        preferences,
+        files: new Map([['/queued.json', { name: 'queued.jpg', data_url: 'synthetic' }]]),
+      })
+      expect(retry.error.message).toContain('gateway address')
+      expect(retry.requests).toEqual([])
+      expect(job(retry.draft.content)).toEqual(job(first.draft.content))
+      expect(retry.draft.content).toContain('/queued.json')
+    },
+  )
+
   it('freezes the shared model option for Project/photo sends across later settings changes', () => {
     const content = managed(
       'Question\n\n' +

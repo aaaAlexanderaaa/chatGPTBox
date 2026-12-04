@@ -202,6 +202,12 @@ function chatgpt_get(draft, settings) {
     draft.content = '<!-- chatgptbox-document:' + controlJson(CONTROL) + ' -->\n' + body
     draft.update()
   }
+  function assertOperationGateway() {
+    if (CONTROL.gatewayUrl !== settings.baseUrl)
+      throw new Error(
+        'This pending send belongs to a different or unknown gateway address. Run Get to recover its receipt, or return to its original gateway URL before retrying. The question, photos and send ID were kept; no message was sent.',
+      )
+  }
   function assertOperationAge(operationId, onClear, options) {
     const match =
       typeof operationId === 'string' && operationId.match(/^drafts-([a-z0-9]+)-[a-z0-9]+$/)
@@ -245,7 +251,7 @@ function chatgpt_get(draft, settings) {
     throw new Error(message)
   }
 
-  function requestJson(url, method, body) {
+  function requestJson(url, method, body, allowMissing = false) {
     const http = HTTP.create()
     const request = {
       url,
@@ -263,6 +269,7 @@ function chatgpt_get(draft, settings) {
     }
 
     const response = http.request(request)
+    if (allowMissing && response.statusCode === 404) return null
 
     const payload = response.responseData || {}
     const serverMessage =
@@ -394,6 +401,67 @@ function chatgpt_get(draft, settings) {
     }
 
     fail('Check one conversation from the list, or run Get on an already opened conversation')
+  }
+
+  // A changed/unknown address may observe the original key but cannot replay it.
+  // First sends have no conversation ID until this exact receipt is recovered.
+  function recoverTextOperationTarget(content) {
+    const newOperation = content.match(
+      controlRegex(/\n?<!-- chatgptbox-new-operation:([^ ]+)(?: (\{.*\}))? -->\n?/),
+    )
+    const waiting = findWaitingReply(content)
+    const key = newOperation?.[1] || waiting?.metadata.operationId
+    if (!key || (!newOperation && CONTROL.gatewayUrl === BASE_URL)) return null
+    const request = newOperation
+      ? JSON.parse(newOperation[2] || 'null')
+      : waiting.metadata.operationRequest
+    if (!request || typeof request.query !== 'string' || !request.query.trim())
+      fail(
+        'The original send request is missing. Keep the note and its send ID, and inspect the original conversation.',
+      )
+    const status = requestJson(
+      BASE_URL + '/chatgpt/operations/' + encodeURIComponent(key),
+      'GET',
+      null,
+      !!waiting,
+    )
+    // A known conversation remains readable even when its operation is unknown.
+    // The existing target/render path retains the frozen key and request.
+    if (waiting && status?.phase !== 'accepted') return null
+    const receipt = status?.result
+    if (
+      status?.phase !== 'accepted' ||
+      !receipt ||
+      typeof receipt.conversationId !== 'string' ||
+      !receipt.conversationId.trim() ||
+      typeof receipt.messageId !== 'string' ||
+      !receipt.messageId.trim()
+    )
+      fail(
+        'The original send has no confirmed receipt yet. Its request and ID were kept; run Get again later or check the original gateway.',
+      )
+    if (
+      (waiting && receipt.conversationId !== waiting.metadata.conversationId) ||
+      (typeof receipt.query === 'string' && receipt.query !== request.query)
+    )
+      fail(
+        'The receipt does not match the original conversation or question. The note and send ID were kept.',
+      )
+    const edited = waiting
+      ? waiting.query
+      : photoPrompt(content, null).replace(newOperation[0].trim(), '').trim()
+    const anchor = {
+      messageId: receipt.messageId,
+      query: request.query,
+      sentAt: receipt.createdAt || '',
+    }
+    return {
+      conversationId: receipt.conversationId,
+      draftReply: edited === request.query ? '' : edited,
+      metadata: { conversationId: receipt.conversationId },
+      anchor,
+      forceRefresh: true,
+    }
   }
 
   function section(title, body) {
@@ -831,6 +899,7 @@ function chatgpt_get(draft, settings) {
           ...(MODEL_OVERRIDE ? { model: MODEL_OVERRIDE } : {}),
         },
       }
+      CONTROL.gatewayUrl = BASE_URL
       draft.content =
         (draft.content || '').trimEnd() +
         controlText('\n\n<!-- chatgptbox-photo-operation:') +
@@ -838,7 +907,6 @@ function chatgpt_get(draft, settings) {
         ' -->\n'
       saveControlDocument()
     }
-    stagePhotoFiles(readPhotoMetadata(draft.content || ''))
     const createdAt = typeof job.createdAt === 'string' ? new Date(job.createdAt).getTime() : NaN
     if (!Number.isFinite(createdAt) || createdAt > Date.now() + 60000)
       fail(
@@ -866,6 +934,8 @@ function chatgpt_get(draft, settings) {
         'This send is older than the gateway recovery window. Inspect the original conversation; its send ID was kept.',
       )
     }
+    assertOperationGateway()
+    stagePhotoFiles(readPhotoMetadata(draft.content || ''))
     const status = requestJson(BASE_URL + job.path, 'POST', job.request, job.id)
     if (!finishPhotoOperation(status, job)) photoStatus(status)
   }
@@ -897,7 +967,7 @@ function chatgpt_get(draft, settings) {
           encodeURIComponent(conversationId) +
           '?force_refresh=true&think=' +
           String(includeThinking) +
-          '&user_message_id=' +
+          '&format=safe-html&user_message_id=' +
           encodeURIComponent(messageId),
         'GET',
       )
@@ -936,10 +1006,12 @@ function chatgpt_get(draft, settings) {
       const photoMetadata = PHOTO_METADATA_RE.test(draft.content || '')
         ? readPhotoMetadata(draft.content)
         : null
-      const target = resolveConversationTarget(draft.content || '')
+      const recovered = recoverTextOperationTarget(draft.content || '')
+      const target = recovered || resolveConversationTarget(draft.content || '')
       const pendingMessageId = target.anchor ? target.anchor.messageId : ''
       const query = [
         'think=' + String(INCLUDE_THINKING),
+        'format=safe-html',
         target.forceRefresh ? 'force_refresh=true' : '',
         // Anchor the snapshot to the turn being awaited. Without it the snapshot
         // describes the previous answer for as long as this one is still generating.
@@ -956,6 +1028,10 @@ function chatgpt_get(draft, settings) {
             '?' +
             query,
           'GET',
+        )
+      if (recovered && payload.conversationId !== target.conversationId)
+        fail(
+          'The returned conversation does not match the recovered receipt. The note and send ID were kept.',
         )
       if (
         target.anchor &&
@@ -1167,7 +1243,10 @@ function runGemini(draft, settings, ACTION) {
   function detailFor(meta, cursor) {
     let ref = meta.conversationRef || resolveConversationRef(meta.nativeConversationId)
     const suffix =
-      '?limit=' + HISTORY_PAGE_SIZE + (cursor ? '&cursor=' + encodeURIComponent(cursor) : '')
+      '?limit=' +
+      HISTORY_PAGE_SIZE +
+      '&format=safe-html' +
+      (cursor ? '&cursor=' + encodeURIComponent(cursor) : '')
     try {
       return request('/engines/' + ENGINE + '/conversations/' + encodeURIComponent(ref) + suffix)
     } catch (error) {
@@ -1303,13 +1382,17 @@ function runGemini(draft, settings, ACTION) {
           )
         save(meta, body)
       }
-      let run = request('/runs/' + encodeURIComponent(pending.runId))
+      let run = request('/runs/' + encodeURIComponent(pending.runId) + '?format=safe-html')
       if (run.engineId !== ENGINE || run.runId !== pending.runId)
         throw new Error(
           'The returned run does not match this Gemini request. The original note was kept.',
         )
       if (!run.result && run.resultAvailability === 'recoverable' && run.phase === 'settled') {
-        run = request('/runs/' + encodeURIComponent(pending.runId) + '/recover', 'POST', {})
+        run = request(
+          '/runs/' + encodeURIComponent(pending.runId) + '/recover?format=safe-html',
+          'POST',
+          {},
+        )
         if (run.engineId !== ENGINE || run.runId !== pending.runId)
           throw new Error(
             'The recovered run does not match this Gemini request. The original note was kept.',
@@ -1835,7 +1918,6 @@ function bufferedDraft(originalDraft, route) {
         throw new Error(
           'The action returned a different engine binding. The original note was kept.',
         )
-      delete meta.gatewayUrl
       const body = content.slice(match[0].length)
       const next = adapterDraftsDocument(meta, body)
       const previous = originalDraft.content

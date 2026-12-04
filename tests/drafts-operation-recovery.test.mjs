@@ -264,29 +264,25 @@ describe('Drafts operation recovery', () => {
   })
 
   it('rejects a receipt belonging to another conversation', () => {
-    const result = run(
-      note('Edited question', {
-        operationId: 'drafts-' + Date.now().toString(36) + '-receipt',
-        operationRequest: { query: 'Original question' },
-      }),
-      {
-        ...completedConflict,
-        responseData: {
-          error: {
-            ...completedConflict.responseData.error,
-            operation_result: { ...receipt, conversationId: 'another-conversation' },
-          },
+    const pending = run(note('Original question'), uncertain).draft.content
+    const result = run(pending.replace('\nOriginal question\n', '\nEdited question\n'), {
+      ...completedConflict,
+      responseData: {
+        error: {
+          ...completedConflict.responseData.error,
+          operation_result: { ...receipt, conversationId: 'another-conversation' },
         },
       },
-    )
+    })
     expect(result.error.message).toContain('another conversation')
     expect(metadata(result.draft.content).operationId).toMatch(/^drafts-/)
   })
 
   it('preserves a saved request across Get and keeps edited text', () => {
     const request = { query: 'Original question', think: false, model: 'gpt-6-pro' }
+    const first = run(note('Original question'), uncertain, { override: request.model })
     const result = run(
-      note('Edited question', { operationId: 'old', operationRequest: request }),
+      first.draft.content.replace('\nOriginal question\n', '\nEdited question\n'),
       {
         success: true,
         statusCode: 200,
@@ -301,7 +297,7 @@ describe('Drafts operation recovery', () => {
     )
     expect(result.error).toBeUndefined()
     expect(metadata(result.draft.content)).toMatchObject({
-      operationId: 'old',
+      operationId: metadata(first.draft.content).operationId,
       operationRequest: request,
     })
     expect(visible(result.draft.content)).toContain('Edited question')
