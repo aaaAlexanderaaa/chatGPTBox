@@ -382,6 +382,14 @@
   line-height: 1.55;
 }
 
+.box-assistant-chat .chatgptbox-question > div p,
+.box-assistant-chat .chatgptbox-question > div a,
+.box-assistant-chat .chatgptbox-question > div li,
+.box-assistant-chat .chatgptbox-question > div strong,
+.box-assistant-chat .chatgptbox-question .markdown-body {
+  color: var(--primary-foreground);
+}
+
 .box-assistant-chat .chatgptbox-question > div p:last-child {
   margin-bottom: 0;
 }

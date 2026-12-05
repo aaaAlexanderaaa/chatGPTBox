@@ -6,7 +6,7 @@ import {
   getSelectionString,
   isEnabledEngineSelection,
   listEnabledEngineSelections,
-} from '../../config/engine-selection.mjs'
+} from './engine-selection.mjs'
 
 export function visibleApiModesForConfig(config, selectedModelName) {
   const selected = selectedModelName || getSelectionString(config)
@@ -64,8 +64,4 @@ export function buildEngineOptions(config, t, { selectedModelName } = {}) {
 
 export function patchEngineSelection(selection) {
   return applyEngineSelectionPatch(selection)
-}
-
-export function modelNameToSelectLabel(modelName, _config, t) {
-  return engineSelectionLabel(modelName, t)
 }

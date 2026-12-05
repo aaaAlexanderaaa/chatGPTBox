@@ -14,7 +14,7 @@ import { SelectField } from './SelectField.jsx'
 import { SearchableSelect } from './SearchableSelect.jsx'
 import { ThemeSwitcher } from '../../components/ThemeSwitcher.jsx'
 import { applyPreferredLanguage, buildLanguageOptions } from './preferred-language.mjs'
-import { buildEngineOptions, patchEngineSelection } from './engine-options.mjs'
+import { buildEngineOptions, patchEngineSelection } from '../../config/engine-options.mjs'
 import { getSelectionString } from '../../config/engine-selection.mjs'
 import { TriggerMode } from '../../config/constants.mjs'
 

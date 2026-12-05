@@ -40,7 +40,7 @@ isolation to each surface's posture.
 | Posture | Surfaces | Density | Theme & Isolation |
 | --- | --- | --- | --- |
 | **Transient** | Toolbar Popup, Selection Toolbar, PasteReview | `Regular (1.0x)` | Extension theme (`light` default); Selection Toolbar stays in scoped host DOM with explicit `px` sizing |
-| **Sovereign** | Full Settings (5 fixed groups), Independent Panel / Side Panel, DSH Cockpit | `Regular (1.0x)` | Daylight Cool Fog outer frame + white content cards; URL-synced navigation (`pushState` / `popstate`); responsive reflow (`@media` / `ResizeObserver`) |
+| **Sovereign** | Full Settings (5 fixed groups), Independent Panel / Side Panel, DeepSeek Harness | `Regular (1.0x)` | Daylight Cool Fog outer frame + white content cards; URL-synced navigation (`pushState` / `popstate`); responsive reflow (`@media` / `ResizeObserver`) |
 | **Embedded** | Browser Assistant, Floating Chat, ChatGPT Enhancement Dock, Search Cards | `Regular (1.0x)` | Browser Assistant runs inside a Shadow DOM root with explicit `px` sizing and `[data-theme]`; Floating Chat, ChatGPT Enhancement Dock, and Search Cards stay in scoped host DOM with explicit `px` resets |
 | **Daemonic / Ops** | API Server Bridge | `Compact (0.75x)` | Light structural cards + local dark terminal log pane; `Node / Bridge / Engine` health clearly separated |
 | **Deep Reading** | Drafts Offline HTML Preview | `Spacious (1.35x)` | Warm Sand (`#faf9f6`) sheet, `42rem` prose measure, local horizontal scroll for wide tables/diagrams |

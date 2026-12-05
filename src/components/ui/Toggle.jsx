@@ -38,8 +38,8 @@ function Toggle({
       aria-checked={checked}
       onClick={handleClick}
       className={cn(
-        'relative h-6 w-10 rounded-full transition-colors',
-        checked ? 'bg-primary' : 'bg-secondary',
+        'relative h-6 w-10 shrink-0 rounded-full transition-colors',
+        checked ? 'bg-primary' : 'bg-[var(--switch-off,#b7c4d3)]',
         className,
       )}
     >

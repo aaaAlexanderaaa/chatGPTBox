@@ -11,7 +11,7 @@ import {
 } from './SettingComponents.jsx'
 import { SearchableSelect } from './SearchableSelect.jsx'
 import { ContentExtractor } from '../sections/ContentExtractor.jsx'
-import { buildEngineOptions } from './engine-options.mjs'
+import { buildEngineOptions } from '../../config/engine-options.mjs'
 import { engineSelectionLabel, getSelectionString } from '../../config/engine-selection.mjs'
 import { NativeChatgptSettings } from './NativeChatgptSettings.jsx'
 

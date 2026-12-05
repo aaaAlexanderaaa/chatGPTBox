@@ -4,7 +4,7 @@ import { useMemo, useState } from 'preact/hooks'
 import { useTranslation } from 'react-i18next'
 import { SettingRow, SettingSection, ToggleSwitch, Divider } from './SettingComponents.jsx'
 import { SearchableSelect } from './SearchableSelect.jsx'
-import { buildEngineOptions, patchEngineSelection } from './engine-options.mjs'
+import { buildEngineOptions, patchEngineSelection } from '../../config/engine-options.mjs'
 import { cn } from '../../utils/cn.mjs'
 import { EngineAccessPanel } from './EngineAccessPanel.jsx'
 import {

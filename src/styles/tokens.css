@@ -28,6 +28,7 @@
   --border: #d7e0ea;
   --border-strong: #c0cddb;
   --input: #ffffff;
+  --switch-off: #b7c4d3;
 
   /* Apple Blue signature accent (4.7:1 with #ffffff) */
   --primary: #0071e3;
@@ -102,6 +103,7 @@
   --border: #2c313a;
   --border-strong: #3d4452;
   --input: #1e2128;
+  --switch-off: #3d4452;
 
   --primary: #3b9eff;
   --primary-hover: #5cadff;
@@ -152,6 +154,7 @@
     --border: #2c313a;
     --border-strong: #3d4452;
     --input: #1e2128;
+    --switch-off: #3d4452;
 
     --primary: #3b9eff;
     --primary-hover: #5cadff;

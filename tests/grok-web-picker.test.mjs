@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildEngineOptions } from '../src/popup/components/engine-options.mjs'
+import { buildEngineOptions } from '../src/config/engine-options.mjs'
 import { createDefaultL1Providers } from '../src/config/engine-selection.mjs'
 
 const t = (key) => key

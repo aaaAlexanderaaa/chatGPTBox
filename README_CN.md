@@ -47,19 +47,19 @@
     <td align="center" width="50%">
       <img src="./screenshots/preview_options_page.webp" alt="设置页面（浅色）" /><br />
       <b>设置页面（浅色模式）</b><br />
-      <sub>功能完善的设置面板，包含聊天历史和配置选项</sub>
+      <sub>Daylight Cool Fog 浅色设置中心，收敛为 5 个固定导航分组</sub>
     </td>
     <td align="center" width="50%">
       <img src="./screenshots/preview_darkmode.webp" alt="设置页面（深色）" /><br />
       <b>设置页面（深色模式）</b><br />
-      <sub>精美的深色主题，支持自定义强调色</sub>
+      <sub>分层深色表面，支持按明暗主题独立选择强调色</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
       <img src="./screenshots/preview_popup_window.webp" alt="弹出窗口" /><br />
-      <b>弹出窗口</b><br />
-      <sub>点击扩展图标即可从浏览器工具栏快速访问设置</sub>
+      <b>弹出窗口（浅色 / 深色）</b><br />
+      <sub>工具栏快速对话与常用开关，支持一键无缝转入独立面板</sub>
     </td>
     <td align="center" width="50%">
       <img src="./screenshots/preview_context_menu.webp" alt="右键菜单" /><br />
@@ -71,19 +71,24 @@
     <td align="center" width="50%">
       <img src="./screenshots/preview_independent_panel.webp" alt="独立面板" /><br />
       <b>独立对话面板</b><br />
-      <sub>通过快捷键或右键菜单打开的专用对话页面</sub>
+      <sub>专用多轮对话工作台，支持本地会话检索与完整 Markdown 渲染</sub>
     </td>
     <td align="center" width="50%">
-      <img src="./screenshots/preview_features_tab.webp" alt="功能选项卡" /><br />
-      <b>网站集成设置</b><br />
-      <sub>切换 Google、GitHub、YouTube、Reddit、Stack Overflow 等网站的集成</sub>
+      <img src="./screenshots/preview_features_tab.webp" alt="站点与集成" /><br />
+      <b>站点与集成</b><br />
+      <sub>ChatGPT 官网增强（草稿改写、本地粘贴检查、默认模型锁定）与各站点适配开关</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="./screenshots/preview_modules_tab.webp" alt="引擎与提供商设置" /><br />
-      <b>引擎与提供商</b><br />
-      <sub>配置 ChatGPT Web、Grok Web、DeepSeek Harness 和自定义 API 提供商</sub>
+      <img src="./screenshots/preview_modules_tab.webp" alt="引擎与模型" /><br />
+      <b>引擎与模型</b><br />
+      <sub>配置自定义 API 提供商、ChatGPT Web、Gemini Web、Grok Web 与 DeepSeek Harness</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="./screenshots/preview_functions_tab.webp" alt="功能库" /><br />
+      <b>功能库</b><br />
+      <sub>统一管理可复用的网页、划词与改写功能，共享给所有入口</sub>
     </td>
   </tr>
 </table>
@@ -231,7 +236,8 @@ ChatGPTBox 运行在浏览器中，也可配合本地网关和 MCP 进程使用�
 - 减少 Drafts 与原生粘贴摩擦：缺失 `settings.json` 时使用默认配置、取消 Gemini 笔记的校验和编辑锁、7 天过期改为弹窗确认清理；原生粘贴对 20,000 字符内无命中纯文本直接插入，对带格式富文本、规则命中或不超过 200,000 字符的长文本打开粘贴审查，允许取消误报密钥并统一写入纯文本。
 - 将 ChatGPT 与 Grok 代理脚本拆分到各自域名（`chatgpt-proxy.js`、`grok-proxy.js`），将 ECharts 拆分为仅扩展页加载的 `genui-charts.js`，将 ChatGPT 官网增强 UI 移入仅限 `chatgpt.com` 的 `native-chatgpt-ui.js`，将 `re2js` 配置导入校验移出共享存储路径，统一后台发送方信任边界与 `CONVERSATION_CHAT_PORT` 显式白名单，并消除后台动态 chunk 加载。
 - 新增默认关闭的 ChatGPT 官网默认模型锁定与统一增强停靠栏（仅在 `chatgpt.com` 运行，统一承载模型锁定与草稿改写入口），并将 ChatGPT Web 外部引擎输出默认改为纯 Markdown（按需选用 `format=safe-html`）。
-- 统一全端界面至 Daylight Cool Fog + Apple Blue 浅色优先设计体系（`docs/design/DESIGN.md`）：设置中心收口为 5 个固定分组（通用与外观、引擎与模型、功能、站点与集成、隐私、桥接与数据）并支持浏览器前进/后退与行内重置确认；移除设置页重复聊天预览并补充 Popup“在面板中继续”无缝承接；将浏览器助手浮层迁入 Shadow DOM 并使用显式 `px` 单位隔离宿主样式；将 Drafts HTML 预览升级为暖纸阅读版式（正文 `42rem` 栏宽）；修复 Popup、IndependentPanel、ApiServer、PasteReview 与 DSH 的输入法、无障碍及对比度缺陷，并将剩余旧图标统一迁移至 `lucide-react`。
+- 统一全端界面至 Daylight Cool Fog + Apple Blue 浅色优先设计体系（`docs/design/DESIGN.md`）：设置中心收口为 5 个固定分组（通用与外观、引擎与模型、功能、站点与集成、隐私、桥接与数据）并支持浏览器前进/后退与行内重置确认；移除设置页重复聊天预览并补充 Popup“在面板中继续”无缝承接；将浏览器助手浮层迁入 Shadow DOM 并使用显式 `px` 单位隔离宿主样式；将 Drafts HTML 预览升级为暖纸阅读版式（正文 `42rem` 栏宽）；修复 Popup、IndependentPanel、ApiServer、PasteReview 与 DSH 的输入法、无障碍及对比度缺陷（含关闭态开关对比度、窄屏设置页顶栏换行、用户提问气泡文字对比度与 Markdown/步骤列表序号）；统一迁移图标至 `lucide-react`、移除 `@primer/octicons-react`，并更新扩展主界面截图。
+- 下线旧版 v1 `models.mjs`/`predicates.mjs` 模型目录，用结构化通道 `ExecutionChannel`（`src/engines/execution-sink.mjs`）替代 `FakePort` 形成严格无环的提供商路由，将 `engine-options.mjs` 下沉至 `src/config/`，并将 5 个超长单文件（`scripts/api-server.mjs`、`chatgpt-web/client.mjs`、`gemini-web-service.mjs`、`ConversationCard/index.jsx`、`content-script/styles-new.css`）按职责拆分为独立模块。
 - 修复 ChatGPT Web 原生消息 UUID 映射与纯文本改写应用，新增 `npm run services` 与手动触发的 [GitHub Release 发版流程](RELEASING.md)。
 
 **更新方式：**重新加载 ChatGPTBox 并刷新提供商页面和 API Server Bridge。更新网关/MCP 源码并重启两个 Node.js 进程，保留现有地址、端口、token 和操作记录。旧版外部操作授权受限的引擎，升级后需在 **Engines → External engine access → Allow external API access** 重新启用；此开关现在授予包括历史读取在内的全部已支持外部操作。

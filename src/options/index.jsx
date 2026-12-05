@@ -50,23 +50,25 @@ function OptionsApp() {
             <p className="text-xs text-muted-foreground leading-tight">{t('Settings')}</p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={openPanel}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-foreground bg-card border border-border rounded-full hover:bg-secondary transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium whitespace-nowrap text-foreground bg-card border border-border rounded-full hover:bg-secondary transition-colors"
           >
-            <MessageSquare className="w-3.5 h-3.5 text-primary" />
-            {t('Open Chat Panel')}
+            <MessageSquare className="w-3.5 h-3.5 text-primary shrink-0" />
+            <span>{t('Open Chat Panel')}</span>
           </button>
           <a
             href="https://github.com/aaaAlexanderaaa/chatGPTBox"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground rounded-full hover:bg-secondary transition-colors"
+            aria-label={t('Documentation')}
+            title={t('Documentation')}
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs whitespace-nowrap text-muted-foreground hover:text-foreground rounded-full hover:bg-secondary transition-colors"
           >
-            <ExternalLink className="w-3.5 h-3.5" />
-            {t('Documentation')}
+            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">{t('Documentation')}</span>
           </a>
         </div>
       </header>

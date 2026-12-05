@@ -7,7 +7,7 @@ import { isFirefox, isMobile } from '../../utils'
 import { Search } from 'lucide-react'
 import { useClampWindowSize } from '../../hooks/use-clamp-window-size'
 import { getUserConfig } from '../../config/storage.mjs'
-import { visibleApiModesForConfig } from '../../popup/components/engine-options.mjs'
+import { visibleApiModesForConfig } from '../../config/engine-options.mjs'
 import {
   engineSelectionLabel,
   getSelectionString,

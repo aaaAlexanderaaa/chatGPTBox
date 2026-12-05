@@ -47,19 +47,19 @@ English &nbsp;&nbsp;|&nbsp;&nbsp; [中文](./README_CN.md)
     <td align="center" width="50%">
       <img src="./screenshots/preview_options_page.webp" alt="Options Page (Light)" /><br />
       <b>Options Page (Light Mode)</b><br />
-      <sub>Full-featured settings panel with chat history and configuration options</sub>
+      <sub>Daylight Cool Fog settings center with five fixed navigation groups</sub>
     </td>
     <td align="center" width="50%">
       <img src="./screenshots/preview_darkmode.webp" alt="Options Page (Dark)" /><br />
       <b>Options Page (Dark Mode)</b><br />
-      <sub>Beautiful dark theme with customizable accent colors</sub>
+      <sub>Layered dark surfaces with per-theme accent colors</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
       <img src="./screenshots/preview_popup_window.webp" alt="Popup Window" /><br />
-      <b>Popup Window</b><br />
-      <sub>Click the extension icon to access quick settings directly from the browser toolbar</sub>
+      <b>Popup Window (Light &amp; Dark)</b><br />
+      <sub>Quick toolbar chat and daily controls with one-click handoff to the full panel</sub>
     </td>
     <td align="center" width="50%">
       <img src="./screenshots/preview_context_menu.webp" alt="Context Menu" /><br />
@@ -71,19 +71,24 @@ English &nbsp;&nbsp;|&nbsp;&nbsp; [中文](./README_CN.md)
     <td align="center" width="50%">
       <img src="./screenshots/preview_independent_panel.webp" alt="Independent Panel" /><br />
       <b>Independent Conversation Panel</b><br />
-      <sub>Dedicated conversation page opened via keyboard shortcut or context menu</sub>
+      <sub>Dedicated conversation workspace with searchable local sessions and Markdown rendering</sub>
     </td>
     <td align="center" width="50%">
-      <img src="./screenshots/preview_features_tab.webp" alt="Features Tab" /><br />
-      <b>Site Integrations</b><br />
-      <sub>Toggle integrations for Google, GitHub, YouTube, Reddit, Stack Overflow, and more</sub>
+      <img src="./screenshots/preview_features_tab.webp" alt="Sites &amp; Integrations" /><br />
+      <b>Sites &amp; Integrations</b><br />
+      <sub>ChatGPT site enhancements (draft rewrite, local paste check, model lock) and per-site adapters</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="./screenshots/preview_modules_tab.webp" alt="Engines settings" /><br />
-      <b>Engines &amp; Providers</b><br />
-      <sub>Custom API providers, ChatGPT Web, Grok Web, and DeepSeek Harness</sub>
+      <img src="./screenshots/preview_modules_tab.webp" alt="Engines &amp; Models" /><br />
+      <b>Engines &amp; Models</b><br />
+      <sub>Custom API providers, ChatGPT Web, Gemini Web, Grok Web, and DeepSeek Harness</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="./screenshots/preview_functions_tab.webp" alt="Functions library" /><br />
+      <b>Functions Library</b><br />
+      <sub>Reusable page, selection, and rewrite functions shared across every entry point</sub>
     </td>
   </tr>
 </table>
@@ -237,7 +242,8 @@ configuration exports and diagnostic captures private when they contain credenti
 - Reduced Drafts and native paste friction: Drafts uses default preferences when `settings.json` is absent, removes Gemini note checksum locks, and prompts before clearing expired pending markers; native paste inserts clean plain text up to 20,000 characters directly, opens `PasteReview` for formatted rich pastes, matches, or pastes up to 200,000 characters, allows unchecking false-positive secrets, and always writes plain text.
 - Split ChatGPT and Grok proxy handlers into origin-scoped content scripts (`chatgpt-proxy.js`, `grok-proxy.js`), decoupled ECharts into an extension-page-only `genui-charts.js` bundle, moved ChatGPT-only site UI into `native-chatgpt-ui.js`, extracted `re2js` config-import sanitization out of the shared storage path, unified background sender trust and positive `CONVERSATION_CHAT_PORT` whitelisting, and eliminated background dynamic chunk loading.
 - Added an opt-in ChatGPT default-model lock and unified on-page enhancement dock (`chatgpt.com` only, hosting both model lock and draft rewrite), and defaulted ChatGPT Web external engine responses to clean Markdown (`format=safe-html` optional).
-- Redesigned extension surfaces to a unified light-first Daylight Cool Fog + Apple Blue design system (`docs/design/DESIGN.md`): consolidated Settings into 5 fixed groups (`General & Appearance`, `Engines & Models`, `Functions`, `Sites & Integrations`, `Privacy, Bridge & Data`) with Back/Forward URL sync and inline Reset confirmation, removed the duplicate Options chat preview in favor of Popup "Continue in Panel", isolated the Browser Assistant overlay inside Shadow DOM with explicit `px` units, upgraded Drafts HTML preview to a Warm Sand reading layout (`42rem` prose measure), fixed IME/accessibility/contrast bugs across Popup, IndependentPanel, ApiServer, PasteReview, and DSH, and switched remaining legacy icons to `lucide-react`.
+- Redesigned extension surfaces to a unified light-first Daylight Cool Fog + Apple Blue design system (`docs/design/DESIGN.md`): consolidated Settings into 5 fixed groups (`General & Appearance`, `Engines & Models`, `Functions`, `Sites & Integrations`, `Privacy, Bridge & Data`) with Back/Forward URL sync and inline Reset confirmation, removed the duplicate Options chat preview in favor of Popup "Continue in Panel", isolated the Browser Assistant overlay inside Shadow DOM with explicit `px` units, upgraded Drafts HTML preview to a Warm Sand reading layout (`42rem` prose measure), fixed IME/accessibility/contrast bugs (including off-state switch visibility, narrow Options header wrapping, user question bubble text contrast, and Markdown/usage list markers) across Popup, IndependentPanel, ApiServer, PasteReview, and DSH, switched remaining legacy icons to `lucide-react`, removed `@primer/octicons-react`, and refreshed extension-page screenshots.
+- Retired the legacy v1 `models.mjs`/`predicates.mjs` catalogs, replaced `FakePort` with a structured `ExecutionChannel` (`src/engines/execution-sink.mjs`) for strictly acyclic provider routing, moved `engine-options.mjs` into `src/config/`, and split the five largest source files (`scripts/api-server.mjs`, `chatgpt-web/client.mjs`, `gemini-web-service.mjs`, `ConversationCard/index.jsx`, and `content-script/styles-new.css`) into focused modules.
 - Fixed ChatGPT Web native message UUID mapping and plain-text rewrite application, and added `npm run services` and the manual-dispatch [Release workflow](RELEASING.md).
 
 **Update:** reload ChatGPTBox and refresh its provider and API Server Bridge pages. Update the gateway/MCP source and restart both Node.js processes, keeping existing addresses, ports, tokens and operation records. Engines upgraded from restricted external operation grants require re-enabling **Engines → External engine access → Allow external API access**, which now grants all supported external operations, including history reads.

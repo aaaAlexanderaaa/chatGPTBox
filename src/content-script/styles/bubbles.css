@@ -750,8 +750,43 @@
   color: var(--primary-foreground);
 }
 
+.markdown-body .chatgptbox-question > div,
+.markdown-body .chatgptbox-question p,
+.markdown-body .chatgptbox-question li,
+.markdown-body .chatgptbox-question strong,
+.markdown-body .chatgptbox-question em,
+.markdown-body .chatgptbox-question h1,
+.markdown-body .chatgptbox-question h2,
+.markdown-body .chatgptbox-question h3,
+.markdown-body .chatgptbox-question h4,
+.markdown-body .chatgptbox-question h5,
+.markdown-body .chatgptbox-question h6,
+.chatgptbox-question .markdown-body {
+  color: var(--primary-foreground);
+}
+
+.markdown-body .chatgptbox-question a {
+  color: var(--primary-foreground);
+  text-decoration: underline;
+}
+
+.markdown-body .chatgptbox-question code {
+  background: color-mix(in srgb, var(--primary-foreground) 16%, transparent);
+  color: var(--primary-foreground);
+}
+
+.markdown-body .chatgptbox-question p {
+  margin: 0 0 8px 0;
+  line-height: 1.55;
+}
+
+.markdown-body .chatgptbox-question > div > :last-child,
+.markdown-body .chatgptbox-question p:last-child {
+  margin-bottom: 0;
+}
+
 .chatgptbox-question p {
-  color: inherit;
+  color: var(--primary-foreground);
   margin: 0;
 }
 
