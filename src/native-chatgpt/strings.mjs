@@ -150,6 +150,79 @@ export const nativeChatgptMessages = {
     'Could not open the assistant. Reload the page and try again.':
       '无法打开助手，请刷新页面后重试。',
     'Checks only the built-in and custom rules listed here.': '仅检查此处列出的内置与自定义规则。',
+    'Light (min)': '轻度（min）',
+    'Standard (medium)': '标准（medium / standard）',
+    'Extended (high)': '深度（high / extended）',
+    'Extra High (xhigh)': '极高（xhigh）',
+    'Extra High (max)': '深入 / 极高（max）',
+    'Model default': '跟随模型默认',
+    Light: '轻度',
+    Standard: '标准',
+    Extended: '深度',
+    XHigh: 'XHigh',
+    Max: 'Max',
+    'Default model lock': '默认模型锁定',
+    'Lock default model on chatgpt.com': '锁定 chatgpt.com 默认模型',
+    'Automatically select your target model and thinking effort on new chats, with an inline lock control on chatgpt.com. Existing conversations stay untouched.':
+      '在 chatgpt.com 新建会话时自动切到指定模型与思考强度，并在页面内显示精简锁定胶囊。已有历史会话不受影响。',
+    'Locked target source': '锁定目标来源',
+    'Follow your ChatGPTBox default or pick a separate model for chatgpt.com.':
+      '可直接跟随 ChatGPTBox 默认配置，或单独为 chatgpt.com 指定模型与思考强度。',
+    'Follow ChatGPTBox default': '跟随 ChatGPTBox 默认',
+    'Custom for chatgpt.com': '为 chatgpt.com 单独指定',
+    'Follow ChatGPTBox': '跟随扩展默认',
+    'Custom for site': '官网单独指定',
+    'Uses your ChatGPTBox default ({{model}} · {{effort}}, applied as {{wire}} on Chat).':
+      '当前跟随扩展默认（{{model}} · {{effort}}，Chat 模式按 {{wire}} 应用）。',
+    'Uses your ChatGPTBox default ({{model}}).': '当前跟随扩展默认（{{model}}）。',
+    'Locked model': '锁定模型',
+    'Applies to new chats on chatgpt.com.': '仅作用于 chatgpt.com 的新建会话。',
+    'Other model slug…': '手动输入模型标识…',
+    'Model slug': '模型标识（slug）',
+    Save: '保存',
+    'Enter a valid ChatGPT model slug (letters, numbers, ".", "-", "_", ":").':
+      '请输入有效的 ChatGPT 模型标识（仅限字母、数字及 . - _ :）。',
+    'Thinking effort': '思考强度',
+    'Selected in the composer thinking effort control on new chats.':
+      '新建会话时在官网输入框的思考强度控件中自动选择。',
+    'This model does not use a thinking effort selector.': '该模型没有独立的思考强度选项。',
+    'Chat thinking models apply xhigh as max (Extra High).':
+      'Chat 思考模型会将 xhigh 对应为官网最高档 max（深入 / Extra High）。',
+    'Uses ChatGPT’s own model selector and URL parameter without altering page network requests. Manual switches in a draft are respected until the next new chat.':
+      '通过官网原生模型选择器与 URL 参数生效，不修改页面网络请求。当前草稿中手动切换模型后不会强行改回，下次新建会话再自动锁定。',
+    'Model lock off': '模型锁定已关闭',
+    Locking: '锁定中',
+    Manual: '已手动切换',
+    Other: '其他模型',
+    'New chat': '新会话锁定',
+    'Lock check failed': '锁定未生效',
+    'Re-lock': '恢复锁定',
+    Retry: '重试',
+    'Locked target': '锁定目标',
+    'Current page': '当前页面',
+    'Not detected yet': '暂未检测到',
+    'Turn on to keep new chats on your chosen model and effort.':
+      '开启后，每次新建会话都会自动切到目标模型与思考强度。',
+    'Active on new chats. Current page matches your locked model.':
+      '已对新会话生效，当前页面已匹配锁定目标。',
+    'Existing conversation stays untouched. Lock applies automatically on your next new chat.':
+      '当前为已有会话，保持原模型不变；下次新建会话会自动锁定。',
+    'Paused for this draft after your manual switch. Next new chat will lock again.':
+      '检测到你已手动切换，本次草稿暂停锁定；下次新建会话会自动恢复。',
+    'Syncing ChatGPT model and thinking effort…': '正在同步 ChatGPT 模型与思考强度…',
+    'Could not confirm the locked model on this page. Try Retry or update the target.':
+      '未能确认当前页面已切到锁定模型，可点重试或调整目标模型。',
+    'Site settings': '网站设置',
+    'Apply now': '立即应用',
+    'Sign in on chatgpt.com to apply model lock.': '请先在 chatgpt.com 登录账号后再使用模型锁定。',
+    'Locked model was not found in the ChatGPT model menu.':
+      '在当前 ChatGPT 模型菜单中未找到目标模型。',
+    'Locked thinking effort could not be confirmed on this page.':
+      '未能确认当前页面的思考强度已切到目标档位。',
+    'Waiting for ChatGPT model selector…': '正在等待 ChatGPT 模型选择器加载…',
+    'Thinking effort control was not found for this model.':
+      '当前模型未找到思考强度选择器。',
+    'Could not select the locked thinking effort.': '未能选中目标思考强度档位。',
   },
   zhHant: {
     'This draft was not saved. Fix it before saving; the saved rules still apply.':
@@ -271,6 +344,79 @@ export const nativeChatgptMessages = {
     'Custom terms (one per line)': '自訂敏感詞（每行一個）',
     'Save terms': '儲存詞條',
     'Checks only the built-in and custom rules listed here.': '僅檢查此處列出的內建與自訂規則。',
+    'Light (min)': '輕度（min）',
+    'Standard (medium)': '標準（medium / standard）',
+    'Extended (high)': '深度（high / extended）',
+    'Extra High (xhigh)': '極高（xhigh）',
+    'Extra High (max)': '深入 / 極高（max）',
+    'Model default': '跟隨模型預設',
+    Light: '輕度',
+    Standard: '標準',
+    Extended: '深度',
+    XHigh: 'XHigh',
+    Max: 'Max',
+    'Default model lock': '預設模型鎖定',
+    'Lock default model on chatgpt.com': '鎖定 chatgpt.com 預設模型',
+    'Automatically select your target model and thinking effort on new chats, with an inline lock control on chatgpt.com. Existing conversations stay untouched.':
+      '在 chatgpt.com 新建對話時自動切至指定模型與思考強度，並在頁面內顯示精簡鎖定膠囊。既有歷史對話不受影響。',
+    'Locked target source': '鎖定目標來源',
+    'Follow your ChatGPTBox default or pick a separate model for chatgpt.com.':
+      '可直接跟隨 ChatGPTBox 預設設定，或單獨為 chatgpt.com 指定模型與思考強度。',
+    'Follow ChatGPTBox default': '跟隨 ChatGPTBox 預設',
+    'Custom for chatgpt.com': '為 chatgpt.com 單獨指定',
+    'Follow ChatGPTBox': '跟隨擴充預設',
+    'Custom for site': '官網單獨指定',
+    'Uses your ChatGPTBox default ({{model}} · {{effort}}, applied as {{wire}} on Chat).':
+      '目前跟隨擴充預設（{{model}} · {{effort}}，Chat 模式以 {{wire}} 套用）。',
+    'Uses your ChatGPTBox default ({{model}}).': '目前跟隨擴充預設（{{model}}）。',
+    'Locked model': '鎖定模型',
+    'Applies to new chats on chatgpt.com.': '僅套用於 chatgpt.com 的新建對話。',
+    'Other model slug…': '手動輸入模型識別碼…',
+    'Model slug': '模型識別碼（slug）',
+    Save: '儲存',
+    'Enter a valid ChatGPT model slug (letters, numbers, ".", "-", "_", ":").':
+      '請輸入有效的 ChatGPT 模型識別碼（僅限字母、數字及 . - _ :）。',
+    'Thinking effort': '思考強度',
+    'Selected in the composer thinking effort control on new chats.':
+      '新建對話時於官網輸入框的思考強度控制項中自動選取。',
+    'This model does not use a thinking effort selector.': '此模型沒有獨立的思考強度選項。',
+    'Chat thinking models apply xhigh as max (Extra High).':
+      'Chat 思考模型會將 xhigh 對應為官網最高檔 max（深入 / Extra High）。',
+    'Uses ChatGPT’s own model selector and URL parameter without altering page network requests. Manual switches in a draft are respected until the next new chat.':
+      '透過官網原生模型選擇器與 URL 參數生效，不修改頁面網路請求。目前草稿中手動切換模型後不會強行改回，下次新建對話再自動鎖定。',
+    'Model lock off': '模型鎖定已關閉',
+    Locking: '鎖定中',
+    Manual: '已手動切換',
+    Other: '其他模型',
+    'New chat': '新對話鎖定',
+    'Lock check failed': '鎖定未生效',
+    'Re-lock': '恢復鎖定',
+    Retry: '重試',
+    'Locked target': '鎖定目標',
+    'Current page': '目前頁面',
+    'Not detected yet': '尚未偵測到',
+    'Turn on to keep new chats on your chosen model and effort.':
+      '開啟後，每次新建對話都會自動切至目標模型與思考強度。',
+    'Active on new chats. Current page matches your locked model.':
+      '已對新對話生效，目前頁面已符合鎖定目標。',
+    'Existing conversation stays untouched. Lock applies automatically on your next new chat.':
+      '目前為既有對話，維持原模型不變；下次新建對話會自動鎖定。',
+    'Paused for this draft after your manual switch. Next new chat will lock again.':
+      '偵測到你已手動切換，本次草稿暫停鎖定；下次新建對話會自動恢復。',
+    'Syncing ChatGPT model and thinking effort…': '正在同步 ChatGPT 模型與思考強度…',
+    'Could not confirm the locked model on this page. Try Retry or update the target.':
+      '未能確認目前頁面已切至鎖定模型，可點重試或調整目標模型。',
+    'Site settings': '網站設定',
+    'Apply now': '立即套用',
+    'Sign in on chatgpt.com to apply model lock.': '請先在 chatgpt.com 登入帳號後再使用模型鎖定。',
+    'Locked model was not found in the ChatGPT model menu.':
+      '在目前 ChatGPT 模型選單中找不到目標模型。',
+    'Locked thinking effort could not be confirmed on this page.':
+      '未能確認目前頁面的思考強度已切至目標檔位。',
+    'Waiting for ChatGPT model selector…': '正在等待 ChatGPT 模型選擇器載入…',
+    'Thinking effort control was not found for this model.':
+      '目前模型找不到思考強度選擇器。',
+    'Could not select the locked thinking effort.': '未能選取目標思考強度檔位。',
   },
 }
 export function nativeText(language = 'en') {

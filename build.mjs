@@ -42,6 +42,10 @@ async function runWebpack(isWithoutKatex, minimal, callback) {
         import: './src/native-chatgpt/early.mjs',
         chunkLoading: false,
       },
+      'native-chatgpt-model-early': {
+        import: './src/native-chatgpt/model-lock-early.mjs',
+        chunkLoading: false,
+      },
       PasteReview: {
         import: './src/pages/PasteReview/index.jsx',
         dependOn: 'shared',
@@ -281,6 +285,7 @@ async function finishOutput(outputDirSuffix) {
 
   const commonFiles = [
     { src: 'build/native-chatgpt-early.js', dst: 'native-chatgpt-early.js' },
+    { src: 'build/native-chatgpt-model-early.js', dst: 'native-chatgpt-model-early.js' },
     { src: 'build/PasteReview.js', dst: 'PasteReview.js' },
     { src: 'build/PasteReview.css', dst: 'PasteReview.css' },
     { src: 'src/pages/PasteReview/index.html', dst: 'PasteReview.html' },

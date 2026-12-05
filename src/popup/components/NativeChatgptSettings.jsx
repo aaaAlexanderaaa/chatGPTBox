@@ -5,6 +5,7 @@ import Browser from 'webextension-polyfill'
 import { RuntimeMessage } from '../../protocol/messages.mjs'
 import { SettingSection, ToggleRow } from './SettingComponents.jsx'
 import { NativePasteRules } from './NativePasteRules.jsx'
+import { NativeModelLockSettings } from './NativeModelLockSettings.jsx'
 
 export function NativeChatgptSettings({ config, updateConfig, configReadState = 'ready' }) {
   const { t } = useTranslation()
@@ -96,6 +97,7 @@ export function NativeChatgptSettings({ config, updateConfig, configReadState = 
       {chromium && (
         <NativePasteRules value={config.chatgptNativePasteTerms} onSave={updateConfig} />
       )}
+      <NativeModelLockSettings config={config} updateConfig={updateConfig} />
     </SettingSection>
   )
 }

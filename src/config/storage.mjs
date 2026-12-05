@@ -34,7 +34,13 @@ import {
 } from './engine-selection.mjs'
 
 import { normalizeLanguageKey, preferredLanguageKey } from './language-preference.mjs'
-import { NATIVE_CHATGPT_DEFAULTS, nativeChatgptConfig } from './native-chatgpt.mjs'
+import {
+  NATIVE_CHATGPT_DEFAULTS,
+  nativeChatgptConfig,
+  normalizeNativeModelLockEffort,
+  normalizeNativeModelLockSlug,
+  normalizeNativeModelLockSource,
+} from './native-chatgpt.mjs'
 import { validatePasteRules } from '../native-chatgpt/paste-rules.mjs'
 import { engineConfigDefaults } from '../engines/catalog.mjs'
 
@@ -628,6 +634,24 @@ export function sanitizeImportedConfig(imported) {
   }
   if ('chatgptNativePasteTerms' in filtered) {
     filtered.chatgptNativePasteTerms = validatePasteRules(filtered.chatgptNativePasteTerms)
+  }
+  if ('chatgptNativeModelLockEnabled' in filtered) {
+    filtered.chatgptNativeModelLockEnabled = filtered.chatgptNativeModelLockEnabled === true
+  }
+  if ('chatgptNativeModelLockSource' in filtered) {
+    filtered.chatgptNativeModelLockSource = normalizeNativeModelLockSource(
+      filtered.chatgptNativeModelLockSource,
+    )
+  }
+  if ('chatgptNativeModelLockSlug' in filtered) {
+    filtered.chatgptNativeModelLockSlug = normalizeNativeModelLockSlug(
+      filtered.chatgptNativeModelLockSlug,
+    )
+  }
+  if ('chatgptNativeModelLockEffort' in filtered) {
+    filtered.chatgptNativeModelLockEffort = normalizeNativeModelLockEffort(
+      filtered.chatgptNativeModelLockEffort,
+    )
   }
   if ('l1Providers' in filtered) {
     filtered.l1Providers = normalizeL1Providers(filtered.l1Providers)

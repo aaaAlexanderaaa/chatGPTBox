@@ -2,7 +2,7 @@
 doc_type: architecture
 status: current
 authority: normative
-last_reconciled: 2026-12-03
+last_reconciled: 2026-12-05
 ---
 
 # ChatGPTBox architecture
@@ -337,3 +337,16 @@ no token capture or first-run probe for that provider.
 The initial target is desktop Chromium's ChatGPT main editor. Current-site
 framework acceptance, account transitions, and installation status are tracked
 in the [delivery evidence](docs/plans/2026-10-30-chatgpt-native-input.md).
+
+### Native default-model lock and enhancement dock, 2026-12-05
+
+An independent default-off setting (`chatgptNativeModelLockEnabled`) locks the
+default model and thinking effort for new chats on `https://chatgpt.com/` while
+leaving existing `/c/...` threads untouched.
+
+| Responsibility | Owner |
+| --- | --- |
+| Config schema and target resolution | [Native config](src/config/native-chatgpt.mjs) (dependency-free) and [model-lock policy](src/native-chatgpt/model-lock-policy.mjs) — follows ChatGPTBox's configured ChatGPT Web default or a site-specific model/effort override, using the shared thinking-effort rules |
+| Early URL hint (Chromium MV3) | [Early model hint](src/native-chatgpt/model-lock-early.mjs) registered dynamically by [activation](src/background/native-model-lock-activation.mjs) only when enabled; seeds `/?model=<slug>` via `history.replaceState` before React mounts on blank `/` without reloading |
+| Native picker driver | [Page model driver](src/native-chatgpt/page-model-driver.mjs) and [controller](src/native-chatgpt/model-lock-controller.mjs) — drives ChatGPT's visible model switcher (including submenus) and composer thinking-effort selector without monkey-patching `window.fetch`; uses a bounded 1-shot `?model=` navigation only on blank new chats when the model is absent from the menu, pauses on trusted manual switches until the next new chat, and never alters `/c/...` conversations |
+| Extensible on-page UI | [Enhancement dock](src/native-chatgpt/enhancement-dock.mjs), [model-lock UI](src/native-chatgpt/model-lock-ui.mjs), [lifecycle](src/native-chatgpt/model-lock-lifecycle.mjs), and [dock CSS](src/native-chatgpt/native-dock.css) — shared slot-based bar adapting to ChatGPT's light/dark theme, synced with `Sites` settings ([NativeModelLockSettings](src/popup/components/NativeModelLockSettings.jsx)) |

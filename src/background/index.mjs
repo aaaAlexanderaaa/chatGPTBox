@@ -50,6 +50,7 @@ import { applyActionBadge, setRateLimitedFlag } from './action-badge.mjs'
 import { sidePanelPaths } from './sidepanel-path.mjs'
 import { createMessageRouter } from './message-router.mjs'
 import { startNativePasteActivation } from './native-paste-activation.mjs'
+import { startNativeModelLockActivation } from './native-model-lock-activation.mjs'
 import { engineRuntime } from '../engines/browser-runtime.mjs'
 
 // Pure diagnostic helper surfaced to the provider router via ctx so the router
@@ -218,6 +219,7 @@ void ensureChatgptWebConversationSyncAlarm()
 // --- message router -------------------------------------------------------
 
 startNativePasteActivation()
+startNativeModelLockActivation()
 Browser.runtime.onMessage.addListener(createMessageRouter())
 
 // --- onConnect: proxy response + API bridge -------------------------------

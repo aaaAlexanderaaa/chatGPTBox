@@ -1,10 +1,11 @@
 import './styles-new.css'
+import '../native-chatgpt/native-dock.css'
 import { unmountComponentAtNode } from 'react-dom'
 import { render } from 'preact'
 import DecisionCard from '../components/DecisionCard'
 import { config as siteConfig } from './site-adapters'
 import { config as menuConfig } from './menu-tools'
-import { getPreferredLanguageKey, getUserConfig } from '../config/storage.mjs'
+import { getPreferredLanguageKey, getUserConfig, setUserConfig } from '../config/storage.mjs'
 import {
   createElementAtPosition,
   endsWithQuestionMark,
@@ -29,6 +30,7 @@ import { openBrowserAssistant } from '../browser-assistant/launch.jsx'
 import { getSelectionString } from '../config/engine-selection.mjs'
 import { findFunction } from '../browser-assistant/catalog.mjs'
 import { installNativeDraftLifecycle } from '../native-chatgpt/draft-lifecycle.mjs'
+import { installNativeModelLockLifecycle } from '../native-chatgpt/model-lock-lifecycle.mjs'
 import { isNativeChatgptPage } from '../native-chatgpt/editor.mjs'
 import i18n from 'i18next'
 
@@ -478,11 +480,12 @@ async function run() {
 
   await changeLanguage(await getPreferredLanguageKey())
   if (isNativeChatgptPage(document)) {
+    const nativeT = i18n.t.bind(i18n)
     installNativeDraftLifecycle({
       doc: document,
       browser: Browser,
       getConfig: getUserConfig,
-      t: i18n.t.bind(i18n),
+      t: nativeT,
       onRewrite: (context, config) =>
         openBrowserAssistant({
           context,
@@ -491,6 +494,20 @@ async function run() {
           autoRun: false,
           siteEngine: getSelectionString(engineForCurrentPage(config)),
         }),
+    })
+    installNativeModelLockLifecycle({
+      doc: document,
+      browser: Browser,
+      getConfig: getUserConfig,
+      setConfig: setUserConfig,
+      t: nativeT,
+      onOpenSettings: () =>
+        Browser.runtime
+          .sendMessage({
+            type: RuntimeMessage.OpenUrl,
+            data: { url: Browser.runtime.getURL('options.html?tab=sites') },
+          })
+          .catch(() => {}),
     })
   }
   Browser.runtime.onMessage.addListener((message, _sender, sendResponse) => {
