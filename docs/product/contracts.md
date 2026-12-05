@@ -59,11 +59,7 @@ API 使用自定义提供商及其启用模型。厂商模板是预填配置，�
 导出，升级后的提供商需要按实际情况重新配置。来源保留在
 [引擎改写记录](../plans/2026-09-17-engines-providers.md)。
 
-扩展自己的会话列表与引擎侧历史各有归属。读取或缓存远端历史不等于将其
-混进扩展自己创建的会话列表。DeepSeek Harness 全页客户端可以展示该实例
-的工作区和会话。换连接时应说明哪些上下文会保留、哪些记忆不能继续；不能
-仅换名称而暗示无缝继承。缓存与恢复的具体规则由
-[缓存契约](../cache-lifecycle.md)和[网关恢复契约](../api-server.md#at-most-once-writes-and-bounded-recovery)维护。
+扩展自己的会话列表与引擎侧历史分开保存，读取或缓存远端历史时保持独立归属，不混入扩展会话列表。DeepSeek Harness 全页客户端可以展示该实例的工作区和会话。换连接时应说明哪些上下文会保留、哪些记忆不能继续，避免暗示无缝继承。缓存与恢复的具体规则由[缓存契约](../cache-lifecycle.md)和[网关恢复契约](../api-server.md#at-most-once-writes-and-bounded-recovery)维护。
 
 同一提供商内部换模型保留远端绑定。跨提供商切换保留本地可见记录，开始新的
 远端会话；切回也不复活旧绑定。选择前说明数据流向：API 将按既有上下文长度
@@ -113,7 +109,7 @@ DeepSeek Harness 的执行、权限、会话和工具由本机引擎拥有。扩
 客户端对等仍需真实环境验收，不因旧阶段标有勾选就视为通过。
 
 这不恢复已删除的扩展内 Assistant / ZIP Skills / HTTP MCP 运行时。
-本地 MCP 服务对外暴露 `ask_chatgpt`，DeepSeek Harness 的 skills 属于外部
+本地 MCP 服务对外暴露 `ask_chatgpt`、`ask_engine` 和 `get_engine_run`，DeepSeek Harness 的 skills 属于外部
 引擎，页面功能是可保存的浏览器做法，三者不是同一个系统。
 
 ## 数据与验证

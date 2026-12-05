@@ -83,9 +83,10 @@ export function normalizeStoredModelSelection(modelName) {
 /**
  * Walk an array field on the config, replace items via `mapFn`, and persist if anything changed.
  * Returning the same reference from `mapFn` is treated as "no change". Non-array fields are skipped.
- * @returns {Promise<boolean>} whether anything changed and was written back.
+ * When `patch` is supplied, records the update there so callers can coalesce storage writes.
+ * @returns {Promise<boolean>} whether anything changed.
  */
-export async function migrateArrayField(config, key, mapFn) {
+export async function migrateArrayField(config, key, mapFn, patch = null) {
   const current = config[key]
   if (!Array.isArray(current)) return false
   let dirty = false
@@ -96,6 +97,10 @@ export async function migrateArrayField(config, key, mapFn) {
   })
   if (!dirty) return false
   config[key] = next
-  await Browser.storage.local.set({ [key]: next })
+  if (patch) {
+    patch[key] = next
+  } else {
+    await Browser.storage.local.set({ [key]: next })
+  }
   return true
 }

@@ -49,7 +49,7 @@
         "src/modules/settings-cards.mjs",
         "src/config/storage.mjs",
         "src/background/index.mjs",
-        "src/popup/index.jsx",
+        "src/background/message-router.mjs",
         "src/options/index.jsx",
         "src/popup/components/DshEngineTab.jsx",
         "src/background/providers/dsh-bridge.mjs"

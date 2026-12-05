@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CheckIcon, CopyIcon } from '@primer/octicons-react'
+import { Check, Copy } from 'lucide-react'
 import PropTypes from 'prop-types'
 import { useTranslation } from 'react-i18next'
 
@@ -25,13 +25,16 @@ function CopyButton({ className, contentFn, size }) {
   }
 
   return (
-    <span
-      title={t('Copy')}
+    <button
+      type="button"
+      title={t(copied ? 'Copied' : 'Copy')}
+      aria-label={t(copied ? 'Copied' : 'Copy')}
       className={`gpt-util-icon ${className ? className : ''}`}
+      style={{ background: 'none', border: 'none' }}
       onClick={onClick}
     >
-      {copied ? <CheckIcon size={size} /> : <CopyIcon size={size} />}
-    </span>
+      {copied ? <Check size={size} /> : <Copy size={size} />}
+    </button>
   )
 }
 

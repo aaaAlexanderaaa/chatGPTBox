@@ -120,7 +120,7 @@ export function ChatgptWebTab({ config, updateConfig }) {
       <SettingSection title={t('API Bridge')}>
         <SettingRow
           label={t('Local API endpoints for web engines')}
-          hint={t('The bridge itself stays in Advanced')}
+          hint={t('The bridge itself stays in Privacy, Bridge & Data')}
         >
           <button
             type="button"

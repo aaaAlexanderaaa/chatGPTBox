@@ -2,9 +2,8 @@ import { clearOldAccessToken, getUserConfig, setAccessToken } from '../config/in
 import Browser from 'webextension-polyfill'
 import { t } from 'i18next'
 import { apiModeToModelName, modelNameToDesc } from '../utils/model-name-convert.mjs'
-import { PASTE_REVIEW_PORT } from '../native-chatgpt/review-contract.mjs'
 import { prepareLocalSessionDispatch } from './local-session.mjs'
-import { isProviderAdmissionMessage } from '../protocol/messages.mjs'
+import { CONVERSATION_CHAT_PORT, isProviderAdmissionMessage } from '../protocol/messages.mjs'
 
 export async function getChatGptAccessToken() {
   await clearOldAccessToken()
@@ -239,12 +238,10 @@ export function createPendingProxyCancellation(uiPort) {
 
 export function registerPortListener(executor) {
   Browser.runtime.onConnect.addListener((port) => {
-    if (
-      port.name === 'api-bridge-proxy' ||
-      port.name === PASTE_REVIEW_PORT ||
-      /^(chatgpt|grok)-proxy-response:/.test(port.name || '')
-    )
-      return
+    // Positive whitelist: accept only explicit conversation chat ports (and
+    // unnamed legacy/test ports). Named service ports (dsh-gateway,
+    // api-bridge-proxy, paste-review, proxy-response:*) are excluded.
+    if (port.name && port.name !== CONVERSATION_CHAT_PORT) return
     console.debug('connected')
     const runGuard = createPortRunGuard(port)
     const onMessage = async (msg) => {

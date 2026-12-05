@@ -2,17 +2,15 @@
 
 // Helper function to create color values that support opacity modifiers
 // This allows usage like bg-primary/20, text-foreground/50, etc.
+// Returns bare var(--token) when no slash opacity is used so CSS minifiers
+// never emit invalid color-mix(calc(...)) expressions.
 function withOpacity(variableName) {
-  return ({ opacityVariable, opacityValue }) => {
+  return ({ opacityValue }) => {
     if (opacityValue !== undefined) {
-      if (typeof opacityValue === 'number') {
-        return `color-mix(in srgb, var(${variableName}) ${opacityValue * 100}%, transparent)`
+      const numeric = Number(opacityValue)
+      if (Number.isFinite(numeric) && numeric < 1) {
+        return `color-mix(in srgb, var(${variableName}) ${Math.round(numeric * 1000) / 10}%, transparent)`
       }
-      // Tailwind may pass a CSS variable (e.g. var(--tw-bg-opacity)) as a string.
-      return `color-mix(in srgb, var(${variableName}) calc(${opacityValue} * 100%), transparent)`
-    }
-    if (opacityVariable !== undefined) {
-      return `color-mix(in srgb, var(${variableName}) calc(var(${opacityVariable}) * 100%), transparent)`
     }
     return `var(${variableName})`
   }
@@ -64,8 +62,18 @@ export default {
         sm: 'calc(var(--radius) - 4px)',
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', 'sans-serif'],
-        mono: ['JetBrains Mono', 'Fira Code', 'monospace'],
+        sans: [
+          '-apple-system',
+          'BlinkMacSystemFont',
+          '"SF Pro Text"',
+          '"PingFang SC"',
+          '"Hiragino Sans GB"',
+          '"Noto Sans CJK SC"',
+          '"Microsoft YaHei"',
+          'system-ui',
+          'sans-serif',
+        ],
+        mono: ['ui-monospace', 'SFMono-Regular', '"SF Mono"', 'Menlo', 'Consolas', 'monospace'],
       },
       animation: {
         'bounce-slow': 'bounce 1.5s infinite',

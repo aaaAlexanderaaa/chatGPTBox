@@ -175,13 +175,10 @@ async function bundleRuntime() {
   }
 }
 
+const PREVIEW_DEPENDENCY_KEYS = ['echarts', 'katex', 'mermaid', 'dompurify']
+
 export function computeDraftsPreviewInputHash() {
-  const files = [
-    'scripts/sync-drafts-preview.mjs',
-    'scripts/drafts/chatgptbox-preview.source.html',
-    'package.json',
-    'package-lock.json',
-  ]
+  const files = ['scripts/sync-drafts-preview.mjs', 'scripts/drafts/chatgptbox-preview.source.html']
   function visit(directory, filter = null) {
     for (const entry of fs.readdirSync(path.join(root, directory), { withFileTypes: true })) {
       const file = path.posix.join(directory, entry.name)
@@ -191,13 +188,17 @@ export function computeDraftsPreviewInputHash() {
   }
   visit('src/components/MarkdownRender')
   visit('src/services/clients/chatgpt-web', (name) => /^genui.*\.mjs$/.test(name))
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
   const hasher = createHash('sha256')
+  for (const dep of PREVIEW_DEPENDENCY_KEYS) {
+    hasher.update(`${dep}@${pkg.dependencies?.[dep] || ''}\0`)
+  }
   for (const file of files.sort()) {
     hasher.update(file + '\0')
     hasher.update(fs.readFileSync(path.join(root, file)))
     hasher.update('\0')
   }
-  return hasher.digest('hex')
+  return hasher.digest('hex').slice(0, 16)
 }
 
 export async function syncDraftsPreview({ check = false } = {}) {
@@ -225,8 +226,7 @@ export async function syncDraftsPreview({ check = false } = {}) {
   source = source.replace("default-src 'none';", `default-src 'none'; script-src 'sha256-${hash}';`)
   source = source.replace(
     '</body>',
-    () =>
-      `<script>${script}</script>\n    <!-- chatgptbox-preview-inputs:${inputHash} -->\n  </body>`,
+    () => `<script>${script}</script>\n    <!-- chatgptbox-preview-rev:${inputHash} -->\n  </body>`,
   )
   const action = JSON.stringify(createDraftsPreviewAction(source), null, 2) + '\n'
   if (

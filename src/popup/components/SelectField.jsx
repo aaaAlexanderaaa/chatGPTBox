@@ -6,19 +6,36 @@ import { cn } from '../../utils/cn.mjs'
  * SelectField - A styled select dropdown
  * Matches the demo design
  */
-export function SelectField({ value, onChange, options, className, minWidth = '160px' }) {
+export function SelectField({
+  id,
+  value,
+  onChange,
+  options,
+  disabled = false,
+  className,
+  minWidth = '160px',
+}) {
   return (
     <div className="relative">
       <select
+        id={id}
         value={value}
+        disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
         className={cn(
           'h-9 pl-3 pr-8 text-sm bg-input border border-border rounded-lg appearance-none',
           'focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary',
           'cursor-pointer text-foreground transition-all',
+          'disabled:opacity-50 disabled:cursor-not-allowed',
           className,
         )}
-        style={{ minWidth }}
+        style={{
+          minWidth,
+          appearance: 'none',
+          WebkitAppearance: 'none',
+          MozAppearance: 'none',
+          backgroundImage: 'none',
+        }}
       >
         {options.map((opt) => (
           <option key={opt.value} value={opt.value}>
@@ -32,6 +49,7 @@ export function SelectField({ value, onChange, options, className, minWidth = '1
 }
 
 SelectField.propTypes = {
+  id: PropTypes.string,
   value: PropTypes.string.isRequired,
   onChange: PropTypes.func.isRequired,
   options: PropTypes.arrayOf(
@@ -40,6 +58,7 @@ SelectField.propTypes = {
       label: PropTypes.string.isRequired,
     }),
   ).isRequired,
+  disabled: PropTypes.bool,
   className: PropTypes.string,
   minWidth: PropTypes.string,
 }

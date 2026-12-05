@@ -47,30 +47,28 @@ function ToolRow({ block, onInspect }) {
 
   return (
     <div className="py-0.5">
-      <div
-        className="dsh-machine-row"
-        role="button"
-        tabIndex={-1}
-        onClick={() => setExpanded((value) => !value)}
-        data-status={block.status}
-      >
-        {expanded ? (
-          <ChevronDown size={13} className="shrink-0" />
-        ) : (
-          <ChevronRight size={13} className="shrink-0" />
-        )}
-        <span className="shrink-0">🔧 {block.name}</span>
-        <span className="dsh-args-preview">{previewToolArgs(block.args)}</span>
-        {duration && <span className="shrink-0 text-muted-foreground">{duration}</span>}
-        <span className="shrink-0">{statusSymbol(block.status)}</span>
+      <div className="dsh-machine-row" data-status={block.status}>
+        <button
+          type="button"
+          aria-expanded={expanded}
+          className="flex items-baseline gap-2 min-w-0 flex-1 text-left bg-transparent border-0 p-0 text-inherit font-inherit cursor-pointer overflow-hidden"
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded ? (
+            <ChevronDown size={13} className="shrink-0" />
+          ) : (
+            <ChevronRight size={13} className="shrink-0" />
+          )}
+          <span className="shrink-0">🔧 {block.name}</span>
+          <span className="dsh-args-preview">{previewToolArgs(block.args)}</span>
+          {duration && <span className="shrink-0 text-muted-foreground tabular-nums">{duration}</span>}
+          <span className="shrink-0">{statusSymbol(block.status)}</span>
+        </button>
         {onInspect && (
           <button
             type="button"
             className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground px-1"
-            onClick={(event) => {
-              event.stopPropagation()
-              onInspect(block)
-            }}
+            onClick={() => onInspect(block)}
           >
             Inspect
           </button>

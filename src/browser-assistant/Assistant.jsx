@@ -580,7 +580,7 @@ export function BrowserAssistant({
                 {t(saved ? 'Saved' : 'Save as function')}
               </button>
               <a
-                href={Browser.runtime.getURL('options.html?tab=tools')}
+                href={Browser.runtime.getURL('options.html?tab=functions')}
                 target="_blank"
                 rel="noopener noreferrer"
               >

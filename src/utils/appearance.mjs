@@ -1,55 +1,42 @@
 /**
- * Accent (bubble / highlight) theme tokens.
- * Dark values match `frontend_redesign/app/page.tsx` highlight themes.
- * Light values follow the base light theme approach (muted accents).
+ * Accent (bubble / highlight) theme tokens — Direction A palette.
+ * Default accent is Apple Blue (#0071e3 light / #3b9eff dark); all six
+ * presets stay WCAG AA (>= 4.5:1) against their respective primary-foreground.
  */
-const ACCENT_COLOR_THEMES = {
-  teal: { hue: 180, chromaDark: 0.14, lightnessDark: 0.72 },
-  blue: { hue: 250, chromaDark: 0.15, lightnessDark: 0.65 },
-  purple: { hue: 300, chromaDark: 0.15, lightnessDark: 0.65 },
-  green: { hue: 150, chromaDark: 0.15, lightnessDark: 0.7 },
-  orange: { hue: 45, chromaDark: 0.15, lightnessDark: 0.72 },
-  rose: { hue: 25, chromaDark: 0.2, lightnessDark: 0.65 },
-}
-
-// Light theme is intentionally "muted"; calibrated from teal (0.10 / 0.14).
-const LIGHT_THEME_LIGHTNESS = 0.5
-const LIGHT_THEME_CHROMA_RATIO = 0.1 / 0.14
-
-const ACCENT_STRENGTHS = {
-  soft: {
-    chromaMultiplier: 0.85,
-    lightnessDelta: { light: 0.06, dark: -0.03 },
+const ACCENT_PALETTES = {
+  blue: {
+    light: { soft: '#0e6fd1', normal: '#0071e3', vivid: '#005bb5', fg: '#ffffff', softBg: '#e6f2ff', ink: '#0058b0' },
+    dark: { soft: '#5baeff', normal: '#3b9eff', vivid: '#66b5ff', fg: '#09131f', softBg: '#172a40', ink: '#8cc4ff' },
   },
-  normal: {
-    chromaMultiplier: 1,
-    lightnessDelta: { light: 0, dark: 0 },
+  teal: {
+    light: { soft: '#14847c', normal: '#0d746e', vivid: '#0a5c57', fg: '#ffffff', softBg: '#e6f6f4', ink: '#0a5c57' },
+    dark: { soft: '#4ad4c5', normal: '#2dd4bf', vivid: '#5eead4', fg: '#042f2e', softBg: '#102d2a', ink: '#67e8d9' },
   },
-  vivid: {
-    chromaMultiplier: 1.2,
-    lightnessDelta: { light: -0.06, dark: 0.03 },
+  purple: {
+    light: { soft: '#7e3af2', normal: '#6e36c9', vivid: '#5727a6', fg: '#ffffff', softBg: '#f3edff', ink: '#5727a6' },
+    dark: { soft: '#b993ff', normal: '#a87ffb', vivid: '#c4a5ff', fg: '#170d2b', softBg: '#241a38', ink: '#ccb3ff' },
   },
-}
-
-function clamp(value, min, max) {
-  return Math.min(max, Math.max(min, value))
+  green: {
+    light: { soft: '#1d8356', normal: '#18794e', vivid: '#125e3c', fg: '#ffffff', softBg: '#e9f9ee', ink: '#125e3c' },
+    dark: { soft: '#58cf97', normal: '#4cc38a', vivid: '#6ee0a8', fg: '#072215', softBg: '#132a20', ink: '#74dfa9' },
+  },
+  orange: {
+    light: { soft: '#bd5700', normal: '#a84b00', vivid: '#8a3c00', fg: '#ffffff', softBg: '#fff3e5', ink: '#8a3c00' },
+    dark: { soft: '#ffaa4d', normal: '#ff9632', vivid: '#ffb96b', fg: '#261202', softBg: '#302010', ink: '#ffbe78' },
+  },
+  rose: {
+    light: { soft: '#d92d4b', normal: '#c62441', vivid: '#a31b34', fg: '#ffffff', softBg: '#feecef', ink: '#a31b34' },
+    dark: { soft: '#ff7b90', normal: '#ff637d', vivid: '#ff8da0', fg: '#2b0810', softBg: '#33161c', ink: '#ff99aa' },
+  },
 }
 
 export function getAccentOklch({ theme, color, strength }) {
-  const base = ACCENT_COLOR_THEMES[color] || ACCENT_COLOR_THEMES.teal
-  const profile = ACCENT_STRENGTHS[strength] || ACCENT_STRENGTHS.normal
-
-  const baseLightness = theme === 'light' ? LIGHT_THEME_LIGHTNESS : base.lightnessDark
-  const baseChroma =
-    theme === 'light' ? base.chromaDark * LIGHT_THEME_CHROMA_RATIO : base.chromaDark
-
-  const lightness = clamp(baseLightness + (profile.lightnessDelta[theme] ?? 0), 0.35, 0.85)
-  const chroma = clamp(baseChroma * profile.chromaMultiplier, 0.02, 0.22)
-
-  return `oklch(${lightness} ${chroma} ${base.hue})`
+  const mode = theme === 'dark' ? 'dark' : 'light'
+  const palette = ACCENT_PALETTES[color] || ACCENT_PALETTES.blue
+  const group = palette[mode]
+  return group[strength] || group.normal
 }
 
-// From frontend_redesign/components/conversation-preview.tsx (codeThemeStyles)
 export const CODE_THEME_STYLES = {
   'github-dark': {
     bg: '#0d1117',
@@ -106,13 +93,20 @@ export function getCodeThemeVars(codeTheme) {
 }
 
 export function getAccentVars(config, resolvedTheme) {
-  const color = resolvedTheme === 'light' ? config.accentColorLight : config.accentColorDark
-  const strength =
-    resolvedTheme === 'light' ? config.accentStrengthLight : config.accentStrengthDark
-  const oklch = getAccentOklch({ theme: resolvedTheme, color, strength })
+  const mode = resolvedTheme === 'dark' ? 'dark' : 'light'
+  const color = mode === 'light' ? config.accentColorLight : config.accentColorDark
+  const strength = mode === 'light' ? config.accentStrengthLight : config.accentStrengthDark
+  const palette = ACCENT_PALETTES[color] || ACCENT_PALETTES.blue
+  const group = palette[mode]
+  const primary = group[strength] || group.normal
   return {
-    '--primary': oklch,
-    '--ring': oklch,
+    '--primary': primary,
+    '--primary-foreground': group.fg,
+    '--ring': primary,
+    '--accent': group.softBg,
+    '--accent-soft': group.softBg,
+    '--accent-foreground': group.ink,
+    '--accent-ink': group.ink,
   }
 }
 
@@ -161,7 +155,6 @@ export function applyDocumentAppearance(documentElement, config, resolvedTheme) 
   if (!documentElement) return
   const accentVars = getAccentVars(config, resolvedTheme)
   applyCssVars(documentElement, accentVars)
-  // Keep sidebar tokens in sync for redesigned UI components
   applyCssVars(documentElement, {
     '--sidebar-primary': accentVars['--primary'],
     '--sidebar-ring': accentVars['--ring'],

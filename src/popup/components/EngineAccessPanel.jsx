@@ -39,7 +39,8 @@ export function EngineAccessPanel() {
   }
 
   async function load() {
-    setEngines(await request('engines.list'))
+    const list = await request('engines.list')
+    setEngines(Array.isArray(list) ? list : [])
   }
 
   useEffect(() => {
@@ -91,7 +92,7 @@ export function EngineAccessPanel() {
     <SettingSection
       title={t('External engine access')}
       description={t(
-        'API and MCP share one toggle per engine. Turning access off blocks new requests; existing runs remain available to view or stop. The bridge connection is configured in Advanced.',
+        'API and MCP share one toggle per engine. Turning access off blocks new requests; existing runs remain available to view or stop. The bridge connection is configured in Privacy, Bridge & Data.',
       )}
     >
       {error && (

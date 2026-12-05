@@ -16,6 +16,7 @@ import Browser from 'webextension-polyfill'
 import { t } from 'i18next'
 import { CHATGPT_WEB_DEBUG_LOG_KEY } from '../config/limits.mjs'
 import { getUserConfig, setUserConfig } from '../config/storage.mjs'
+import { refreshChatGptWebModelList } from '../services/model-lists.mjs'
 import { createChatgptWebTurnRecovery } from '../services/clients/chatgpt-web/turn-recovery.mjs'
 import {
   createPendingProxyCancellation,
@@ -474,7 +475,6 @@ export async function refreshChatgptWebConversationWithFallback(payload = {}) {
 export async function listChatgptWebModelsWithFallback() {
   const accessToken = await getChatGptAccessToken()
   try {
-    const { refreshChatGptWebModelList } = await import('../services/model-lists.mjs')
     return await refreshChatGptWebModelList({ accessToken })
   } catch (error) {
     if (!shouldFallbackToChatgptProxy(error)) throw error

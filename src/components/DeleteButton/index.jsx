@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import PropTypes from 'prop-types'
 import { useTranslation } from 'react-i18next'
-import { TrashIcon } from '@primer/octicons-react'
+import { Trash2 } from 'lucide-react'
 import { cn } from '../../utils/cn.mjs'
 
 DeleteButton.propTypes = {
@@ -72,7 +72,7 @@ function DeleteButton({ onConfirm, size, text, className }) {
           setWaitConfirm(true)
         }}
       >
-        <TrashIcon size={size} />
+        <Trash2 size={size} />
       </button>
     </span>
   )

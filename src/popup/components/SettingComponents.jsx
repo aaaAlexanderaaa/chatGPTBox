@@ -12,8 +12,8 @@ let nextControlId = 0
  */
 export function SettingRow({ label, hint, htmlFor, action, children, className }) {
   return (
-    <div className={cn('flex items-center justify-between gap-4 py-2', className)}>
-      <div className="flex items-center gap-2 min-w-0">
+    <div className={cn('flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2', className)}>
+      <div className="flex items-center gap-2 min-w-0 flex-1 basis-52">
         <div className="min-w-0">
           {htmlFor ? (
             <label htmlFor={htmlFor} className="block text-sm font-medium text-foreground">
@@ -26,7 +26,7 @@ export function SettingRow({ label, hint, htmlFor, action, children, className }
         </div>
         {action}
       </div>
-      <div className="shrink-0">{children}</div>
+      <div className="shrink-0 max-w-full">{children}</div>
     </div>
   )
 }

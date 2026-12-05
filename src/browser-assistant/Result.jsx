@@ -26,14 +26,17 @@ export function AssistantResult({ run, text, resultId, outcome = 'completed' }) 
   const [error, setError] = useState('')
   const [marked, setMarked] = useState(false)
   const [applied, setApplied] = useState(false)
+  const [copied, setCopied] = useState(false)
   const cleanup = useRef(null)
   const undo = useRef(null)
+  const copyTimer = useRef(null)
   const answer = useMemo(() => normalizeModelAnswer(text), [text])
   const replacement = useMemo(() => rewriteText(answer.text), [answer.text])
   useEffect(
     () => () => {
       cleanup.current?.()
       undo.current?.dispose?.()
+      if (copyTimer.current) clearTimeout(copyTimer.current)
     },
     [],
   )
@@ -131,13 +134,19 @@ export function AssistantResult({ run, text, resultId, outcome = 'completed' }) 
               {t('Undo')}
             </button>
             <button
+              type="button"
               onClick={() => {
-                void copyTextWhenReady(() => replacement).catch(() =>
-                  setError('Could not copy the result'),
-                )
+                void copyTextWhenReady(() => replacement)
+                  .then(() => {
+                    setError('')
+                    setCopied(true)
+                    if (copyTimer.current) clearTimeout(copyTimer.current)
+                    copyTimer.current = setTimeout(() => setCopied(false), 2000)
+                  })
+                  .catch(() => setError('Could not copy the result'))
               }}
             >
-              {t('Copy')}
+              {t(copied ? 'Copied' : 'Copy')}
             </button>
           </div>
         </>

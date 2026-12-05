@@ -6,11 +6,11 @@
  */
 
 .api-server-container {
-  max-width: 720px;
+  max-width: 780px;
   margin: 0 auto;
   padding: 24px;
   color: var(--foreground);
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: var(--font-sans);
 }
 
 .api-server-brand {
@@ -46,11 +46,11 @@
 }
 
 .status-dot--connected {
-  background: oklch(0.7 0.17 155);
+  background: var(--status-ok);
 }
 
 .status-dot--connecting {
-  background: oklch(0.78 0.15 75);
+  background: var(--status-warn);
 }
 
 .status-dot--disabled {
@@ -58,7 +58,7 @@
 }
 
 .status-dot--error {
-  background: var(--destructive);
+  background: var(--status-danger);
 }
 
 .api-server-status {
@@ -90,11 +90,11 @@
 
 .transport-badge {
   font-size: 11px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: color-mix(in oklab, var(--primary) 16%, transparent);
-  color: var(--primary);
-  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: 600;
   text-transform: uppercase;
 }
 
@@ -102,6 +102,7 @@
   margin-left: auto;
   color: var(--muted-foreground);
   font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 
 .control-row {
@@ -241,21 +242,22 @@
   font-size: 14px;
   font-weight: 600;
   color: var(--foreground);
+  font-variant-numeric: tabular-nums;
 }
 
 .health-healthy {
-  color: oklch(0.7 0.17 155);
+  color: var(--status-ok);
 }
 
 .health-degraded {
-  color: var(--destructive);
+  color: var(--status-danger);
 }
 
 /* Warning banner */
 
 .api-server-warn {
-  background: color-mix(in oklab, oklch(0.7 0.15 75) 14%, transparent);
-  border: 1px solid color-mix(in oklab, oklch(0.7 0.15 75) 45%, transparent);
+  background: var(--status-warn-bg);
+  border: 1px solid var(--status-warn-border);
   border-radius: var(--radius);
   padding: 12px 16px;
   margin-bottom: 20px;
@@ -267,6 +269,7 @@
 .api-server-warn strong {
   display: block;
   margin-bottom: 4px;
+  color: var(--status-warn);
 }
 
 .api-server-warn p {
@@ -274,8 +277,10 @@
 }
 
 .api-server-warn a {
-  color: oklch(0.72 0.15 75);
-  font-weight: 500;
+  color: var(--status-warn);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 /* Usage section */
@@ -314,13 +319,15 @@
 }
 
 .api-server-usage pre {
-  background: oklch(0.16 0 0);
-  color: oklch(0.9 0 0);
-  padding: 12px;
-  border-radius: 8px;
+  background: var(--terminal-bg);
+  color: var(--terminal-fg);
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--terminal-border);
   overflow-x: auto;
+  font-family: var(--font-mono);
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
 .config-help {
@@ -334,8 +341,8 @@
 }
 
 .brave-note {
-  background: color-mix(in oklab, oklch(0.7 0.15 75) 14%, transparent);
-  border: 1px solid color-mix(in oklab, oklch(0.7 0.15 75) 45%, transparent);
+  background: var(--status-warn-bg);
+  border: 1px solid var(--status-warn-border);
   border-radius: 8px;
   padding: 8px 12px;
   margin-top: 6px;
@@ -474,13 +481,15 @@
 }
 
 .conversation-badge-pending {
-  background: color-mix(in oklab, oklch(0.7 0.15 75) 18%, transparent);
-  color: oklch(0.72 0.15 75);
+  background: var(--status-warn-bg);
+  color: var(--status-warn);
+  border: 1px solid var(--status-warn-border);
 }
 
 .conversation-badge-ready {
-  background: color-mix(in oklab, oklch(0.7 0.17 155) 18%, transparent);
-  color: oklch(0.7 0.17 155);
+  background: var(--status-ok-bg);
+  color: var(--status-ok);
+  border: 1px solid var(--status-ok-border);
 }
 
 .conversation-meta {
@@ -526,11 +535,11 @@
   width: 100%;
   min-height: 280px;
   padding: 10px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--terminal-border);
   border-radius: var(--radius);
-  background: oklch(0.16 0 0);
-  color: oklch(0.9 0 0);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: var(--terminal-bg);
+  color: var(--terminal-fg);
+  font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.5;
   resize: vertical;
@@ -547,16 +556,18 @@
 }
 
 .conversation-help pre {
-  background: oklch(0.16 0 0);
-  color: oklch(0.9 0 0);
+  background: var(--terminal-bg);
+  color: var(--terminal-fg);
   padding: 12px;
+  border: 1px solid var(--terminal-border);
   border-radius: 8px;
   overflow-x: auto;
+  font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.5;
 }
 
-/* Logs section */
+/* Logs section — local dark diagnostic terminal */
 
 .api-server-logs h3 {
   margin: 0 0 8px;
@@ -568,32 +579,34 @@
 
 .btn-clear-logs {
   font-size: 11px;
-  padding: 2px 8px;
+  padding: 2px 10px;
   border: 1px solid var(--border);
-  border-radius: 6px;
-  background: transparent;
+  border-radius: 9999px;
+  background: var(--card);
   color: var(--muted-foreground);
   cursor: pointer;
-  font-weight: 400;
+  font-weight: 500;
 }
 
 .btn-clear-logs:hover {
   background: var(--secondary);
+  color: var(--foreground);
 }
 
 .log-container {
-  background: oklch(0.16 0 0);
-  border: 1px solid var(--border);
+  background: var(--terminal-bg);
+  border: 1px solid var(--terminal-border);
   border-radius: var(--radius);
-  padding: 12px;
+  padding: 12px 14px;
   max-height: 320px;
   overflow-y: auto;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .log-empty {
-  color: oklch(0.6 0 0);
+  color: var(--terminal-muted);
   padding: 8px 0;
 }
 
@@ -605,24 +618,24 @@
 }
 
 .log-time {
-  color: oklch(0.6 0 0);
+  color: var(--terminal-muted);
   flex-shrink: 0;
 }
 
 .log-info .log-msg {
-  color: oklch(0.85 0 0);
+  color: var(--terminal-fg);
 }
 
 .log-success .log-msg {
-  color: oklch(0.75 0.17 155);
+  color: var(--terminal-ok);
 }
 
 .log-error .log-msg {
-  color: oklch(0.68 0.2 25);
+  color: var(--terminal-danger);
 }
 
 .log-warn .log-msg {
-  color: oklch(0.78 0.15 75);
+  color: var(--terminal-warn);
 }
 
 @media (max-width: 720px) {

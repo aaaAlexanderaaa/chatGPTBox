@@ -37,12 +37,12 @@ export function BehaviorTab({ config, updateConfig }) {
     <div className="space-y-4">
       <SettingSection
         title={t('Generation')}
-        description={t('These three knobs apply to L1 API providers only')}
+        description={t('These three knobs apply to API providers only')}
       >
         {!l1Active && (
           <p className="text-xs text-muted-foreground bg-secondary/50 border border-border rounded-lg px-3 py-2">
             {t(
-              'The current engine is a web engine. ChatGPT Web, Grok Web, and DeepSeek Harness ignore Max Response Tokens, Context Length, and Temperature.',
+              'The current engine is a web or agent engine. ChatGPT Web, Gemini Web, Grok Web, and DeepSeek Harness ignore Max Response Tokens, Context Length, and Temperature.',
             )}
           </p>
         )}

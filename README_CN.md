@@ -120,16 +120,16 @@ npm run build:extension # 生产构建并更新 ../browser-extensions/chatgptbox
 
 从扩展图标或扩展选项页面打开设置界面。
 
-- 工具栏弹出窗口是快速工作区：对话、默认引擎、主题、触发方式、语言，以及进入完整设置的入口。
-- 完整设置左侧选项卡：`常规`、`外观`、`引擎`、已启用的 `ChatGPT Web` / `Grok Web` / `Gemini Web` / `DeepSeek Harness`、`行为`、`功能`、`站点`、`高级`。
+- 工具栏弹出窗口是快速工作区：快捷对话（支持“在面板中继续”）、默认引擎、主题、触发方式、语言，以及进入完整设置的入口。
+- 完整设置左侧固定为 5 个一级分组：`通用与外观`、`引擎与模型`（内含 `概览`、`ChatGPT Web`、`Gemini Web`、`Grok Web`、`DeepSeek Harness` 子标签）、`功能`、`站点与集成`、`隐私、桥接与数据`。
 
 完整设置工作区的主要区域：
 
-- **常规**：语言、触发方式、工具栏图标、右键菜单。
-- **引擎**：自定义 API 提供商（默认 TokenDance）、网页引擎开关（ChatGPT Web、Grok Web、Gemini Web、DeepSeek Harness）以及各引擎的外部访问总开关。
-- **ChatGPT Web / Grok Web / Gemini Web / DeepSeek Harness**：启用后的账号、模型与恢复选项。
-- **站点**：站点适配器（全部可关）、按站点覆盖引擎与可选的 ChatGPT 官网增强。
-- **高级**：网页引擎的 API 服务桥接，以及导出/导入/重置。
+- **通用与外观**：语言、触发方式、主题、强调色、代码配色与窗口行为。
+- **引擎与模型**：自定义 API 提供商（默认 TokenDance）、网页引擎开关与每引擎外部访问开关（`概览`），以及各网页/代理引擎的账号、模型与恢复子标签（`ChatGPT Web`、`Gemini Web`、`Grok Web`、`DeepSeek Harness`）。
+- **功能**：内置与自定义网页、划词和改写功能。
+- **站点与集成**：站点适配器（全部可关）、按站点覆盖引擎、自定义正文提取规则与可选的 ChatGPT 官网增强。
+- **隐私、桥接与数据**：网页引擎的 API 服务桥接、粘贴脱敏隐私入口、配置导出/导入与重置。
 
 提供商说明：
 
@@ -153,7 +153,7 @@ npm run build:extension # 生产构建并更新 ../browser-extensions/chatgptbox
 
 ChatGPTBox 包含一个本地 OpenAI 兼容网关，通过扩展代理 ChatGPT Web：
 
-- 在扩展中打开 `高级 -> API 服务桥接 -> 打开 API 服务桥接`。
+- 在扩展中打开 `隐私、桥接与数据 -> API 服务桥接 -> 打开 API 服务桥接`。
 - 在该页面开启 `启用 API 服务桥接`。
 - 使用 `npm run api-server` 启动本地服务器。
 - 将 `~/.chatgptbox/gateway-api-token` 中的 API token 配置为 HTTP 客户端的 API key。
@@ -229,7 +229,9 @@ ChatGPTBox 运行在浏览器中，也可配合本地网关和 MCP 进程使用�
 - 将 Drafts 统一为五个共享动作，支持 `:c ` / `:g ` 引擎选择、可读笔记标题、共享设置及初始化后的 `npm run drafts:update` 更新；Preview 新增离线公式、SVG 与 Mermaid 渲染。
 - 修复 Drafts 首次发送丢失收据后的恢复，保留已编辑问题和未决身份。读取与新发送使用当前网关地址；未决 ChatGPT 发送保留原目标地址，换地址后先用 Get 恢复收据，再使用 Send。
 - 减少 Drafts 与原生粘贴摩擦：缺失 `settings.json` 时使用默认配置、取消 Gemini 笔记的校验和编辑锁、7 天过期改为弹窗确认清理；原生粘贴对 20,000 字符内无命中纯文本直接插入，对带格式富文本、规则命中或不超过 200,000 字符的长文本打开粘贴审查，允许取消误报密钥并统一写入纯文本。
-- 将 ChatGPT 与 Grok 代理脚本拆分到各自域名（`chatgpt-proxy.js`、`grok-proxy.js`），用零依赖 token 估算替换 `@nem035/gpt-3-encoder`，移除废弃 Kimi 抓取、限制管理消息仅扩展页可调，并补齐键盘导航、暗色对比度与中文文案。
+- 将 ChatGPT 与 Grok 代理脚本拆分到各自域名（`chatgpt-proxy.js`、`grok-proxy.js`），将 ECharts 拆分为仅扩展页加载的 `genui-charts.js`，将 ChatGPT 官网增强 UI 移入仅限 `chatgpt.com` 的 `native-chatgpt-ui.js`，将 `re2js` 配置导入校验移出共享存储路径，统一后台发送方信任边界与 `CONVERSATION_CHAT_PORT` 显式白名单，并消除后台动态 chunk 加载。
+- 新增默认关闭的 ChatGPT 官网默认模型锁定与统一增强停靠栏（仅在 `chatgpt.com` 运行，统一承载模型锁定与草稿改写入口），并将 ChatGPT Web 外部引擎输出默认改为纯 Markdown（按需选用 `format=safe-html`）。
+- 统一全端界面至 Daylight Cool Fog + Apple Blue 浅色优先设计体系（`docs/design/DESIGN.md`）：设置中心收口为 5 个固定分组（通用与外观、引擎与模型、功能、站点与集成、隐私、桥接与数据）并支持浏览器前进/后退与行内重置确认；移除设置页重复聊天预览并补充 Popup“在面板中继续”无缝承接；将浏览器助手浮层迁入 Shadow DOM 并使用显式 `px` 单位隔离宿主样式；将 Drafts HTML 预览升级为暖纸阅读版式（正文 `42rem` 栏宽）；修复 Popup、IndependentPanel、ApiServer、PasteReview 与 DSH 的输入法、无障碍及对比度缺陷，并将剩余旧图标统一迁移至 `lucide-react`。
 - 修复 ChatGPT Web 原生消息 UUID 映射与纯文本改写应用，新增 `npm run services` 与手动触发的 [GitHub Release 发版流程](RELEASING.md)。
 
 **更新方式：**重新加载 ChatGPTBox 并刷新提供商页面和 API Server Bridge。更新网关/MCP 源码并重启两个 Node.js 进程，保留现有地址、端口、token 和操作记录。旧版外部操作授权受限的引擎，升级后需在 **Engines → External engine access → Allow external API access** 重新启用；此开关现在授予包括历史读取在内的全部已支持外部操作。

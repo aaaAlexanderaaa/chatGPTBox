@@ -39,9 +39,12 @@ export function PasteReview() {
       setStatus('This review is no longer available. Close it and paste again.')
       return
     }
-    void Browser.storage.local.get({ preferredLanguage: 'auto' }).then((config) => {
-      if (config.preferredLanguage !== 'auto') setLanguage(config.preferredLanguage)
-    })
+    void Browser.storage.local
+      .get({ preferredLanguage: 'auto', themeMode: 'auto' })
+      .then((config) => {
+        if (config.preferredLanguage !== 'auto') setLanguage(config.preferredLanguage)
+        document.documentElement.dataset.theme = config.themeMode || 'auto'
+      })
     let port = null,
       disposed = false
     const onMessage = (message) => {
@@ -207,6 +210,7 @@ export function PasteReview() {
           <div className="paste-review-actions">
             <button
               type="button"
+              className="paste-review-btn--primary"
               disabled={busy || !data.complete || !!candidateError}
               onClick={() => submit(false)}
             >
@@ -215,7 +219,7 @@ export function PasteReview() {
             <button type="button" disabled={busy} onClick={() => submit(true)}>
               {t('Insert original plain text once')}
             </button>
-            <button type="button" onClick={cancel}>
+            <button type="button" className="paste-review-btn--ghost" onClick={cancel}>
               {t('Cancel')}
             </button>
           </div>

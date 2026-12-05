@@ -4,7 +4,7 @@ status: current
 authority: normative
 implementation: implemented
 verification_status: partial
-last_reconciled: 2026-11-28
+last_reconciled: 2026-12-05
 ---
 
 # Development and collaboration
@@ -44,17 +44,30 @@ investigation:
 
 ### Three-perspective judgment before code
 
+When a request arrives broad, vague, or mainly negative ("this feels wrong"),
+translate it into a clear **goal, boundary, constraints, direction, and phased
+plan** before designing or coding. For uncertain or negative feedback, explore
+contrasting experience-backed directions sized to the problem and summarize
+choices aloud into a stronger rule instead of making blind one-off tweaks; when
+the user asks for everything at once, separate sequencing from genuine UX or
+architecture conflicts.
+
 Before choosing design or verification weight, check three angles at once:
 
 1. **Executor**: Separate settled owner choices from open engineering choices;
    follow settled decisions directly unless concrete evidence justifies a
    trade-off proposal.
-2. **Collaborator**: Keep early exploration light so ideas validate quickly;
+2. **Collaborator**: Check outside prior art first (survey mature open-source,
+   commercial, and niche products and recommend direct reuse when one already
+   solves the need) and keep early exploration light so ideas validate quickly;
    record clear boundaries in the owning contract once direction settles.
 3. **Senior Architect**: Check the domain's maturity stage (`prototype`,
-   `usable`, or `stable`) and focus effort on what decides success there. Core
-   ChatGPTBox extension, storage, provider, and gateway paths are `stable`;
-   isolated new experiments can start at `prototype` or `usable`.
+   `usable`, or `stable`) and **leverage**: focus effort on real
+   differentiation, reuse proven libraries, public data, and authorities rather
+   than hand-maintaining weaker copies, keep supporting surfaces free of obvious
+   weak spots, and protect ChatGPTBox's `stable` core (extension, storage,
+   provider, and gateway paths) while allowing isolated new experiments to start
+   at `prototype` or `usable`.
 
 ### Judgments, expectations, and three resolutions
 
@@ -74,12 +87,21 @@ of three ways:
 Numbers (such as file line budgets) act as reminders to inspect responsibility;
 build-failing checks enforce concrete facts.
 
+Keep active workspace documents (`AGENTS.md`, `ARCHITECTURE.md`, active
+contracts, plans, and skills) limited to rules, boundaries, and expectations
+that still govern the repository today. Retire or move superseded trade-offs and
+obsolete drafts out of active paths and let `git` history preserve older detail.
+
 ## Investigate the decisive uncertainty
 
-Inspect repository sources first, then primary external sources (official docs,
-specifications, actual upstream code, and reproducible experiments). Expand
-research through credible practitioners and check counter-arguments on
-contested questions before settling a recommendation.
+Reuse verified local skills, evidence records, and shared source catalogs before
+searching from scratch, then inspect primary sources across multiple lines:
+official documentation, specifications, actual upstream source code, living
+practitioner communities, public skill workflows (reading working patterns
+without executing unaudited scripts), and native-language friction terms.
+Separate discovery weight from settlement weight by jumping back to primary
+records before settling facts, and check counter-arguments on contested
+questions.
 
 - Choose observations that distinguish competing explanations and explain the
   mechanism, holding conditions, and what would change the conclusion.
@@ -92,9 +114,11 @@ contested questions before settling a recommendation.
 - Separate exact, reproducible engineering facts from open-domain or
   multi-definition data: present differing sources and premises side by side
   rather than inventing composite scores or false precision.
-- When a tool or access path fails, switch to a permitted fallback that preserves
-  evidence quality. Report exact remaining boundaries plainly without bypassing
-  access controls, sandboxes, or CAPTCHAs.
+- When a public web frontend returns a JS empty shell or WAF `403`, prefer the
+  publisher's official open API, structured feed, `/llms.txt`, or upstream Git
+  tag over brittle scraping. On transient errors switch to a permitted fallback
+  of comparable evidence quality; never bypass access controls, sandboxes, or
+  CAPTCHAs, and report exact remaining boundaries plainly.
 
 ## Retain experience where matching work begins
 
@@ -121,9 +145,11 @@ without a standalone plan.
 
 Keep system and boundary descriptions clear across five pillars:
 
-1. **Positioning, promises, and non-goals**: Who the module serves, what it
-   guarantees, and what stays outside its scope so modules stay centered on
-   their primary promise.
+1. **Positioning, differentiation, leverage, and non-goals**: Who the module
+   serves, what it guarantees, how it reuses proven libraries or authorities
+   instead of hand-maintaining weaker copies, and what stays outside its scope
+   so modules stay centered on their primary promise (without leaving obvious
+   weak spots in supporting surfaces).
 2. **End-to-end runtime and failure flow**: How requests, state transitions,
    and failure recovery run from trigger to completion.
 3. **Bounded domains, narrow interfaces, and forbidden couplings**: Explicit
@@ -141,8 +167,10 @@ Keep system and boundary descriptions clear across five pillars:
 Split oversized code and stylesheet files by cohesive responsibility when they
 become hard to follow (using ~500 lines for source and ~300 lines for styles as
 inspection reminders, never by squeezing formatting). Prefer capability-named
-folders over adding new catch-all `utils/` or `helpers/` buckets. For growing
-UI surfaces, layer CSS cleanly: design tokens (`tokens` / CSS custom
+folders over adding new catch-all `utils/` or `helpers/` buckets. Promote
+cross-module components or shared abstractions only once at least two real
+consumers need them, and prune zero-consumer abstraction shells during reviews.
+For growing UI surfaces, layer CSS cleanly: design tokens (`tokens` / CSS custom
 properties) -> base and layout shell -> component-scoped styles and shared
 accessible primitives.
 
@@ -173,23 +201,37 @@ Frontend work combines two coupled layers with clear decision ownership:
 1. **Product and visual direction (owner decides)**: Primary audience, overall
    visual character, owner preferences, and genuine workflow trade-offs. Read
    any provided owner preference profile first and record only project-specific
-   deviations in the design doc. When establishing a new visual direction for a
-   non-designer owner, show rendered multi-scene specimens built from mature
-   design systems (covering form, list, reading, overview, and dialog scenes)
-   with key parameters labeled in plain words (background, typography, radius,
-   separation, density, palette source).
+   deviations in `docs/design/DESIGN.md` (when established). When aligning a
+   new visual direction with a non-designer owner, start with contrasting
+   real-world cross-domain benchmarks or proven palettes across multiple real
+   scenes, summarize kept and rejected choices into a clearer rule, and
+   calibrate narrower options on official-token style tiles or live interactive
+   surfaces rather than single-screen fake mockups.
 2. **Specialist design craft (agent executes directly and shows screenshots)**:
-   - Derive layout from the reader's task and continuous user actions: stable
-     coordinates for sequential triage (avoiding jarring row jumps), aligned
+   - Derive layout from application posture (`sovereign` workspace, `transient`
+     utility, `daemonic` background monitor, or `embedded` host widget) and
+     continuous user actions: stable coordinates for sequential triage, aligned
      panes for side-by-side comparison, comfortable reading measure (`45–75`
-     Latin or `25–40` CJK characters), and progressive disclosure for rare
-     options.
+     Latin or `25–40` CJK characters), shared-token density scaling (`compact`,
+     `regular`, `spacious`), and progressive disclosure for rare options.
+   - For deep-reading surfaces (such as Drafts HTML previews or long-answer
+     readers): use a calm unified sheet, non-blocking left TOC + progress,
+     collision-free aligned right sidenotes on wide screens, pointer-leave
+     auto-dismissing inline previews, and inline pop-ins directly beneath the
+     paragraph on half-screen (`~760–920px`) and mobile widths instead of
+     dumping notes at section bottoms.
    - Establish clear focal hierarchy, resting interactive signifiers (no hover
-     hunting), and proportional panel weight.
-   - Match data presentation to the relationship being read (position/length
-     visuals for proportions and trends; `tabular-nums` tables for exact
-     lookup), and take colors from mature design-system tokens or published
-     data-visualization palettes.
+     hunting), and proportional panel weight. Apply `W3C clreq` CJK-Latin
+     spacing, `text-wrap: balance` on Latin headings only (avoid balancing CJK
+     headings where 2–4 character words split awkwardly), `text-wrap: pretty`
+     on prose, and `tabular-nums` on numbers.
+   - Match data presentation to the relationship being read (orthogonal visual
+     channels, discrete semantic zoom, Micro/Macro density with live
+     denominators and dimmed Focus+Context instead of sparse fake minimalism),
+     take colors from mature design-system tokens or published palettes
+     coordinated around 60–30–10 area intensity with `OKLab`/`OKLCH` gradients,
+     reserve shadows for transient overlays, and use translucent blur only over
+     real scrolling content at verified `>= 4.5:1` contrast.
 3. **Mandatory frontend engineering baseline (non-negotiable; outranks style)**:
    - **WCAG 2.2 AA & ergonomics**: Measured contrast `>= 4.5:1` for normal text
      (`>= 3:1` for large text, icons, control borders, `:focus-visible` rings,
@@ -197,20 +239,36 @@ Frontend work combines two coupled layers with clear decision ownership:
      (`Tab`, `Enter`/`Space`, `Escape` closing overlays and restoring focus);
      desktop targets `>= 24x24px` (touch `40–44px`); usable at `200%` zoom and
      down to `320px` width without two-dimensional page overflow.
-   - **State, URL sync & async safety**: Sync view-shaping state (tabs,
-     filters, search, selection) to URL parameters where applicable; handle
-     `loading`, `empty`, `partial`, `error`, `offline`, and `stale` states;
-     cancel or ignore stale out-of-order async responses; guard against double
-     submission; survive reload, sleep, and permission changes cleanly.
-   - **Semantic HTML, primitives & forms**: Prefer native elements (`button`,
-     `a`, `label`, `dialog`, `table`) and shared accessible primitives; bind
-     every input to a visible `<label>`, keep paste enabled, handle CJK IME
-     composition safely on `Cmd/Ctrl+Enter` and `Escape`, preserve user input
-     on error, and focus the first invalid field on submit.
-   - **Resilient styling & motion**: Layer tokens -> layout -> component CSS,
-     use `dvh` for full-height shells and `scrollbar-gutter: stable`, animate
-     only `transform`/`opacity` under `200ms` with `ease-out` when motion adds
-     clarity, and honor `prefers-reduced-motion`.
+   - **State, URL sync, lazy chunks & async safety**: Sync view-shaping state
+     (tabs, filters, search, selection) to URL parameters where applicable;
+     model multi-step flows with explicit finite states rather than overlapping
+     booleans; handle `loading` (keep stale data visible; delay spinners
+     `150–300ms`), `empty`, `partial`, `error`, `offline`, and `stale` states;
+     cancel or ignore stale async responses; guard against double submission.
+     For lazy-loaded chunks, render explicit error and manual retry states
+     instead of re-calling failed imports in render loops, validate persisted
+     state against a lightweight initial manifest so cold reloads never drop
+     saved progress, and record clear/downgrade tombstones so reset entries do
+     not resurrect during sync.
+   - **Semantic HTML, Web Platform primitives & forms**: Prefer native elements
+     (`button`, `a`, `label`, `dialog`, `table`), Web Platform primitives
+     (`Popover API`, `CSS Anchor Positioning`, `@container`, `@layer`,
+     `View Transitions API`), and shared accessible headless primitives; choose
+     DOM for text/forms/UI, SVG for bounded charts, and Canvas only for high-
+     volume dynamic marks with text fallbacks. Bind every input to a visible
+     `<label>` with seamless click targets (zero dead gaps), keep paste
+     enabled, handle CJK IME composition (`isComposing`) on `Cmd/Ctrl+Enter`
+     and `Escape`, preserve input on error, and focus the first invalid field.
+   - **Resilient styling, horizontal containers & motion**: Layer tokens ->
+     layout -> component CSS, size controls from content with `@container`
+     collapse, use `dvh` / `safe-area-inset` and `scrollbar-gutter: stable`,
+     and prefer local horizontal container scrolling with sticky row/lane
+     headers for wide timelines or dense matrices instead of crushing 2D views
+     into cramped stacks. Keep `INP < 200ms` (yielding long tasks), prevent
+     hover layout or font-weight shift (`0px` shift; use `pointer-events: none`
+     floating tooltips or fixed slots), give immediate visual feedback before
+     commit, limit interruptible `transform`/`opacity` transitions to
+     `<= 200–300ms` (`ease-out` or spring), and honor `prefers-reduced-motion`.
 
 ### Service, state, and time rules
 
@@ -295,11 +353,24 @@ Verify changes from both directions before claiming completion:
 2. **Observation -> Unintended side effects**: Check `git status`, written
    files, network/storage side effects, error states, and layout bounds to
    confirm nothing extra leaked or broke.
-3. **UI visual verification**: For modified UI surfaces, check rendered output
-   in a real browser across narrow (`360–540px`), split (`800px`), standard
-   (`1280px`), and wide (`1920px+`) widths plus `200%` zoom, and inspect real
-   screenshots visually for CJK wrapping, clipping, contrast, and spacing.
-4. **Separate automated checks from human acceptance**: Report exactly what
+3. **UI visual verification**: For created or modified UI surfaces, test
+   against a fresh port or clean cache context at the exact bare default URL or
+   entry route across narrow (`360–390px`), half-screen (`760–800px`), standard
+   (`1280–1440px`), and wide (`1920px+`) widths plus `200%` zoom. Verify cold
+   reload persistence, Back/Forward query-parameter cleanup, `0px` hover shift,
+   and `prefers-reduced-motion`. Scroll top, middle, and bottom while exercising
+   real hover/hover-leave, clicks, tabs, drawers, and reflow, and inspect real
+   screenshots visually for CJK wrapping, clipping, translucent contrast, and
+   spacing.
+4. **High-concurrency fan-out baseline (drift-containment floor)**: Before
+   fanning out parallel subagents for bulk generation or multi-module edits,
+   run a single-slice probe first, isolate workers by exclusive file boundaries
+   or separate `git worktree` branches while keeping shared indexes and full
+   builds centralized, enforce deterministic structural guards, and run a
+   post-expansion fresh-context blind review. Treat this protocol as a floor
+   that contains drift and blind spots rather than a gold standard—focused
+   editing and human judgment still determine quality.
+5. **Separate automated checks from human acceptance**: Report exactly what
    ran, under what environment, and what remains outside tested scope (such as
    live account behavior, native Drafts/iCloud sync, or Firefox runtime). Keep
    automated green checks distinct from user sign-off.
@@ -320,5 +391,5 @@ problem framing, alternatives, and selection standard before adding another
 rule; consider goal-anchored subtraction (simplifying how to meet the goal
 without abandoning it) before adding complexity.
 
-The [2026-11-28 comparison record](../evidence/2026-11-28-discipline-update.md)
-documents the latest alignment with `template-project` (`2026.11.6`).
+The [2026-12-05 comparison record](../evidence/2026-12-05-discipline-update.md)
+documents the latest alignment with `template-project` (`2026.11.11`).

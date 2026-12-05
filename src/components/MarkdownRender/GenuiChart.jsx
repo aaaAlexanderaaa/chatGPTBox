@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import PropTypes from 'prop-types'
-import { mountGenuiChart } from './genui-chart-runtime.mjs'
+import { getGenuiChartMounter } from './genui-chart-loader.mjs'
 import { parseGenuiChartDescriptor } from '../../services/clients/chatgpt-web/genui-charts.mjs'
 
 // ReactMarkdown owns the data table; the chart library only owns its empty
@@ -9,7 +9,8 @@ export function GenuiChart({ node, children, ...props }) {
   const root = useRef(null)
   const serialized = node?.properties?.dataChatgptboxChart || props['data-chatgptbox-chart']
   useEffect(() => {
-    if (!serialized || !root.current) return
+    const mountGenuiChart = getGenuiChartMounter()
+    if (!serialized || !root.current || !mountGenuiChart) return
     let dispose = () => {}
     const media = window.matchMedia('(prefers-color-scheme: dark)')
     const draw = () => {

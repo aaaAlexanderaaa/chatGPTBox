@@ -37,7 +37,7 @@ or current extension code.
 
 ## Common engine interface
 
-Enable a web engine in `Settings → Engines`, then toggle `Allow external API access`
+Enable a web engine in `Settings → Engines & Models → Overview`, then toggle `Allow external API access`
 under `External engine access` for that engine. API, MCP, and Drafts share the
 gateway API token, caller identity, and that per-engine external access switch
 (internal-only operations like delete/feedback remain extension-only). Turning
@@ -105,7 +105,7 @@ page length is reported separately. These are deliberate accuracy corrections.
 ## Startup
 
 1. Open the extension settings.
-2. Go to `Advanced -> API Server Bridge -> Open API Server Bridge`.
+2. Go to `Privacy, Bridge & Data -> API Server Bridge -> Open API Server Bridge`.
 3. Turn on `Enable API Server Bridge` on that page.
 4. Start the local server:
 
@@ -116,7 +116,7 @@ npm run api-server
 5. Copy the `Bridge token` the server prints on startup into the `Bridge token` field on the bridge page.
 6. Read the separate API token from `~/.chatgptbox/gateway-api-token` and configure your HTTP client to send `Authorization: Bearer <API token>`.
    Paste the same API token into the bridge page's `API token` field so its Server Health and ChatGPT Conversations panels can make authenticated HTTP requests.
-7. In `Engines → External engine access`, toggle `Allow external API access` for each web engine you want to expose. Upgrades retain full external grants. Engines with an older restricted operation list require you to enable this toggle again because it now grants all supported external operations, including private history reads.
+7. In `Engines & Models → Overview → External engine access`, toggle `Allow external API access` for each web engine you want to expose. Upgrades retain full external grants. Engines with an older restricted operation list require you to enable this toggle again because it now grants all supported external operations, including private history reads.
 8. Keep the bridge page open.
 9. Sign in to the websites of the web engines you want to use. The default examples below use ChatGPT Web.
 
@@ -518,7 +518,7 @@ Common errors:
 
 #### Gemini Web completions
 
-Enable `Gemini Web` under `Engines`, then use `Check Gemini page` in its settings
+Enable `Gemini Web` under `Engines & Models → Overview`, then use `Check Gemini page` in its `Gemini Web` sub-tab
 after signing into Gemini. Requests default to `model: "gemini-4-neon-high"` (or
 `geminiweb/gemini-4-neon-high`, and accept `gemini-*` / `geminiweb/*` selectors
 following the active model on the Gemini page). Omit effort to follow the active
@@ -577,13 +577,13 @@ The protocol contract is:
   optional `Idempotency-Key`; when supplied, the same key and payload return the recorded result or
   uncertain state without contacting the web provider again. The Drafts actions always persist and
   send an `Idempotency-Key` before HTTP submission.
-- Keys are scoped to the gateway's own ledger. A missing key at another gateway
-  does not prove that the original request was unsent. Drafts Get can recover a
-  text send by reading `/chatgpt/operations/:key` and then the exact conversation
-  and message from its accepted receipt, including a first send with no saved
+- Keys belong to a single gateway's ledger, so checking another gateway leaves
+  the original request's status unresolved. Drafts Get can recover a text send
+  by reading `/chatgpt/operations/:key` and then the exact conversation and
+  message from its accepted receipt, including a first send with no saved
   conversation ID. Missing or ambiguous receipts preserve the saved key, request
-  and user text; Get can still observe a known follow-up conversation. They do
-  not authorize a new write.
+  and user text; Get can still observe a known follow-up conversation without
+  starting a new write.
 - A separate retry of a standard request is a new request and cannot be safely deduplicated by the
   gateway. Standard clients should decide explicitly whether to retry an `ambiguous_dispatch` error.
 
@@ -594,23 +594,21 @@ does not confirm submission.
 Network failures, timeouts, HTTP errors, bridge disconnects, and missing acknowledgements after
 dispatch are reported as `ambiguous_dispatch` with `retryable: false`.
 
-An authenticated request-owner error can prove that the prompt write was never
-attempted, including failed initial authentication or native finalization. Only
-that positive evidence permits `dispatched: false`; a missing dispatch notice
-or a failed recovery read does not. Polling an ordinary operation reports
+The gateway reports `dispatched: false` only when the authenticated request
+owner explicitly rejects the write before submission (such as failed initial
+authentication or native pre-send validation). Missing dispatch notices or
+failed recovery reads stay ambiguous. Polling an ordinary operation reports
 `phase: sending, pending: true` only while this gateway process still owns its
 active execution. Restarted or unresolved writes remain ambiguous.
 
 Resolved operations retain their keys for seven days. Ambiguous writes and
 acknowledged engine runs without a verified final disposition do not expire
-automatically; final state reads reconcile their metadata without storing another
-answer body. Capacity (2,000 keyed operations) never
-evicts a protected key. At saturation a new key fails with
-`OPERATION_LEDGER_FULL` before submission; existing keys can still recover. Wait
-for expiry or reconcile the original operations; do not clear the ledger or
-change keys to replay uncertain writes. Restart retains the same protection.
-Resolved keys expire after seven days; unresolved writes remain protected until
-reconciled.
+automatically; final state reads update their metadata without storing another
+answer body. Capacity (2,000 keyed operations) never evicts a protected key. At
+saturation a new key fails with `OPERATION_LEDGER_FULL` before submission while
+existing keys remain recoverable. Wait for expiry or resolve existing operations
+instead of clearing the ledger or changing keys. Restart retains the same
+protection.
 
 Custom conversation write state is persisted under `~/.chatgptbox/gateway-operations.json`.
 Standard unkeyed requests are not written to that ledger. The initial `/f/conversation` POST is the

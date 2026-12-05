@@ -1,8 +1,14 @@
 import PropTypes from 'prop-types'
-import { Globe, MapPin } from 'lucide-react'
-import { useMemo } from 'preact/hooks'
+import { Globe, MapPin, Search, X } from 'lucide-react'
+import { useMemo, useState } from 'preact/hooks'
 import { useTranslation } from 'react-i18next'
-import { ToggleSwitch, SettingRow, SettingSection, ToggleRow } from './SettingComponents.jsx'
+import {
+  ToggleSwitch,
+  SettingRow,
+  SettingSection,
+  ToggleRow,
+  Divider,
+} from './SettingComponents.jsx'
 import { SearchableSelect } from './SearchableSelect.jsx'
 import { ContentExtractor } from '../sections/ContentExtractor.jsx'
 import { buildEngineOptions } from './engine-options.mjs'
@@ -11,6 +17,8 @@ import { NativeChatgptSettings } from './NativeChatgptSettings.jsx'
 
 const TEXT_INPUT_CLASS =
   'w-56 h-9 px-3 text-sm bg-input border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary text-foreground'
+
+const RETIRED_SITES = new Set(['neeva'])
 
 const SITE_DISPLAY_NAMES = {
   google: 'Google Search',
@@ -25,7 +33,6 @@ const SITE_DISPLAY_NAMES = {
   brave: 'Brave',
   searx: 'Searx',
   ecosia: 'Ecosia',
-  neeva: 'Neeva',
   presearch: 'Presearch',
   github: 'GitHub',
   gitlab: 'GitLab',
@@ -42,21 +49,34 @@ const SITE_DISPLAY_NAMES = {
 }
 
 /**
- * FeaturesTab - the Sites section: where the product integrates (集成).
- *
- * Per-site rules live here as one row per site: adapter on/off and — D-14 —
- * the site's engine assignment ("on GitHub, answer with Claude"). Page
- * context extraction and site matching complete the "on this site,
- * behave like this" roof.
+ * FeaturesTab - Sites & Integrations: ChatGPT native site enhancements,
+ * searchable per-site rules (engine override expands when enabled), custom
+ * site matching + search-engine queries, and content extraction rules.
  */
 export function FeaturesTab({ config, updateConfig, configReadState }) {
   const { t } = useTranslation()
+  const [siteQuery, setSiteQuery] = useState('')
 
   const siteKeys = useMemo(() => {
     const stored = Array.isArray(config.siteAdapters) ? config.siteAdapters : []
     const known = Object.keys(SITE_DISPLAY_NAMES)
-    return [...new Set([...stored, ...known])]
+    return [...new Set([...stored, ...known])].filter((key) => !RETIRED_SITES.has(key))
   }, [config.siteAdapters])
+
+  const filteredSiteKeys = useMemo(() => {
+    const q = siteQuery.trim().toLowerCase()
+    if (!q) return siteKeys
+    return siteKeys.filter((key) => {
+      const display = (SITE_DISPLAY_NAMES[key] || key).toLowerCase()
+      const translated = t(SITE_DISPLAY_NAMES[key] || key).toLowerCase()
+      return key.toLowerCase().includes(q) || display.includes(q) || translated.includes(q)
+    })
+  }, [siteKeys, siteQuery, t])
+
+  const activeCount = useMemo(
+    () => siteKeys.filter((key) => (config.activeSiteAdapters || []).includes(key)).length,
+    [siteKeys, config.activeSiteAdapters],
+  )
 
   const defaultEngineLabel = useMemo(() => {
     const name = getSelectionString(config)
@@ -96,61 +116,115 @@ export function FeaturesTab({ config, updateConfig, configReadState }) {
   ]
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <NativeChatgptSettings
         config={config}
         updateConfig={updateConfig}
         configReadState={configReadState}
       />
+
+      <Divider />
+
       {/* Site Integrations */}
-      <div className="space-y-2">
-        <h3 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-3">
-          {t('Site Rules')}
-        </h3>
-        {siteKeys.map((key) => (
-          <div
-            key={key}
-            className="p-3 rounded-lg bg-secondary/50 hover:bg-secondary transition-colors space-y-2"
-          >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-lg bg-card flex items-center justify-center border border-border">
-                  <Globe className="w-4 h-4 text-muted-foreground" />
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-foreground">
-                    {t(SITE_DISPLAY_NAMES[key] || key)}
-                  </p>
-                  <p className="text-xs text-muted-foreground">{key}</p>
-                </div>
-              </div>
-              <ToggleSwitch
-                checked={isSiteEnabled(key)}
-                onChange={(enabled) => toggleSiteAdapter(key, enabled)}
-              />
-            </div>
-            <div className="flex items-center justify-between gap-3 pl-11">
-              <span className="text-xs text-muted-foreground inline-flex items-center gap-1">
-                <MapPin className="w-3 h-3" /> {t('Engine on this site')}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+              {t('Site Rules')}{' '}
+              <span className="tabular-nums normal-case">
+                ({activeCount}/{siteKeys.length})
               </span>
-              <SearchableSelect
-                value={siteEngineValue(key)}
-                onChange={(value) =>
-                  setSiteEngine(
-                    key,
-                    optionsForSite(key).find((opt) => opt.value === value),
-                  )
-                }
-                options={optionsForSite(key)}
-                minWidth="220px"
-                searchPlaceholder={t('Search…')}
-              />
-            </div>
+            </h3>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              {t('Enable a site to inject ChatGPTBox or assign a per-site engine override.')}
+            </p>
           </div>
-        ))}
+          <div className="relative w-56 max-w-full">
+            <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={siteQuery}
+              onInput={(e) => setSiteQuery(e.target.value)}
+              placeholder={t('Filter sites…')}
+              aria-label={t('Filter sites…')}
+              className="w-full h-8 pl-8 pr-7 text-xs bg-input border border-border rounded-full focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary text-foreground"
+            />
+            {siteQuery && (
+              <button
+                type="button"
+                aria-label={t('Clear search')}
+                onClick={() => setSiteQuery('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-border divide-y divide-border/70 bg-card">
+          {filteredSiteKeys.length === 0 ? (
+            <div className="p-4 text-xs text-muted-foreground">{t('No results')}</div>
+          ) : (
+            filteredSiteKeys.map((key) => {
+              const enabled = isSiteEnabled(key)
+              const overrideValue = siteEngineValue(key)
+              const showOverride = enabled || Boolean(overrideValue)
+              return (
+                <div
+                  key={key}
+                  className="px-3.5 py-2.5 space-y-2 first:rounded-t-xl last:rounded-b-xl hover:bg-secondary/40 transition-colors"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-7 h-7 rounded-lg bg-secondary flex items-center justify-center border border-border/70 shrink-0">
+                        <Globe className="w-3.5 h-3.5 text-muted-foreground" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-foreground truncate">
+                          {t(SITE_DISPLAY_NAMES[key] || key)}
+                        </p>
+                        <p className="text-[11px] text-muted-foreground font-mono truncate">{key}</p>
+                      </div>
+                    </div>
+                    <ToggleSwitch
+                      aria-label={t(SITE_DISPLAY_NAMES[key] || key)}
+                      checked={enabled}
+                      onChange={(next) => toggleSiteAdapter(key, next)}
+                    />
+                  </div>
+                  {showOverride && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pl-9 pt-0.5">
+                      <span className="text-xs text-muted-foreground inline-flex items-center gap-1">
+                        <MapPin className="w-3 h-3" /> {t('Engine on this site')}
+                      </span>
+                      <SearchableSelect
+                        value={overrideValue}
+                        onChange={(value) =>
+                          setSiteEngine(
+                            key,
+                            optionsForSite(key).find((opt) => opt.value === value),
+                          )
+                        }
+                        options={optionsForSite(key)}
+                        minWidth="220px"
+                        searchPlaceholder={t('Search…')}
+                      />
+                    </div>
+                  )}
+                </div>
+              )
+            })
+          )}
+        </div>
       </div>
 
-      <SettingSection title={t('Site Matching')}>
+      <Divider />
+
+      <SettingSection
+        title={t('Site Matching')}
+        description={t('Match extra search pages and customize DOM selectors')}
+      >
         <SettingRow
           label={t('Custom Site Regex')}
           hint={t('Match extra sites where the search-engine panel is injected')}
@@ -170,7 +244,39 @@ export function FeaturesTab({ config, updateConfig, configReadState }) {
           checked={config.useSiteRegexOnly === true}
           onChange={(value) => updateConfig({ useSiteRegexOnly: value })}
         />
+
+        <SettingRow
+          label={t('Input Query')}
+          hint={t('Selector used to read the search box of a matched site')}
+        >
+          <input
+            type="text"
+            value={config.inputQuery || ''}
+            onChange={(e) => updateConfig({ inputQuery: e.target.value })}
+            className={TEXT_INPUT_CLASS}
+          />
+        </SettingRow>
+
+        <SettingRow label={t('Prepend Query')}>
+          <input
+            type="text"
+            value={config.prependQuery || ''}
+            onChange={(e) => updateConfig({ prependQuery: e.target.value })}
+            className={TEXT_INPUT_CLASS}
+          />
+        </SettingRow>
+
+        <SettingRow label={t('Append Query')}>
+          <input
+            type="text"
+            value={config.appendQuery || ''}
+            onChange={(e) => updateConfig({ appendQuery: e.target.value })}
+            className={TEXT_INPUT_CLASS}
+          />
+        </SettingRow>
       </SettingSection>
+
+      <Divider />
 
       <ContentExtractor config={config} updateConfig={updateConfig} />
     </div>

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { MuteIcon, UnmuteIcon } from '@primer/octicons-react'
+import { Volume2, VolumeX } from 'lucide-react'
 import PropTypes from 'prop-types'
 import { useTranslation } from 'react-i18next'
 import { useConfig } from '../../hooks/use-config.mjs'
@@ -54,13 +54,16 @@ function ReadButton({ className, contentFn, size }) {
   }
 
   return (
-    <span
+    <button
+      type="button"
       title={t('Read Aloud')}
+      aria-label={t('Read Aloud')}
       className={`gpt-util-icon ${className ? className : ''}`}
+      style={{ background: 'none', border: 'none' }}
       onClick={speaking ? stopSpeak : startSpeak}
     >
-      {speaking ? <MuteIcon size={size} /> : <UnmuteIcon size={size} />}
-    </span>
+      {speaking ? <VolumeX size={size} /> : <Volume2 size={size} />}
+    </button>
   )
 }
 

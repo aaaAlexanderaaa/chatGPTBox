@@ -14,6 +14,7 @@ import Browser from 'webextension-polyfill'
 import { defaultConfig, getUserConfig } from '../config/storage.mjs'
 import { RuntimeMessage } from '../protocol/messages.mjs'
 import { applyActionBadge, setDshWaitingCount } from '../background/action-badge.mjs'
+import { isExtensionSender, requireExtensionPageSender } from '../background/sender-trust.mjs'
 import {
   diagnoseDsh,
   endpointForLiveGateway,
@@ -151,6 +152,56 @@ export function getDshGateway() {
 }
 
 /**
+ * Background message handler for DSH module RPCs. Wired through the single
+ * background message router so admin diagnostics require an extension page
+ * and Firefox never races multiple onMessage listeners.
+ */
+export function handleDshModuleMessage(message, sender) {
+  if (message?.type === RuntimeMessage.DshModuleDiagnose) {
+    requireExtensionPageSender(sender, 'DeepSeek Harness diagnostics require an extension page')
+    return readConfig().then((config) => {
+      const bridge = getDownlinkBridge(config.dshEndpoint)
+      return diagnoseDsh(config.dshEndpoint, {
+        probeDownlink: () =>
+          bridge
+            ? bridge.probe(5_000)
+            : Promise.resolve({ ok: false, detail: 'endpoint is not a loopback origin' }),
+      })
+    })
+  }
+  if (message?.type === RuntimeMessage.DshModuleWorkspaces) {
+    if (!isExtensionSender(sender))
+      throw new Error('DeepSeek Harness workspace listing requires the extension runtime')
+    if (!dshGateway || dshGateway.getState().status !== 'online')
+      return Promise.resolve({
+        error: 'DeepSeek Harness is not connected. Open Engines → DeepSeek Harness to diagnose.',
+      })
+    return readConfig()
+      .then(async (config) => {
+        const value = await dshGateway.rpc('workspace.list', {})
+        return { items: value?.items || [], endpoint: config.dshEndpoint }
+      })
+      .catch((error) => ({ error: error.message }))
+  }
+  if (message?.type === RuntimeMessage.DshModuleRespond) {
+    if (!isExtensionSender(sender))
+      throw new Error('DeepSeek Harness decision responses require the extension runtime')
+    const data = message.data || {}
+    if (!dshGateway || !data.rpcId) return Promise.resolve({ accepted: false })
+    const method =
+      data.kind === 'question'
+        ? 'question.respond'
+        : data.kind === 'question-cancel'
+        ? 'question.cancel'
+        : 'approval.respond'
+    return dshGateway
+      .rpc(method, data)
+      .catch((error) => ({ accepted: false, error: error?.message || String(error) }))
+  }
+  return undefined
+}
+
+/**
  * Start every registered module's background side. Called once from the
  * background entry point after the message router is wired.
  */
@@ -165,51 +216,6 @@ export async function startModuleBackgrounds() {
       return
     }
     dshGateway.attachPort(port)
-  })
-
-  // Settings-card diagnose: exercises the real path (RPC over the header
-  // rewrite + the mux downlink through the carrier-tab bridge) and reports
-  // which stage failed.
-  Browser.runtime.onMessage.addListener((message) => {
-    if (message?.type === RuntimeMessage.DshModuleDiagnose) {
-      return readConfig().then((config) => {
-        const bridge = getDownlinkBridge(config.dshEndpoint)
-        return diagnoseDsh(config.dshEndpoint, {
-          probeDownlink: () =>
-            bridge
-              ? bridge.probe(5_000)
-              : Promise.resolve({ ok: false, detail: 'endpoint is not a loopback origin' }),
-        })
-      })
-    }
-    if (message?.type === RuntimeMessage.DshModuleWorkspaces) {
-      if (!dshGateway || dshGateway.getState().status !== 'online')
-        return Promise.resolve({
-          error: 'DeepSeek Harness is not connected. Open Engines → DeepSeek Harness to diagnose.',
-        })
-      return readConfig()
-        .then(async (config) => {
-          const value = await dshGateway.rpc('workspace.list', {})
-          return { items: value?.items || [], endpoint: config.dshEndpoint }
-        })
-        .catch((error) => ({ error: error.message }))
-    }
-    if (message?.type === RuntimeMessage.DshModuleRespond) {
-      // Approval/question answers from surfaces that are not gateway ports
-      // (floating window cards, the popup's pinned waiting cards).
-      const data = message.data || {}
-      if (!dshGateway || !data.rpcId) return Promise.resolve({ accepted: false })
-      const method =
-        data.kind === 'question'
-          ? 'question.respond'
-          : data.kind === 'question-cancel'
-          ? 'question.cancel'
-          : 'approval.respond'
-      return dshGateway
-        .rpc(method, data)
-        .catch((error) => ({ accepted: false, error: error?.message || String(error) }))
-    }
-    return undefined
   })
 
   // Clicking the waiting notification opens the cockpit (≤2 operations to

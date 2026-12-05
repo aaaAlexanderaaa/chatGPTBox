@@ -48,16 +48,26 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
   const [debouncedSessionSearch, setDebouncedSessionSearch] = useState('')
   const [sessionId, setSessionId] = useState(null)
   const [currentSession, setCurrentSession] = useState(null)
-  const [renderContent, setRenderContent] = useState(false)
+  const [sessionReloadNonce, setSessionReloadNonce] = useState(0)
   const [sessionSaveError, setSessionSaveError] = useState(null)
   const lastPersistedSession = useRef(null)
   const currentStop = useRef(null)
   const draftFlushRef = useRef(null)
+  const rootRef = useRef(null)
   const chatRootRef = useRef(null)
   const handleSessionSaveError = (error, session) =>
     setSessionSaveError({ sessionId: session.sessionId, message: error.message })
 
   useEffect(() => {
+    const el = rootRef.current
+    if (el && typeof ResizeObserver === 'function') {
+      const observer = new ResizeObserver((entries) => {
+        const width = entries[0]?.contentRect?.width ?? el.clientWidth
+        if (width > 0) setIsNarrow(width < 480)
+      })
+      observer.observe(el)
+      return () => observer.disconnect()
+    }
     const onResize = () => setIsNarrow(window.innerWidth < 480)
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
@@ -104,7 +114,8 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
     if (chatRootRef.current) applyChatGptBoxAppearance(chatRootRef.current, config, resolvedTheme)
   }, [
     resolvedTheme,
-    renderContent,
+    currentSession?.sessionId,
+    sessionReloadNonce,
     config.accentColorLight,
     config.accentStrengthLight,
     config.accentColorDark,
@@ -145,12 +156,8 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
   useEffect(() => {
     // eslint-disable-next-line
     ;(async () => {
-      if (sessions.length > 0) {
+      if (sessions.length > 0 && sessionId) {
         setCurrentSession((await getSession(sessionId)).session)
-        setRenderContent(false)
-        setTimeout(() => {
-          setRenderContent(true)
-        })
       }
     })()
   }, [sessionId])
@@ -195,13 +202,12 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
       const saved = await getSession(currentSession.sessionId)
       const next = saved.session || saved.currentSessions[0]
       currentStop.current = null
-      setRenderContent(false)
       setSessions(saved.currentSessions)
       setCurrentSession(next)
       setSessionId(next.sessionId)
       lastPersistedSession.current = next
       setSessionSaveError(null)
-      setTimeout(() => setRenderContent(true))
+      setSessionReloadNonce((n) => n + 1)
     } catch (error) {
       setSessionSaveError({ sessionId: currentSession.sessionId, message: error.message })
     }
@@ -209,6 +215,7 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
 
   return (
     <div
+      ref={rootRef}
       className={cn(
         embedded ? 'h-full' : 'h-screen',
         'flex bg-background text-foreground overflow-hidden',
@@ -243,6 +250,9 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-sm font-semibold text-foreground">{t('Chats')}</h2>
             <button
+              type="button"
+              aria-label={t('Collapse sidebar')}
+              title={t('Collapse sidebar')}
               onClick={toggleSidebar}
               className="p-1.5 rounded-md hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
             >
@@ -250,6 +260,7 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
             </button>
           </div>
           <button
+            type="button"
             onClick={createNewChat}
             className="w-full flex items-center justify-center gap-2 py-2.5 bg-primary text-primary-foreground rounded-lg font-medium text-sm hover:opacity-90 transition-opacity"
           >
@@ -284,49 +295,56 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
           {filteredSessions.length === 0 ? (
             <div className="p-4 text-sm text-muted-foreground">{t('No matching chats')}</div>
           ) : (
-            filteredSessions.map((session, index) => (
+            filteredSessions.map((session) => (
               <div
-                key={index}
+                key={session.sessionId}
                 className={cn(
-                  'group flex items-center gap-3 p-3 rounded-lg cursor-pointer transition-all mb-1',
+                  'group flex items-center gap-1 rounded-lg transition-all mb-1 pr-1.5',
                   sessionId === session.sessionId
                     ? 'bg-primary/10 border border-primary/20'
                     : 'hover:bg-secondary border border-transparent',
                 )}
-                onClick={async (e) => {
-                  if (e.target instanceof Element) {
-                    if (e.target.closest('.gpt-util-icon') || e.target.closest('.normal-button'))
-                      return
-                  }
-                  await setSessionIdSafe(session.sessionId)
-                  if (isNarrow) setCollapsed(true)
-                }}
               >
-                <div
-                  className={cn(
-                    'w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0',
-                    sessionId === session.sessionId ? 'bg-primary/20' : 'bg-secondary',
-                  )}
+                <button
+                  type="button"
+                  aria-current={sessionId === session.sessionId ? 'true' : undefined}
+                  className="flex flex-1 min-w-0 items-center gap-3 p-3 text-left bg-transparent border-0 cursor-pointer"
+                  onClick={async () => {
+                    await setSessionIdSafe(session.sessionId)
+                    if (isNarrow) setCollapsed(true)
+                  }}
                 >
-                  <MessageSquare
+                  <div
                     className={cn(
-                      'w-4 h-4',
-                      sessionId === session.sessionId ? 'text-primary' : 'text-muted-foreground',
+                      'w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0',
+                      sessionId === session.sessionId ? 'bg-primary/20' : 'bg-secondary',
                     )}
-                  />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-foreground truncate">
-                    {session.sessionName || t('New Chat')}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {session.conversationRecords?.length || 0} {t('messages')}
-                  </p>
-                </div>
+                  >
+                    <MessageSquare
+                      className={cn(
+                        'w-4 h-4',
+                        sessionId === session.sessionId ? 'text-primary' : 'text-muted-foreground',
+                      )}
+                    />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium text-foreground truncate">
+                      {session.sessionName || t('New Chat')}
+                    </p>
+                    <p className="text-xs text-muted-foreground tabular-nums">
+                      {session.conversationRecords?.length || 0} {t('messages')}
+                    </p>
+                  </div>
+                </button>
                 <DeleteButton
                   size={14}
                   text={t('Delete')}
-                  className="opacity-0 group-hover:opacity-100 transition-opacity"
+                  className={cn(
+                    isNarrow
+                      ? 'opacity-100'
+                      : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100',
+                    'transition-opacity shrink-0',
+                  )}
                   onConfirm={() =>
                     deleteSession(session.sessionId).then((sessions) => {
                       setSessions(sessions)
@@ -342,6 +360,7 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
         {/* Sidebar Footer */}
         <div className="p-4 border-t border-border space-y-2">
           <button
+            type="button"
             onClick={exportConversations}
             className="w-full flex items-center gap-2 px-3 py-2 text-sm text-muted-foreground hover:text-foreground hover:bg-secondary rounded-lg transition-colors"
           >
@@ -364,6 +383,9 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
           <div className="flex items-center gap-3">
             {collapsed && (
               <button
+                type="button"
+                aria-label={t('Open sidebar')}
+                title={t('Open sidebar')}
                 onClick={toggleSidebar}
                 className="p-2 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
               >
@@ -385,6 +407,8 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
             </div>
             {showSettingsButton && (
               <button
+                type="button"
+                aria-label={t('Settings')}
                 onClick={() => {
                   if (onOpenSettings) onOpenSettings()
                   else openUrl(Browser.runtime.getURL('options.html?settings_only=true'))
@@ -404,6 +428,7 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
             <div role="alert" className="p-3 shrink-0">
               <p>{t(sessionSaveError.message)}</p>
               <button
+                type="button"
                 className="px-3 py-2 rounded-lg bg-secondary text-secondary-foreground"
                 onClick={reopenSavedConversation}
               >
@@ -411,10 +436,11 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
               </button>
             </div>
           )}
-          {renderContent && currentSession && currentSession.conversationRecords && (
+          {currentSession && currentSession.conversationRecords && (
             <div className="flex-1 min-h-0 overflow-hidden">
               <div ref={chatRootRef} className="chatgptbox-container h-full">
                 <ConversationCard
+                  key={`${currentSession.sessionId}:${sessionReloadNonce}`}
                   session={currentSession}
                   persistedSession={true}
                   disconnectOnUnmount={true}

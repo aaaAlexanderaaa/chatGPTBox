@@ -81,6 +81,17 @@
     },
     {
       "matches": [
+        "https://chatgpt.com/*"
+      ],
+      "js": [
+        "native-chatgpt-ui.js"
+      ],
+      "css": [
+        "native-chatgpt-ui.css"
+      ]
+    },
+    {
+      "matches": [
         "https://grok.com/*"
       ],
       "js": [

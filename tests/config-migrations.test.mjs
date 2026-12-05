@@ -1,10 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import Browser from 'webextension-polyfill'
-import {
-  EXCLUDED_TRANSFER_KEYS,
-  getUserConfig,
-  sanitizeImportedConfig,
-} from '../src/config/storage.mjs'
+import { EXCLUDED_TRANSFER_KEYS, getUserConfig } from '../src/config/storage.mjs'
+import { sanitizeImportedConfig } from '../src/config/import-export.mjs'
 import {
   CHATGPT_WEB_DEFAULT_MODEL_KEY,
   CHATGPT_WEB_DEFAULT_MODEL_SLUG,

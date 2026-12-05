@@ -2,7 +2,7 @@
 doc_type: authority-map
 status: current
 authority: normative
-last_reconciled: 2026-11-28
+last_reconciled: 2026-12-05
 ---
 
 # Project documentation
@@ -18,10 +18,11 @@ interface contract, and architecture boundary has one authoritative file.
 | What must a feature preserve? | [Product contracts](product/contracts.md) | Cross-feature behavior and failure boundaries |
 | What does an engine operation mean across UI, API, and MCP? | [Engine contract](engine-contract.md) | Shared operation semantics, adapter interface, exposure, and compatibility |
 | Where does code belong? | [Architecture](../ARCHITECTURE.md) | Runtime boundaries, state owners, and dependency direction |
+| What are the visual tokens and UI layout rules? | [Design system](design/DESIGN.md) | Daylight Cool Fog + Apple Blue palette, 5-group Options IA, Shadow DOM & Drafts reading rules |
 | How should a change be delivered and verified? | [Development discipline](contracts/development.md) | Judgment, authority, frontend/backend concerns, verification, and review |
 | How are documents organized and maintained? | [Documentation discipline](contracts/documentation.md) | Single ownership, information organization, lifecycle, and checks |
 | How is an external discipline learned or updated? | [Read rules before judging fit](contracts/documentation.md#read-rules-before-judging-their-fit) | Full source reading, fact-based applicability, and local carrier rules |
-| How do I build, lint, and test? | [Contributing](../CONTRIBUTING.md) | Supported Node 22 runtime and executable commands |
+| How do I build, lint, test, and release? | [Contributing](../CONTRIBUTING.md), [Releasing](../RELEASING.md) | Supported Node 22 runtime, executable commands, and release workflow |
 | How do I use page functions? | [Browser assistant guide](browser-assistant.md) | Current usage and portable function format |
 | How do I use the local gateway? | [API server](api-server.md), [MCP server](mcp-server.md), [Drafts](drafts/README.md) | Interfaces and operator procedures |
 | How does Gemini Web submit and recover? | [Gemini Web](gemini-web.md), [adaptation skill](../.agents/skills/gemini-web-adapt/SKILL.md) | Native submission, compatibility tiers, holds, and maintenance workflow |

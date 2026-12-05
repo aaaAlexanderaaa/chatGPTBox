@@ -198,6 +198,20 @@ function FloatingToolbar(props) {
     updatePosition()
   }, [updatePosition])
 
+  const showingCard = render && (triggered || (prompt && !selection))
+
+  useEffect(() => {
+    if (!showingCard) return
+    if (virtualPosition.x === 0 && virtualPosition.y === 0) {
+      updatePosition() // avoid jitter
+    }
+  }, [showingCard, virtualPosition.x, virtualPosition.y, updatePosition])
+
+  useEffect(() => {
+    if (!showingCard || !config.alwaysPinWindow) return
+    onDock()
+  }, [showingCard, config.alwaysPinWindow, onDock])
+
   if (!render) return <div />
 
   if (triggered || (prompt && !selection)) {
@@ -210,12 +224,6 @@ function FloatingToolbar(props) {
         setVirtualPosition({ x: 0, y: 0 })
       },
     }
-
-    if (virtualPosition.x === 0 && virtualPosition.y === 0) {
-      updatePosition() // avoid jitter
-    }
-
-    if (config.alwaysPinWindow) onDock()
 
     return (
       <div data-theme={resolvedTheme}>
@@ -272,9 +280,11 @@ function FloatingToolbar(props) {
       tools.push(
         <button
           key={key}
+          type="button"
           data-tool={iconKey}
           className="chatgptbox-selection-toolbar-button"
           title={name}
+          aria-label={name}
           disabled={isPreparingPrompt}
           onPointerDownCapture={() => {
             preventAutoCloseRef.current = true
@@ -348,8 +358,10 @@ function FloatingToolbar(props) {
         <div className="chatgptbox-selection-toolbar">
           {props.onOpenAssistant && props.showFunctionPicker !== false && (
             <button
+              type="button"
               className="chatgptbox-selection-toolbar-button"
               title={t('Functions…')}
+              aria-label={t('Functions…')}
               onPointerDownCapture={() => {
                 preventAutoCloseRef.current = true
               }}

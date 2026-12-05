@@ -9,58 +9,92 @@
     <style>
       :root {
         color-scheme: light dark;
-        --page: #fff;
-        --ink: #1f2328;
-        --muted: #657080;
-        --line: #d8dee8;
-        --surface: #f5f7fa;
-        --link: #1765b5;
+        --page: #faf9f6;
+        --ink: #1c2024;
+        --muted: #5b6470;
+        --line: #e4ded3;
+        --surface: #f2efe9;
+        --link: #0071e3;
+        --font-serif: "New York", "Iowan Old Style", "Songti SC", "Noto Serif CJK SC", Georgia, serif;
+        --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", system-ui, sans-serif;
+        --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
       }
       * { box-sizing: border-box; }
       body {
         margin: 0;
         background: var(--page);
         color: var(--ink);
-        font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        font: 16px/1.75 var(--font-sans);
         overflow-wrap: anywhere;
+        text-wrap: pretty;
+        -webkit-font-smoothing: antialiased;
       }
       main {
         max-width: 960px;
         margin: 0 auto;
-        padding: 28px 24px 72px;
+        padding: 36px 24px 80px;
       }
-      h1, h2, h3, h4 { line-height: 1.35; }
-      h1 { font-size: 1.65rem; margin: 0 0 20px; }
-      h2 { font-size: 1.25rem; margin: 32px 0 16px; }
-      h3 { font-size: 1.1rem; margin: 24px 0 12px; }
+      /* Keep prose centered at a comfortable 42rem reading measure while
+         allowing wide tables, GenUI charts, and diagrams to expand to 960px. */
+      main > h1,
+      main > h2,
+      main > h3,
+      main > h4,
+      main > p,
+      main > ul,
+      main > ol,
+      main > blockquote,
+      main > dl,
+      main > hr,
+      main > details:not(.chatgptbox-genui-chart-fallback) {
+        max-width: 42rem;
+        margin-left: auto;
+        margin-right: auto;
+      }
+      h1, h2, h3, h4 {
+        font-family: var(--font-serif);
+        line-height: 1.3;
+        letter-spacing: -0.015em;
+      }
+      h1 { font-size: 1.85rem; margin: 0 auto 24px; font-weight: 700; }
+      h2 { font-size: 1.35rem; margin: 36px auto 16px; font-weight: 600; }
+      h3 { font-size: 1.12rem; margin: 26px auto 12px; font-weight: 600; }
       main > h3 {
         border-top: 1px solid var(--line);
-        padding-top: 20px;
+        padding-top: 22px;
         color: var(--muted);
-        font-size: .9rem;
+        font-family: var(--font-sans);
+        font-size: .88rem;
+        letter-spacing: 0.01em;
       }
       /* Keep gateway metadata in the editable note, outside the reading view. */
-      main > p:has(~ h2:first-of-type), main > h2:first-of-type { display: none; }
-      p, ul, ol { margin: 12px 0; }
+      .chatgptbox-note-meta,
+      main > p:has(~ h2:first-of-type),
+      main > h2:first-of-type { display: none; }
+      p, ul, ol { margin-top: 14px; margin-bottom: 14px; }
       li + li { margin-top: 8px; }
       a { color: var(--link); text-underline-offset: 3px; }
       a:focus-visible { outline: 2px solid var(--link); outline-offset: 3px; }
       blockquote {
-        margin: 16px 0;
-        padding: 4px 16px;
+        margin-top: 18px;
+        margin-bottom: 18px;
+        padding: 4px 18px;
         border-left: 3px solid var(--line);
         color: var(--muted);
       }
       pre {
-        padding: 16px;
+        max-width: 48rem;
+        margin: 18px auto;
+        padding: 16px 18px;
         overflow: auto;
         background: var(--surface);
-        border-radius: 8px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
       }
-      code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; }
+      code { font-family: var(--font-mono); font-size: .88em; }
       :not(pre) > code { background: var(--surface); padding: 2px 5px; border-radius: 4px; }
       kbd {
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-family: var(--font-mono);
         font-size: .85em;
         padding: 1px 6px;
         background: var(--surface);
@@ -75,15 +109,16 @@
       }
       del { color: var(--muted); }
       sub, sup { font-size: .75em; line-height: 0; }
-      dl { margin: 16px 0; }
+      dl { margin-top: 16px; margin-bottom: 16px; }
       dt { font-weight: 600; margin-top: 12px; }
       dd { margin: 4px 0 0 20px; }
       details:not(.chatgptbox-genui-chart-fallback) {
-        margin: 14px 0;
+        margin-top: 16px;
+        margin-bottom: 16px;
         padding: 10px 14px;
         background: var(--surface);
         border: 1px solid var(--line);
-        border-radius: 8px;
+        border-radius: 10px;
       }
       details:not(.chatgptbox-genui-chart-fallback) > summary {
         cursor: pointer;
@@ -96,7 +131,7 @@
         vertical-align: middle;
         accent-color: var(--link);
       }
-      .chatgptbox-code-diagram { margin: 20px 0; min-width: 0; }
+      .chatgptbox-code-diagram { margin: 22px auto; min-width: 0; }
       .chatgptbox-code-diagram-viewport { max-width: 100%; overflow-x: auto; margin-bottom: 12px; }
       .chatgptbox-code-diagram-image { display: block; max-width: none; height: auto; margin: 0 auto; }
       .chatgptbox-code-diagram-viewport:focus-visible { outline: 2px solid var(--link); outline-offset: 3px; }
@@ -116,11 +151,11 @@
       .chatgptbox-code-diagram summary:focus-visible { outline: 2px solid var(--link); outline-offset: 3px; }
       .chatgptbox-code-diagram-status { color: var(--muted); font-size: .9rem; }
       .chatgptbox-code-diagram-measure { position: absolute; left: -100000px; top: 0; visibility: hidden; pointer-events: none; }
-      hr { border: 0; border-top: 1px solid var(--line); margin: 24px 0; }
+      hr { border: 0; border-top: 1px solid var(--line); margin-top: 28px; margin-bottom: 28px; }
       img { max-width: 100%; height: auto; }
       .chatgptbox-math-display {
         display: block;
-        margin: 16px 0;
+        margin: 18px auto;
         padding: 4px 0;
         overflow-x: auto;
         overflow-y: hidden;
@@ -138,13 +173,35 @@
         padding: 2px 5px;
         border-radius: 2px;
       }
-      .chatgptbox-table-scroll { width: 100%; overflow-x: auto; margin: 16px 0; }
-      .chatgptbox-table-scroll > table { margin: 0; }
+      .chatgptbox-table-scroll {
+        width: 100%;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        margin: 20px auto;
+      }
+      .chatgptbox-table-scroll > table {
+        margin: 0;
+        width: max-content;
+        min-width: 100%;
+        overflow-wrap: normal;
+      }
+      .chatgptbox-table-scroll th,
+      .chatgptbox-table-scroll td {
+        max-width: 24rem;
+        overflow-wrap: break-word;
+      }
+      .chatgptbox-table-scroll th {
+        white-space: nowrap;
+      }
+      .chatgptbox-table-scroll td code {
+        white-space: nowrap;
+      }
       table {
         width: 100%;
         border-collapse: collapse;
-        margin: 16px 0;
+        margin: 20px auto;
         font-size: .9rem;
+        font-variant-numeric: tabular-nums;
       }
       th, td {
         padding: 10px 12px;
@@ -152,29 +209,30 @@
         vertical-align: top;
         text-align: left;
       }
-      th { font-weight: 600; }
+      th { font-weight: 600; background: var(--surface); }
       main > table { display: block; overflow-x: auto; }
       /* chatgptbox-genui-styles:start */
 /* chatgptbox-genui-styles:end */
       .chatgptbox-genui-table-cell > .chatgptbox-genui-text { margin: 0; }
       @media (max-width: 480px) {
-        main { padding: 20px 16px 48px; }
-        h1 { font-size: 1.4rem; }
+        main { padding: 22px 16px 56px; }
+        h1 { font-size: 1.5rem; }
       }
       @media (prefers-color-scheme: dark) {
         :root {
-          --page: #15191e;
-          --ink: #e8edf2;
-          --muted: #a3aebb;
-          --line: #3c4653;
-          --surface: #242b35;
-          --link: #83baff;
+          --page: #161513;
+          --ink: #ece8e0;
+          --muted: #a6a095;
+          --line: #332f2a;
+          --surface: #22201d;
+          --link: #5eaeff;
         }
         mark { background: rgba(250, 204, 21, .28); }
       }
       @media print {
         :root { --page: #fff; --ink: #111; --muted: #555; --line: #ddd; --surface: #f5f5f5; }
         main { max-width: none; padding: 0; }
+        main > h1, main > h2, main > h3, main > h4, main > p, main > ul, main > ol, main > blockquote, main > dl, main > hr, main > details { max-width: none; }
         a { color: inherit; }
         .chatgptbox-genui-table-scroll, .chatgptbox-table-scroll, .chatgptbox-math-display, .chatgptbox-code-diagram-viewport, main > table { overflow: visible; }
         .chatgptbox-genui-table { min-width: 0; }

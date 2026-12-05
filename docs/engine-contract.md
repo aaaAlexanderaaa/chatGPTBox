@@ -478,8 +478,7 @@ bridge 仅使用 WebSocket（`WS /bridge`）传输。
 | `GET /engines/:engineId/conversations` | 已授权、已适配的平台历史列表 |
 | `GET /engines/:engineId/conversations/:ref` | 已授权、已适配的平台历史快照 |
 
-`Idempotency-Key` 的去重范围是当前网关的操作记录。更换网关后查不到旧 key
-不能证明未发送；未决写入的恢复规则由 [API 契约](api-server.md#at-most-once-writes-and-bounded-recovery) 拥有。
+`Idempotency-Key` 仅在当前网关的操作记录内去重；更换网关后查不到旧 key 时仍按未决状态处理，具体恢复规则见 [API 契约](api-server.md#at-most-once-writes-and-bounded-recovery)。
 
 路径与 body 的 engine ID 冲突时拒绝。缺少可选方法返回能力错误，不降级到
 ChatGPT。`conversation.append` 的引用、版本、追加输入都须显式；`generation.start`

@@ -54,14 +54,14 @@ and Get. Earlier delivery records live in
 ## Operation and account boundary
 
 Gemini Web is off by default. Enabling it does not open a site, probe an account
-or submit a question. `Engines` enables the engine; `Gemini Web` owns its page
+or submit a question. `Engines & Models → Overview` enables the engine; the `Gemini Web` sub-tab owns its page
 check, account-session instructions and recovery. An explicit page check reads the current website's readiness without sending a
 prompt, and every submission re-checks readiness before running.
 
 The first successful page check binds the current account using a random local
 salt and a fingerprint of its native account label. Raw account labels remain
 in the website context. A later account mismatch refuses work until the user
-explicitly clicks **Rebind current account** in `Settings → Gemini Web` (available when
+explicitly clicks **Rebind current account** in `Settings → Engines & Models → Gemini Web` (available when
 no generation is active).
 Rebinding keeps the selected document's owner identity while checking the
 current account without the previous expected fingerprint. Existing native
@@ -129,7 +129,7 @@ still holds an older build and refuses with `GEMINI_RUNTIME_UNSUPPORTED`
 fresh read tab without touching writer tabs.
 
 When automatic discovery refuses (for example after a structural refactor to
-core submission anchors), `Settings → Gemini Web` shows the public `Website build`
+core submission anchors), `Settings → Engines & Models → Gemini Web` shows the public `Website build`
 identifier and copy buttons for the two core bundle URLs and the offline
 adaptation command `npm run gemini:adapt -- "<m=_b URL>" "<m=vLefie URL>" --write`
 (which updates `src/services/clients/gemini-web/native-profiles.mjs`). For local
@@ -207,13 +207,13 @@ Stop ends local observation and attempts the matching native Stop action once.
 Its acknowledgement does not promise remote cancellation. A challenge, native
 failure, uncertain submission, Stop, lost document or observer failure preserves
 a durable hold. Open Gemini to inspect the existing result, then click
-`Allow new requests` in `Settings → Gemini Web` (or `Release` on an individual
-run in `Settings → Engines` / `POST /runs/:runId/release`). Review runs in one
+`Allow new requests` in `Settings → Engines & Models → Gemini Web` (or `Release` on an individual
+run in `Settings → Engines & Models → Overview` / `POST /runs/:runId/release`). Review runs in one
 click without a second confirmation checkbox, checks that no generation or
 account challenge is still active (when clearing an account pause), retires the
 old binding, and allows new work without ever replaying the old prompt.
 Releasing an individual run clears only that run's hold and lease without
-clearing an active account pause. `Settings → Gemini Web` also provides
+clearing an active account pause. `Settings → Engines & Models → Gemini Web` also provides
 `Close idle Gemini tabs` and `Rebind current account` controls.
 Account review checks native readiness separately from the saved submission
 pause. It clears the captured pause only after the native checks succeed and
@@ -227,9 +227,9 @@ lease, retire uncertain continuation bindings and record permission for new work
 API, MCP, and Drafts require releasing both the native hold and the common
 engine write lease through Settings review. The old run retains its submission
 status and unknown outcome; review never replays it.
-Manual review excludes live writes and racing new admissions. It reconciles only
-the captured old requests after their native checks succeed. A failed native
-check or required acknowledgement still awaiting confirmation leaves the
+Manual review excludes live writes and racing new admissions, clearing only the
+captured old requests after their native checks succeed. A failed native check
+or required acknowledgement still awaiting confirmation leaves the
 corresponding write protection in place. Exact readonly recovery can run beside
 unrelated writers and releases only its own matched hold and lease.
 
@@ -258,8 +258,8 @@ Empty owned writers and read tabs can close after a fresh zero-turn, no-draft,
 idle check in the original document. Failed checks and failed browser closes
 retain the page. If an old history tab has an unsupported website version, the
 owner leaves it open and performs the read once in a fresh tab if that retained
-tab had previously completed a history read. Repeated failures on the fresh
-page keep the same read tab. A compatibility failure cannot prove a page empty.
+tab had previously completed a history read. Repeated failures on the fresh page keep the same read tab open instead of
+treating it as empty.
 
 Gemini's successful navigation can remove the fragment used to mark a newly
 created writer. After refresh, a tracked writer may use its canonical conversation
@@ -290,7 +290,7 @@ defaults and `ask_chatgpt` remain at their owners.
 The [engine contract](engine-contract.md) exposes verified native-head append
 through the common run interface. `ask_engine(engine_id="geminiweb", query=...)`
 uses that same engine after enabling `Allow external API access` in
-`Settings → Engines`. API, MCP, and Drafts share that single per-engine toggle
+`Settings → Engines & Models → Overview`. API, MCP, and Drafts share that single per-engine toggle
 (covering generation, append, history, and recovery). Account/native-head
 binding, one native invocation, and the durable hold remain required boundaries.
 

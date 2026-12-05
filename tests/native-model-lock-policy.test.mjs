@@ -7,7 +7,7 @@ import {
   normalizeNativeModelLockSource,
   resolveNativeModelLockSlugFromConfig,
 } from '../src/config/native-chatgpt.mjs'
-import { sanitizeImportedConfig } from '../src/config/storage.mjs'
+import { sanitizeImportedConfig } from '../src/config/import-export.mjs'
 import {
   buildModelParamUrl,
   canAttemptUrlModelFallback,
@@ -177,7 +177,7 @@ describe('native ChatGPT model-lock config and policy', () => {
       chatgptNativeModelLockSlug: 'GPT-6-Thinking',
       chatgptNativeModelLockEffort: 'bad-effort',
     })
-    expect(sanitized.chatgptNativeModelLockEnabled).toBe(true)
+    expect('chatgptNativeModelLockEnabled' in sanitized).toBe(false)
     expect(sanitized.chatgptNativeModelLockSource).toBe('follow')
     expect(sanitized.chatgptNativeModelLockSlug).toBe('gpt-6-thinking')
     expect(sanitized.chatgptNativeModelLockEffort).toBe('')

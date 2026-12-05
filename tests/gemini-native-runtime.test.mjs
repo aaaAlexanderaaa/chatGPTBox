@@ -208,8 +208,6 @@ function fixture({ current = false } = {}) {
     Gce() {},
   }
   win.default_BardChatUi = runtime
-  const hash = (fn) =>
-    createHash('sha256').update(Function.prototype.toString.call(fn)).digest('hex')
   const contracts = [
     {
       version: 'fixture-v1',
@@ -218,12 +216,6 @@ function fixture({ current = false } = {}) {
       serviceClass: 'Service',
       modelDescription: '4 Neon',
       thinkingLevel: 'THINKING_LEVEL_EXTENDED',
-      hashes: {
-        submit: hash(input.kNa),
-        send: hash(service.sendRequest),
-        prepare: hash(runtime.hEe),
-        attestation: hash(runtime.Gce),
-      },
     },
   ]
   if (current) {
@@ -299,7 +291,6 @@ function fixture({ current = false } = {}) {
       'THINKING_LEVEL_STANDARD',
       'THINKING_LEVEL_EXTENDED',
     ]
-    contracts[0].hashes.thinking = hash(runtime[profile.thinkingSetter])
     delete runtime.hEe
     delete runtime.Gce
   }
@@ -451,12 +442,6 @@ function historyFixture(f, overrides = {}) {
     ...(overrides.exactFilter && { exactFilter: overrides.exactFilter }),
     ...(overrides.rowsField && { rowsField: overrides.rowsField }),
   }
-  for (const [key, fn] of Object.entries({
-    historyClass: History,
-    list: History.prototype.vha,
-    read: History.prototype.lCa,
-  }))
-    f.contracts[0].hashes[key] = createHash('sha256').update(fn.toString()).digest('hex')
   return { rows, reads }
 }
 

@@ -46,6 +46,14 @@ async function runWebpack(isWithoutKatex, minimal, callback) {
         import: './src/native-chatgpt/model-lock-early.mjs',
         chunkLoading: false,
       },
+      'native-chatgpt-ui': {
+        import: './src/native-chatgpt/site-entry.mjs',
+        chunkLoading: false,
+      },
+      'genui-charts': {
+        import: './src/components/MarkdownRender/genui-charts-entry.mjs',
+        chunkLoading: false,
+      },
       PasteReview: {
         import: './src/pages/PasteReview/index.jsx',
         dependOn: 'shared',
@@ -67,6 +75,7 @@ async function runWebpack(isWithoutKatex, minimal, callback) {
       },
       background: {
         import: './src/background/index.mjs',
+        chunkLoading: false,
       },
       popup: {
         import: './src/popup/index.jsx',
@@ -201,6 +210,12 @@ async function runWebpack(isWithoutKatex, minimal, callback) {
         },
         {
           test: /\.css$/,
+          resourceQuery: /raw/,
+          type: 'asset/source',
+        },
+        {
+          test: /\.css$/,
+          resourceQuery: { not: [/raw/] },
           use: [
             MiniCssExtractPlugin.loader,
             {
@@ -286,6 +301,9 @@ async function finishOutput(outputDirSuffix) {
   const commonFiles = [
     { src: 'build/native-chatgpt-early.js', dst: 'native-chatgpt-early.js' },
     { src: 'build/native-chatgpt-model-early.js', dst: 'native-chatgpt-model-early.js' },
+    { src: 'build/native-chatgpt-ui.js', dst: 'native-chatgpt-ui.js' },
+    { src: 'build/native-chatgpt-ui.css', dst: 'native-chatgpt-ui.css' },
+    { src: 'build/genui-charts.js', dst: 'genui-charts.js' },
     { src: 'build/PasteReview.js', dst: 'PasteReview.js' },
     { src: 'build/PasteReview.css', dst: 'PasteReview.css' },
     { src: 'src/pages/PasteReview/index.html', dst: 'PasteReview.html' },

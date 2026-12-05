@@ -398,7 +398,7 @@ export function EnginesTab({ config, updateConfig, onOpenEngineTab, enablePrompt
 
   const setDefaultEngine = (value) => updateConfig(patchEngineSelection(value))
 
-  const toggleWebEngine = (key, enabled, tabId) => {
+  const toggleWebEngine = (key, enabled) => {
     const patch = { [key]: enabled }
     const merged = { ...config, ...patch }
     const current = getSelectionString(merged)
@@ -408,7 +408,6 @@ export function EnginesTab({ config, updateConfig, onOpenEngineTab, enablePrompt
       patch.apiMode = null
     }
     updateConfig(patch)
-    if (enabled) onOpenEngineTab?.(tabId, { forceEnabled: true })
   }
 
   return (
@@ -421,7 +420,7 @@ export function EnginesTab({ config, updateConfig, onOpenEngineTab, enablePrompt
       {config.showLegacyProviderNotice === true ? (
         <p className="text-xs text-muted-foreground bg-secondary/50 border border-border rounded-lg px-3 py-2">
           {t(
-            'Old API provider config is not imported. Re-add providers here. Export is still in Advanced.',
+            'Old API provider config is not imported. Re-add providers here. Export is still in Privacy, Bridge & Data.',
           )}{' '}
           <button
             type="button"
@@ -491,34 +490,34 @@ export function EnginesTab({ config, updateConfig, onOpenEngineTab, enablePrompt
 
       <SettingSection
         title={t('Web engines')}
-        description={t('Slide to enable; each engine has its own tab')}
+        description={t('Enable or disable web and agent engines; click Open settings to configure')}
       >
         <div className="space-y-2">
           <WebEngineRow
             title={t('ChatGPT Web')}
             enabled={config.chatgptWebEnabled !== false}
-            onToggle={(value) => toggleWebEngine('chatgptWebEnabled', value, 'chatgptweb')}
+            onToggle={(value) => toggleWebEngine('chatgptWebEnabled', value)}
             onOpen={() => onOpenEngineTab?.('chatgptweb')}
             t={t}
           />
           <WebEngineRow
             title={t('Grok Web')}
             enabled={config.grokWebEnabled === true}
-            onToggle={(value) => toggleWebEngine('grokWebEnabled', value, 'grokweb')}
+            onToggle={(value) => toggleWebEngine('grokWebEnabled', value)}
             onOpen={() => onOpenEngineTab?.('grokweb')}
             t={t}
           />
           <WebEngineRow
             title={t('Gemini Web')}
             enabled={config.geminiWebEnabled === true}
-            onToggle={(value) => toggleWebEngine('geminiWebEnabled', value, 'geminiweb')}
+            onToggle={(value) => toggleWebEngine('geminiWebEnabled', value)}
             onOpen={() => onOpenEngineTab?.('geminiweb')}
             t={t}
           />
           <WebEngineRow
             title={t('DeepSeek Harness')}
             enabled={config.dshModuleEnabled === true}
-            onToggle={(value) => toggleWebEngine('dshModuleEnabled', value, 'dsh')}
+            onToggle={(value) => toggleWebEngine('dshModuleEnabled', value)}
             onOpen={() => onOpenEngineTab?.('dsh')}
             t={t}
           />

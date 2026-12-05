@@ -2,6 +2,7 @@ import Browser from 'webextension-polyfill'
 import { getUserConfig, setUserConfig } from '../config/storage.mjs'
 import { getSelectionString, parseEngineSelection } from '../config/engine-selection.mjs'
 import { createEngineRuntime } from './runtime.mjs'
+import { isExtensionPageSender } from '../background/sender-trust.mjs'
 import { createEngineStore } from './store.mjs'
 import { createNativeEngineAdapters, nativeSessionReference } from './adapters.mjs'
 import {
@@ -60,20 +61,12 @@ export function executeLegacyEngineControl(message, sender, options = {}) {
   return legacyControls(message, options.caller || engineCaller(sender), options)
 }
 
-function extensionPage(sender) {
-  return (
-    sender?.id === Browser.runtime.id &&
-    typeof sender.url === 'string' &&
-    sender.url.startsWith(Browser.runtime.getURL(''))
-  )
-}
-
 export function engineCaller(sender, { bridgeRole } = {}) {
   if (sender?.id !== Browser.runtime.id)
     throw new EngineError('OPERATION_NOT_EXPOSED', 'Engine requests require the extension runtime.')
   if (bridgeRole !== undefined) {
     if (
-      !extensionPage(sender) ||
+      !isExtensionPageSender(sender) ||
       sender.url.split(/[?#]/)[0] !== Browser.runtime.getURL('ApiServer.html') ||
       !['api', 'mcp'].includes(bridgeRole)
     )
@@ -83,7 +76,7 @@ export function engineCaller(sender, { bridgeRole } = {}) {
       )
     return { kind: 'api', principal: 'gateway-api' }
   }
-  if (extensionPage(sender)) {
+  if (isExtensionPageSender(sender)) {
     if (sender.url.split(/[?#]/)[0] === Browser.runtime.getURL('ApiServer.html'))
       return { kind: 'api', principal: 'gateway-api' }
     return { kind: 'extension', principal: 'extension', admin: true }

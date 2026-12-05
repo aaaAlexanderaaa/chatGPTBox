@@ -1,98 +1,243 @@
-:root {
-  color-scheme: light dark;
-  font: 14px/1.55 system-ui, sans-serif;
-  background: Canvas;
-  color: CanvasText;
+@import '../../styles/tokens.css';
+
+* {
+  box-sizing: border-box;
 }
+
 body {
   margin: 0;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.55;
+  background: var(--frame);
+  color: var(--foreground);
+  -webkit-font-smoothing: antialiased;
 }
+
 .paste-review {
-  max-width: 980px;
-  padding: 24px;
-  margin: auto;
+  max-width: 960px;
+  padding: 28px 24px 48px;
+  margin: 0 auto;
   overflow-wrap: anywhere;
 }
+
+.paste-review header {
+  margin-bottom: 14px;
+}
+
+.paste-review header > span {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  padding: 2px 8px;
+  border-radius: 9999px;
+}
+
 .paste-review h1 {
   font-size: 22px;
-  margin: 4px 0 16px;
+  font-weight: 600;
+  margin: 8px 0 6px;
+  color: var(--foreground);
 }
+
 .paste-review h2 {
-  font-size: 14px;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--muted-foreground);
   margin: 0 0 8px;
 }
-.paste-review header > span {
-  font-size: 12px;
-  opacity: 0.7;
+
+.paste-review > p {
+  color: var(--muted-foreground);
+  margin: 0 0 14px;
 }
+
+.paste-review [role='status'] {
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: var(--card);
+  border: 1px solid var(--border);
+  color: var(--foreground);
+  margin: 12px 0;
+}
+
+.paste-review [role='alert'] {
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: var(--status-warn-bg);
+  border: 1px solid var(--status-warn-border);
+  color: var(--status-warn);
+  font-weight: 500;
+  margin: 12px 0;
+}
+
 .paste-review-columns {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 16px;
+  margin-top: 14px;
 }
+
 .paste-review-columns section {
   min-width: 0;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  box-shadow: var(--shadow-sm);
 }
+
 .paste-review pre {
-  border: 1px solid GrayText;
+  margin: 0;
+  border: 1px solid var(--border);
+  background: var(--secondary);
+  color: var(--foreground);
   padding: 12px;
   border-radius: 8px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   word-break: break-word;
-  max-height: 260px;
+  max-height: 280px;
   overflow: auto;
-  font: inherit;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
 }
+
 .paste-review fieldset {
-  border: 1px solid GrayText;
-  border-radius: 8px;
+  margin: 16px 0 0;
+  padding: 14px 16px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
   min-width: 0;
 }
+
+.paste-review legend {
+  float: left;
+  width: 100%;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--foreground);
+  padding: 0 0 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
 .paste-review label {
+  clear: both;
   display: flex;
   align-items: start;
-  gap: 8px;
-  padding: 6px 0;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
 }
-.paste-review input {
+
+.paste-review label:last-of-type {
+  border-bottom: none;
+}
+
+.paste-review input[type='checkbox'] {
   flex: 0 0 auto;
-  margin-top: 5px;
+  margin-top: 4px;
+  accent-color: var(--primary);
 }
+
 .paste-review code {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  background: var(--secondary);
+  border: 1px solid var(--border);
+  padding: 1px 5px;
+  border-radius: 4px;
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+.paste-review small {
+  color: var(--muted-foreground);
+}
+
 .paste-review-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin: 18px 0;
+  gap: 10px;
+  margin: 20px 0 0;
 }
+
 .paste-review button {
-  font: inherit;
-  padding: 8px 12px;
-  border: 1px solid GrayText;
-  border-radius: 8px;
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  font-weight: 500;
+  padding: 8px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9999px;
+  background: var(--card);
+  color: var(--foreground);
   cursor: pointer;
+  transition: background-color 150ms ease, opacity 150ms ease, border-color 150ms ease;
 }
+
+.paste-review button:hover:not(:disabled) {
+  background: var(--secondary);
+}
+
+.paste-review button.paste-review-btn--primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.paste-review button.paste-review-btn--primary:hover:not(:disabled) {
+  opacity: 0.92;
+  background: var(--primary);
+}
+
+.paste-review button.paste-review-btn--ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted-foreground);
+}
+
+.paste-review button.paste-review-btn--ghost:hover:not(:disabled) {
+  background: var(--secondary);
+  color: var(--foreground);
+}
+
 .paste-review button:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: default;
 }
+
 .paste-review :focus-visible {
-  outline: 2px solid Highlight;
-  outline-offset: 3px;
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
+
 .paste-review details {
   margin-top: 20px;
 }
-@media (max-width: 600px) {
+
+@media (max-width: 640px) {
   .paste-review {
     padding: 16px;
   }
   .paste-review-columns {
     grid-template-columns: 1fr;
-    gap: 8px;
+    gap: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .paste-review button {
+    transition: none;
   }
 }

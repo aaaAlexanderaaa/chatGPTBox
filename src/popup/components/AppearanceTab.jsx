@@ -14,24 +14,28 @@ const CODE_THEME_OPTIONS = [
 ]
 
 const ACCENT_OPTIONS = [
-  { value: 'teal', label: 'Teal', swatch: '#2dd4bf' },
-  { value: 'blue', label: 'Blue', swatch: '#3b82f6' },
-  { value: 'purple', label: 'Purple', swatch: '#a855f7' },
-  { value: 'green', label: 'Green', swatch: '#22c55e' },
-  { value: 'orange', label: 'Orange', swatch: '#f97316' },
-  { value: 'rose', label: 'Rose', swatch: '#f43f5e' },
+  { value: 'blue', label: 'Blue', swatch: '#0071e3' },
+  { value: 'teal', label: 'Teal', swatch: '#0d746e' },
+  { value: 'purple', label: 'Purple', swatch: '#6e36c9' },
+  { value: 'green', label: 'Green', swatch: '#18794e' },
+  { value: 'orange', label: 'Orange', swatch: '#a84b00' },
+  { value: 'rose', label: 'Rose', swatch: '#c62441' },
 ]
 
 const ACCENT_STRENGTH_OPTIONS = [
-  { value: 'soft', label: 'Light' },
+  { value: 'soft', label: 'Soft' },
   { value: 'normal', label: 'Normal' },
   { value: 'vivid', label: 'Deep' },
 ]
 
-function AccentPicker({ value, strength, onPick, onStrength }) {
+function AccentPicker({ value, strength, onPick, onStrength, t }) {
+  const strengthOptions = ACCENT_STRENGTH_OPTIONS.map((opt) => ({
+    value: opt.value,
+    label: t(opt.label),
+  }))
   return (
-    <div className="flex items-center gap-3">
-      <div className="flex gap-1">
+    <div className="flex items-center gap-3 flex-wrap">
+      <div className="flex gap-1.5">
         {ACCENT_OPTIONS.map((opt) => (
           <button
             key={opt.value}
@@ -39,20 +43,21 @@ function AccentPicker({ value, strength, onPick, onStrength }) {
             onClick={() => onPick(opt.value)}
             className={cn(
               'w-6 h-6 rounded-full transition-all',
-              (value || 'teal') === opt.value
-                ? 'ring-2 ring-offset-2 ring-offset-background ring-foreground/50'
+              (value || 'blue') === opt.value
+                ? 'ring-2 ring-offset-2 ring-offset-background ring-foreground/60'
                 : 'ring-1 ring-transparent hover:ring-border',
             )}
             style={{ backgroundColor: opt.swatch }}
-            title={opt.label}
-            aria-label={opt.label}
+            title={t(opt.label)}
+            aria-label={t(opt.label)}
+            aria-pressed={(value || 'blue') === opt.value}
           />
         ))}
       </div>
       <SelectField
         value={strength || 'normal'}
         onChange={onStrength}
-        options={ACCENT_STRENGTH_OPTIONS}
+        options={strengthOptions}
         minWidth="120px"
       />
     </div>
@@ -64,6 +69,7 @@ AccentPicker.propTypes = {
   strength: PropTypes.string,
   onPick: PropTypes.func.isRequired,
   onStrength: PropTypes.func.isRequired,
+  t: PropTypes.func.isRequired,
 }
 
 /**
@@ -72,6 +78,10 @@ AccentPicker.propTypes = {
  */
 export function AppearanceTab({ config, updateConfig }) {
   const { t } = useTranslation()
+  const codeThemeOptions = CODE_THEME_OPTIONS.map((opt) => ({
+    value: opt.value,
+    label: t(opt.label),
+  }))
 
   return (
     <div className="space-y-4">
@@ -96,6 +106,7 @@ export function AppearanceTab({ config, updateConfig }) {
             strength={config.accentStrengthLight}
             onPick={(value) => updateConfig({ accentColorLight: value })}
             onStrength={(value) => updateConfig({ accentStrengthLight: value })}
+            t={t}
           />
         </SettingRow>
 
@@ -105,6 +116,7 @@ export function AppearanceTab({ config, updateConfig }) {
             strength={config.accentStrengthDark}
             onPick={(value) => updateConfig({ accentColorDark: value })}
             onStrength={(value) => updateConfig({ accentStrengthDark: value })}
+            t={t}
           />
         </SettingRow>
       </SettingSection>
@@ -119,7 +131,7 @@ export function AppearanceTab({ config, updateConfig }) {
           <SelectField
             value={config.codeThemeLight || 'github-light'}
             onChange={(value) => updateConfig({ codeThemeLight: value })}
-            options={CODE_THEME_OPTIONS}
+            options={codeThemeOptions}
             minWidth="220px"
           />
         </SettingRow>
@@ -128,7 +140,7 @@ export function AppearanceTab({ config, updateConfig }) {
           <SelectField
             value={config.codeThemeDark || 'github-dark'}
             onChange={(value) => updateConfig({ codeThemeDark: value })}
-            options={CODE_THEME_OPTIONS}
+            options={codeThemeOptions}
             minWidth="220px"
           />
         </SettingRow>

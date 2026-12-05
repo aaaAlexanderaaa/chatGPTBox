@@ -29,18 +29,16 @@
 5. 同日将 Gemini Web 默认模型切换为 `4 Neon / High`（`gemini-4-neon-high`、`THINKING_LEVEL_EXTENDED`）。更新 `scripts/api-server.mjs` 后若使用 macOS LaunchAgents，需按原参数重启本地服务。
 来源：[Gemini 契约](../../../../docs/gemini-web.md#automatic-compatibility-for-identifier-changes)。
 
-## 2026-11-16：保留页数不等于并发容量
+## 2026-11-16：并发容量需要准入、hold 与页数三方对齐
 
 原来的三张 writer 保留上限与公共 descriptor 的单路租约、原生全局 hold 并存，
-因此一笔未知就能拒绝其他独立问题。容量要在公共准入、原生 per-request hold 和
-writer 分配三个 owner 同时成立；按稳定身份合并记录，缺租约不能抹掉未知占用。
+导致一笔未知请求就会阻塞其他独立问题。并发容量必须在公共准入、原生 per-request hold
+与 writer 分配三个 owner 同时对齐；按稳定身份合并记录，缺租约时保留未知占用。
 同一原生会话仍排他，完成页需核对文档、完整响应身份、草稿及前台状态后才可回收。
 
 账号 notice 与 Send 的竞态需在最后一次异步 tab 查询后重验。短提交门只覆盖到
-浏览器派发，不能等待该文档回复，否则一个卡住的页面又会阻塞其他名额。
-受控回归覆盖未知 A 与活跃 B/C、恢复 A 后准入 D、notice/Stop 竞态、旧日志及回滚拒绝；
-本机 Reload 后 descriptor 为 3、v2 日志无占用。未提交三笔真实 Gemini 测试问题，
-以后更改调度或原生日志时须重验，不能从保留页数或此历史结果推定实时可用性。
+浏览器派发，不等待该文档回复，避免单个卡住的页面阻塞其他名额。改动调度或原生
+日志后需对真实并发路径重新验证。
 来源：[并发交付记录](../../../../docs/plans/2026-11-16-gemini-concurrency.md)。
 
 ## 2026-11-14：早期整包重命名自动兼容方案（已由 `structural-core` 取代）
@@ -74,15 +72,15 @@ Angular view、类与字段职责发生变化。适配器在发送前报未验�
 关联 common run、native request 与新 server turn/response；history 中缺旧 client ID 时不猜测。
 success/idle 后仍缺响应的观察有明确短边界，保留 hold；MCP 等待器不能抢占活跃 writer 的恢复。
 
-用户后来选择 Hydrogen / Medium，真实续聊经 API/MCP 与新读 native history 得到相同正文和轮次，
-Drafts Get 在丢失收据后找到原 operation。此成功未解释早前 Argon 异常，也不把旧 run 改为成功。
+后续经 Hydrogen / Medium 完成的真实续聊与 native history 返回了相同正文和轮次，
+Drafts Get 在丢失收据后也能按原 operation 找回。历史未知 run 保持独立记录。
 来源：[交付与真实观察](../../../../docs/plans/2026-11-13-gap-closure.md#real-gemini-and-drafts-evidence)。
 
 ## 2026-11-14：时间来源和客户端验收分别记录
 
-同一 Hydrogen 回答的 live/native-history 时间戳相差约 3.6 秒，正文与轮次一致。
-保留来源的时间点；请求到成功事件的间隔和本地 run 耗时均不是官方思考耗时。
+同一回答的 live 与 native-history 时间戳可能相差数秒，正文与轮次一致。
+接口保留来源时间点（与官方思考耗时区分）。
 
-四个 Gemini Drafts 脚本已在 VM 中通过真实认证网关验证，包含收据丢失与保留外部笔记。
-此证据不覆盖 Drafts 原生导入、设备或 iCloud；维护时也不能由安装扩展推定已更新动作副本。
+扩展与 Drafts 动作各自独立部署；更新扩展后需通过 `npm run drafts:update` 或动作包
+同步 Drafts 端副本。
 来源：[时间与脚本证据](../../../../docs/plans/2026-11-13-gap-closure.md#real-gemini-and-drafts-evidence)。

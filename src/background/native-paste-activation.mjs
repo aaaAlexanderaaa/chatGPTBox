@@ -1,4 +1,6 @@
 import Browser from 'webextension-polyfill'
+import { createDynamicScriptActivator } from './dynamic-script-activator.mjs'
+import { isExtensionPageSender } from './sender-trust.mjs'
 
 export const NATIVE_PASTE_SCRIPT = Object.freeze({
   id: 'chatgptbox-native-paste',
@@ -15,44 +17,15 @@ const FAILURE =
 
 // Register before persisting opt-in. Default-off documents never get the early entry.
 export function createNativePasteActivation(browser) {
-  let queue = Promise.resolve()
-  const supported = () =>
-    browser.runtime.getManifest?.().manifest_version === 3 &&
-    typeof browser.scripting?.registerContentScripts === 'function'
-  const serial = (task) => {
-    const result = queue.then(task, task)
-    queue = result.catch(() => {})
-    return result
-  }
-  const registered = () =>
-    browser.scripting.getRegisteredContentScripts({ ids: [NATIVE_PASTE_SCRIPT.id] })
-  const matchesSpec = (item) =>
-    item?.id === NATIVE_PASTE_SCRIPT.id &&
-    item.runAt === NATIVE_PASTE_SCRIPT.runAt &&
-    item.allFrames === NATIVE_PASTE_SCRIPT.allFrames &&
-    item.persistAcrossSessions === NATIVE_PASTE_SCRIPT.persistAcrossSessions &&
-    JSON.stringify(item.matches) === JSON.stringify(NATIVE_PASTE_SCRIPT.matches) &&
-    JSON.stringify(item.js) === JSON.stringify(NATIVE_PASTE_SCRIPT.js)
-  const ensure = async (enabled) => {
-    const current = await registered()
-    if (!enabled) {
-      if (current.length)
-        await browser.scripting.unregisterContentScripts({ ids: [NATIVE_PASTE_SCRIPT.id] })
-    } else if (!current.length) {
-      await browser.scripting.registerContentScripts([{ ...NATIVE_PASTE_SCRIPT }])
-    } else if (!matchesSpec(current[0])) {
-      if (typeof browser.scripting.updateContentScripts === 'function') {
-        await browser.scripting.updateContentScripts([{ ...NATIVE_PASTE_SCRIPT }])
-      } else {
-        await browser.scripting.unregisterContentScripts({ ids: [NATIVE_PASTE_SCRIPT.id] })
-        await browser.scripting.registerContentScripts([{ ...NATIVE_PASTE_SCRIPT }])
-      }
-    }
-  }
+  const activator = createDynamicScriptActivator(browser, {
+    script: NATIVE_PASTE_SCRIPT,
+    enabledKey: ENABLED,
+  })
+
   const recordFailure = async (patch = {}) => {
     let confirmedOff = false
     try {
-      const current = await registered()
+      const current = await activator.registered()
       confirmedOff = Array.isArray(current) && current.length === 0
     } catch {
       confirmedOff = false
@@ -63,33 +36,34 @@ export function createNativePasteActivation(browser) {
       [ERROR]: FAILURE,
     })
   }
+
   const sync = () =>
-    serial(async () => {
-      if (!supported()) return
+    activator.serial(async () => {
+      if (!activator.supported()) return
       try {
         const config = await browser.storage.local.get({ [ENABLED]: false })
-        await ensure(config[ENABLED] === true)
+        await activator.ensure(config[ENABLED] === true)
         if (config[ENABLED] === true) await browser.storage.local.set({ [ERROR]: '' })
       } catch (error) {
         await recordFailure().catch(() => {})
         throw new Error(FAILURE, { cause: error })
       }
     })
+
   return {
     sync,
     async setEnabled(message, sender) {
       if (
-        sender?.id !== browser.runtime.id ||
+        !isExtensionPageSender(sender, browser) ||
         sender.frameId !== 0 ||
-        !sender.url?.startsWith(browser.runtime.getURL('')) ||
         typeof message.data?.enabled !== 'boolean'
       )
         throw new Error('Local paste settings require an extension settings page.')
-      if (!supported()) throw new Error(FAILURE)
-      return serial(async () => {
+      if (!activator.supported()) throw new Error(FAILURE)
+      return activator.serial(async () => {
         const enabled = message.data.enabled
         try {
-          await ensure(enabled)
+          await activator.ensure(enabled)
           await browser.storage.local.set({ [ENABLED]: enabled, [ERROR]: '' })
           return { enabled, reloadRequired: true }
         } catch (error) {
@@ -99,16 +73,7 @@ export function createNativePasteActivation(browser) {
       })
     },
     start() {
-      if (!supported()) return () => {}
-      const reconcile = () => {
-        void sync().catch(() => {})
-      }
-      const changed = (changes, area) => {
-        if (area === 'local' && ENABLED in changes) reconcile()
-      }
-      browser.storage.onChanged.addListener(changed)
-      reconcile()
-      return () => browser.storage.onChanged.removeListener(changed)
+      return activator.start(sync)
     },
   }
 }

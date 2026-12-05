@@ -36,7 +36,7 @@ function atomicWrite(file, content) {
 function previewNeedsRebuild(templateFile) {
   const templatePath = path.join(root, templateFile)
   if (!fs.existsSync(templatePath)) return true
-  const marker = `<!-- chatgptbox-preview-inputs:${computeDraftsPreviewInputHash()} -->`
+  const marker = `<!-- chatgptbox-preview-rev:${computeDraftsPreviewInputHash()} -->`
   return !fs.readFileSync(templatePath, 'utf8').includes(marker)
 }
 

@@ -19,7 +19,10 @@ function SegmentedControl({
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={cn('inline-flex gap-1 p-1 bg-secondary/60 rounded-lg', className)}
+      className={cn(
+        'inline-flex gap-1 p-1 bg-muted/80 border border-border/70 rounded-full',
+        className,
+      )}
     >
       {options.map((option, index) => {
         const Icon = option.icon
@@ -48,8 +51,8 @@ function SegmentedControl({
               tabs?.[nextIndex]?.focus()
             }}
             className={cn(
-              'flex flex-1 items-center justify-center gap-1.5 rounded-md font-medium transition-all whitespace-nowrap',
-              size === 'sm' ? 'px-2 py-1.5 text-xs' : 'px-3 py-2 text-sm',
+              'flex flex-1 items-center justify-center gap-1.5 rounded-full font-medium transition-colors whitespace-nowrap',
+              size === 'sm' ? 'px-2.5 py-1 text-xs' : 'px-3.5 py-1.5 text-sm',
               isActive
                 ? 'bg-card text-foreground shadow-sm'
                 : 'text-muted-foreground hover:text-foreground',

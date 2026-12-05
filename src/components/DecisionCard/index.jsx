@@ -1,4 +1,4 @@
-import { LightBulbIcon, SearchIcon, XCircleIcon } from '@primer/octicons-react'
+import { Lightbulb, Search, XCircle } from 'lucide-react'
 import { useState, useEffect, useCallback } from 'react'
 import PropTypes from 'prop-types'
 import ConversationCard from '../ConversationCard'
@@ -145,7 +145,7 @@ function DecisionCard(props) {
                     }}
                     onClick={() => setTriggered(true)}
                   >
-                    <SearchIcon size="small" /> {t('Ask ChatGPT')}
+                    <Search size={16} /> {t('Ask ChatGPT')}
                   </button>
                   <button
                     type="button"
@@ -154,7 +154,7 @@ function DecisionCard(props) {
                     title={t('Dismiss')}
                     onClick={dismissCard}
                   >
-                    <XCircleIcon size={16} />
+                    <XCircle size={16} />
                   </button>
                 </div>
               )
@@ -195,7 +195,7 @@ function DecisionCard(props) {
                     }}
                     onClick={() => setTriggered(true)}
                   >
-                    <SearchIcon size="small" /> {t('Ask ChatGPT')}
+                    <Search size={16} /> {t('Ask ChatGPT')}
                   </button>
                   <button
                     type="button"
@@ -204,7 +204,7 @@ function DecisionCard(props) {
                     title={t('Dismiss')}
                     onClick={dismissCard}
                   >
-                    <XCircleIcon size={16} />
+                    <XCircle size={16} />
                   </button>
                 </div>
               )
@@ -213,7 +213,7 @@ function DecisionCard(props) {
           return (
             <p className="gpt-inner">
               <span className="icon-and-text">
-                <LightBulbIcon size="small" /> {t('No Input Found')}
+                <Lightbulb size={16} /> {t('No Input Found')}
               </span>
             </p>
           )

@@ -44,7 +44,7 @@ const STORAGE_WRITE_CHUNK_SIZE = CHATGPT_WEB_HISTORY_STORAGE_CHUNK_SIZE
 const STORAGE_READ_CHUNK_SIZE = CHATGPT_WEB_HISTORY_STORAGE_CHUNK_SIZE
 
 async function getBrowserStorage() {
-  const { default: Browser } = await import('webextension-polyfill')
+  const { default: Browser } = await import(/* webpackMode: "eager" */ 'webextension-polyfill')
   return Browser.storage.local
 }
 
@@ -920,7 +920,9 @@ export async function importChatgptHistoryData(payload) {
   const mergedHistoryData = mergeChatgptHistoryStorageData(existingHistoryData, incomingData)
   let indexWritten = false
   if (incomingData[CHATGPT_WEB_CONVERSATION_INDEX_KEY]) {
-    const { mutateChatgptWebConversationIndex } = await import('./conversation-cache.mjs')
+    const { mutateChatgptWebConversationIndex } = await import(
+      /* webpackMode: "eager" */ './conversation-cache.mjs'
+    )
     const result = await mutateChatgptWebConversationIndex('mergeImport', {
       entries: incomingData[CHATGPT_WEB_CONVERSATION_INDEX_KEY],
     })

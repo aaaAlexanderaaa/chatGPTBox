@@ -48,7 +48,7 @@ import {
   restoreGrokWebSessionOnto,
   saveGrokWebSessionSnapshot,
 } from '../../services/clients/grok-web/thread-state.mjs'
-import { RuntimeMessage } from '../../protocol/messages.mjs'
+import { CONVERSATION_CHAT_PORT, RuntimeMessage } from '../../protocol/messages.mjs'
 import {
   cockpitHrefForSession,
   buildQuestionAnswers,
@@ -63,7 +63,7 @@ import { ConversationItemData } from './conversation-item.mjs'
 
 function ConversationCard(props) {
   const { t } = useTranslation()
-  const [port, setPort] = useState(() => Browser.runtime.connect())
+  const [port, setPort] = useState(() => Browser.runtime.connect({ name: CONVERSATION_CHAT_PORT }))
   const [triggered, setTriggered] = useState(!props.waitForTrigger)
   // Conversation state machine lives in the runtime hook so it can be unit-
   // tested without a browser. We alias its pieces to the local names the rest
@@ -423,7 +423,7 @@ function ConversationCard(props) {
         error:
           'The connection closed before completion could be confirmed. Keep the question and inspect the original conversation before retrying.',
       })
-      setPort(Browser.runtime.connect())
+      setPort(Browser.runtime.connect({ name: CONVERSATION_CHAT_PORT }))
       setIsReady(true)
     }
 
@@ -784,16 +784,6 @@ function ConversationCard(props) {
                   />
                 </div>
 
-                <p className="text-sm" style={{ padding: '10px', margin: 0 }}>
-                  {t(
-                    'Changing provider keeps this local transcript and starts a new remote conversation. API connections resend local history; web and agent connections receive only your next question. Models of the same provider keep their binding.',
-                  )}
-                  {config.autoRegenAfterSwitchModel && (
-                    <strong>
-                      {t('The last question will be sent immediately after selection.')}
-                    </strong>
-                  )}
-                </p>
                 <div role="listbox" style={{ maxHeight: '300px', overflow: 'auto' }}>
                   {filteredModelPickerOptions.length === 0 ? (
                     <div
@@ -841,6 +831,29 @@ function ConversationCard(props) {
                     })
                   )}
                 </div>
+                <p
+                  className="text-xs"
+                  style={{
+                    padding: '8px 10px',
+                    margin: 0,
+                    fontSize: '11.5px',
+                    lineHeight: '1.45',
+                    color: 'var(--muted-foreground)',
+                    borderTop: '1px solid var(--border)',
+                  }}
+                >
+                  {t(
+                    'Changing provider keeps this local transcript and starts a new remote conversation. API connections resend local history; web and agent connections receive only your next question. Models of the same provider keep their binding.',
+                  )}
+                  {config.autoRegenAfterSwitchModel && (
+                    <>
+                      {' '}
+                      <strong style={{ color: 'var(--foreground)' }}>
+                        {t('The last question will be sent immediately after selection.')}
+                      </strong>
+                    </>
+                  )}
+                </p>
               </div>
             )}
           </div>
@@ -862,7 +875,8 @@ function ConversationCard(props) {
             isUsingChatgptWebModel(session) && (
               <a
                 title={t('Continue on official website')}
-                href={'https://chatgpt.com/chat/' + session.conversationId}
+                aria-label={t('Continue on official website')}
+                href={'https://chatgpt.com/c/' + session.conversationId}
                 target="_blank"
                 rel="nofollow noopener noreferrer"
                 className="gpt-util-icon"
@@ -898,29 +912,31 @@ function ConversationCard(props) {
               <ExternalLink size={16} />
             </a>
           )}
-          <button
-            type="button"
-            className="gpt-util-icon"
-            aria-label={t('Float the Window')}
-            title={t('Float the Window')}
-            onClick={() => {
-              const position = { x: window.innerWidth / 2 - 300, y: window.innerHeight / 2 - 200 }
-              const toolbarContainer = createElementAtPosition(position.x, position.y)
-              toolbarContainer.className = 'chatgptbox-toolbar-container-not-queryable'
-              render(
-                <FloatingToolbar
-                  session={session}
-                  selection=""
-                  container={toolbarContainer}
-                  closeable={true}
-                  triggered={true}
-                />,
-                toolbarContainer,
-              )
-            }}
-          >
-            <PanelRight size={16} />
-          </button>
+          {!props.pageMode && (
+            <button
+              type="button"
+              className="gpt-util-icon"
+              aria-label={t('Float the Window')}
+              title={t('Float the Window')}
+              onClick={() => {
+                const position = { x: window.innerWidth / 2 - 300, y: window.innerHeight / 2 - 200 }
+                const toolbarContainer = createElementAtPosition(position.x, position.y)
+                toolbarContainer.className = 'chatgptbox-toolbar-container-not-queryable'
+                render(
+                  <FloatingToolbar
+                    session={session}
+                    selection=""
+                    container={toolbarContainer}
+                    closeable={true}
+                    triggered={true}
+                  />,
+                  toolbarContainer,
+                )
+              }}
+            >
+              <PanelRight size={16} />
+            </button>
+          )}
           <DeleteButton
             size={16}
             text={t('Clear Conversation')}
@@ -1055,7 +1071,19 @@ function ConversationCard(props) {
             props.renderAnswer?.(data, idx) || (
               <div key={idx}>
                 {data.type === 'answer' && data.outcome && data.outcome !== 'completed' && (
-                  <p role="status">
+                  <p
+                    role="status"
+                    style={{
+                      margin: '6px 14px 4px',
+                      padding: '6px 10px',
+                      borderRadius: '8px',
+                      fontSize: '12px',
+                      lineHeight: '1.45',
+                      background: 'var(--secondary, #f6f8fb)',
+                      border: '1px solid var(--border, #d7e0ea)',
+                      color: 'var(--muted-foreground, #5b6470)',
+                    }}
+                  >
                     {t(
                       data.outcome === 'stopped'
                         ? 'Stopped waiting. Cancellation was requested; the remote task may still be running. This is partial content.'
@@ -1167,9 +1195,37 @@ function ConversationCard(props) {
               ))}
             </div>
           )}
-          {dshStatus && <p role="status">{t(dshStatus)}</p>}
+          {dshStatus && (
+            <p
+              role="status"
+              style={{
+                margin: '4px 15px 0',
+                padding: '6px 10px',
+                borderRadius: '8px',
+                fontSize: '12px',
+                lineHeight: '1.45',
+                background: 'var(--secondary, #f6f8fb)',
+                border: '1px solid var(--border, #d7e0ea)',
+                color: 'var(--muted-foreground, #5b6470)',
+              }}
+            >
+              {t(dshStatus)}
+            </p>
+          )}
           {!isReady && isUsingDshHarnessModel(session) && (
-            <p role="status">
+            <p
+              role="status"
+              style={{
+                margin: '4px 15px 0',
+                padding: '6px 10px',
+                borderRadius: '8px',
+                fontSize: '12px',
+                lineHeight: '1.45',
+                background: 'var(--secondary, #f6f8fb)',
+                border: '1px solid var(--border, #d7e0ea)',
+                color: 'var(--muted-foreground, #5b6470)',
+              }}
+            >
               {t(
                 'Once submitted, Stop cancels the current shared harness session, including work from other clients. Close the window to stop watching only.',
               )}

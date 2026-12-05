@@ -37,11 +37,7 @@ import { normalizeLanguageKey, preferredLanguageKey } from './language-preferenc
 import {
   NATIVE_CHATGPT_DEFAULTS,
   nativeChatgptConfig,
-  normalizeNativeModelLockEffort,
-  normalizeNativeModelLockSlug,
-  normalizeNativeModelLockSource,
 } from './native-chatgpt.mjs'
-import { validatePasteRules } from '../native-chatgpt/paste-rules.mjs'
 import { engineConfigDefaults } from '../engines/catalog.mjs'
 
 export function getNavigatorLanguage() {
@@ -74,9 +70,9 @@ export const defaultConfig = {
    * Accent (bubble / highlight) color settings.
    * Stored separately for light/dark so users can tune both.
    */
-  accentColorLight: 'teal',
+  accentColorLight: 'blue',
   accentStrengthLight: 'normal',
-  accentColorDark: 'teal',
+  accentColorDark: 'blue',
   accentStrengthDark: 'normal',
   /**
    * Code block syntax highlight theme (light/dark).
@@ -246,7 +242,6 @@ export const defaultConfig = {
     'brave',
     'searx',
     'ecosia',
-    'neeva',
     'presearch',
   ],
   accessToken: '',
@@ -310,7 +305,6 @@ export const defaultConfig = {
     'brave',
     'searx',
     'ecosia',
-    'neeva',
     'presearch',
   ],
 
@@ -333,6 +327,7 @@ export async function getUserConfig() {
   const storedProviderSchemaVersion = options.providerSchemaVersion
   const config = defaults(options, defaultConfig)
   Object.assign(config, nativeChatgptConfig(config))
+  const migrationPatch = {}
 
   // Provider schema v2 is a cut, not a vendor-config migration. Old
   // enabledProviders / customApiModes / per-vendor API keys stay in storage
@@ -349,7 +344,7 @@ export async function getUserConfig() {
     config.grokWebEnabledModels = []
     config.apiMode = null
     config.siteEngineOverrides = sanitizeSiteEngineOverrides(config.siteEngineOverrides, config)
-    const schemaPatch = {
+    Object.assign(migrationPatch, {
       providerSchemaVersion: PROVIDER_SCHEMA_VERSION,
       l1Providers: config.l1Providers,
       chatgptWebEnabled: true,
@@ -358,19 +353,18 @@ export async function getUserConfig() {
       grokWebEnabledModels: [],
       apiMode: null,
       siteEngineOverrides: config.siteEngineOverrides,
-    }
+    })
     if (hadExistingConfig) {
       config.showLegacyProviderNotice = true
-      schemaPatch.showLegacyProviderNotice = true
+      migrationPatch.showLegacyProviderNotice = true
     }
-    await Browser.storage.local.set(schemaPatch)
   } else {
     config.l1Providers = normalizeL1Providers(config.l1Providers)
   }
   const sanitizedSiteOverrides = sanitizeSiteEngineOverrides(config.siteEngineOverrides, config)
   if (siteEngineOverridesDiffer(config.siteEngineOverrides, sanitizedSiteOverrides)) {
     config.siteEngineOverrides = sanitizedSiteOverrides
-    await Browser.storage.local.set({ siteEngineOverrides: sanitizedSiteOverrides })
+    migrationPatch.siteEngineOverrides = sanitizedSiteOverrides
   } else {
     config.siteEngineOverrides = sanitizedSiteOverrides
   }
@@ -390,7 +384,7 @@ export async function getUserConfig() {
   const { clampedValues: numericFix, needsFix } = clampNumericConfig(config, defaultConfig)
   if (needsFix) {
     Object.assign(config, numericFix)
-    await Browser.storage.local.set(numericFix)
+    Object.assign(migrationPatch, numericFix)
   }
 
   // Legacy v1 provider-group / apiMode compatibility only runs during upgrade.
@@ -407,7 +401,7 @@ export async function getUserConfig() {
       )
     config.enabledProviders = enabledProviders
     if (enabledNeedsFix) {
-      await Browser.storage.local.set({ enabledProviders })
+      migrationPatch.enabledProviders = enabledProviders
     }
   }
 
@@ -430,11 +424,11 @@ export async function getUserConfig() {
     )
   ) {
     config.chatgptWebHistoryHydrateOrder = 'updated'
-    await Browser.storage.local.set({ chatgptWebHistoryHydrateOrder: 'updated' })
+    migrationPatch.chatgptWebHistoryHydrateOrder = 'updated'
   }
   if (!['off', 'adaptive', 'fixed'].includes(config.chatgptWebHistoryAutoSyncMode)) {
     config.chatgptWebHistoryAutoSyncMode = 'off'
-    await Browser.storage.local.set({ chatgptWebHistoryAutoSyncMode: 'off' })
+    migrationPatch.chatgptWebHistoryAutoSyncMode = 'off'
   }
 
   const normalizedChatgptWebThinkingEffort = isChatgptWebThinkingEffort(
@@ -444,7 +438,7 @@ export async function getUserConfig() {
     : CHATGPT_WEB_DEFAULT_THINKING_EFFORT
   if (normalizedChatgptWebThinkingEffort !== config.chatgptWebThinkingEffort) {
     config.chatgptWebThinkingEffort = normalizedChatgptWebThinkingEffort
-    await Browser.storage.local.set({ chatgptWebThinkingEffort: config.chatgptWebThinkingEffort })
+    migrationPatch.chatgptWebThinkingEffort = config.chatgptWebThinkingEffort
   }
 
   if (storedProviderSchemaVersion !== PROVIDER_SCHEMA_VERSION) {
@@ -457,15 +451,20 @@ export async function getUserConfig() {
     }
 
     if (Array.isArray(config.customApiModes)) {
-      await migrateArrayField(config, 'customApiModes', (apiMode) => {
-        if (!apiMode || typeof apiMode !== 'object') return apiMode
-        if (typeof apiMode.displayName === 'string') return apiMode
-        return { ...apiMode, displayName: '' }
-      })
+      await migrateArrayField(
+        config,
+        'customApiModes',
+        (apiMode) => {
+          if (!apiMode || typeof apiMode !== 'object') return apiMode
+          if (typeof apiMode.displayName === 'string') return apiMode
+          return { ...apiMode, displayName: '' }
+        },
+        migrationPatch,
+      )
     }
 
     if (apiModeNeedsFix) {
-      await Browser.storage.local.set({ apiMode: config.apiMode })
+      migrationPatch.apiMode = config.apiMode
     }
   }
 
@@ -473,26 +472,27 @@ export async function getUserConfig() {
   // The dynamic-script extraction path was unsafe and has been removed.
   // Gated behind a one-shot flag so we don't re-walk the array on every load.
   if (!migrationMeta.customScriptMigrationDone) {
-    await migrateArrayField(config, 'customContentExtractors', (ex) => {
-      if (!ex || typeof ex !== 'object') return ex
-      const hasCustomScript = 'customScript' in ex
-      const hasCustomMethod = ex.method === 'custom'
-      if (!hasCustomScript && !hasCustomMethod) return ex
-      // eslint-disable-next-line no-unused-vars
-      const { customScript, ...rest } = ex
-      return hasCustomMethod ? { ...rest, method: 'auto' } : rest
-    })
-    await Browser.storage.local.set({ customScriptMigrationDone: true })
+    await migrateArrayField(
+      config,
+      'customContentExtractors',
+      (ex) => {
+        if (!ex || typeof ex !== 'object') return ex
+        const hasCustomScript = 'customScript' in ex
+        const hasCustomMethod = ex.method === 'custom'
+        if (!hasCustomScript && !hasCustomMethod) return ex
+        // eslint-disable-next-line no-unused-vars
+        const { customScript, ...rest } = ex
+        return hasCustomMethod ? { ...rest, method: 'auto' } : rest
+      },
+      migrationPatch,
+    )
+    migrationPatch.customScriptMigrationDone = true
   }
-
-  let webModelMigrationNeedsFix = false
-  const webModelMigrationPatch = {}
 
   const normalizedModelName = normalizeStoredModelSelection(config.modelName)
   if (normalizedModelName !== config.modelName) {
     config.modelName = normalizedModelName
-    webModelMigrationNeedsFix = true
-    webModelMigrationPatch.modelName = config.modelName
+    migrationPatch.modelName = config.modelName
   }
 
   if (storedProviderSchemaVersion !== PROVIDER_SCHEMA_VERSION) {
@@ -504,8 +504,7 @@ export async function getUserConfig() {
           itemName: nextItemName,
           isCustom: false,
         }
-        webModelMigrationNeedsFix = true
-        webModelMigrationPatch.apiMode = config.apiMode
+        migrationPatch.apiMode = config.apiMode
       }
     }
 
@@ -513,8 +512,7 @@ export async function getUserConfig() {
       const migratedActiveApiModes = config.activeApiModes.map(normalizeStoredModelSelection)
       if (JSON.stringify(migratedActiveApiModes) !== JSON.stringify(config.activeApiModes)) {
         config.activeApiModes = migratedActiveApiModes
-        webModelMigrationNeedsFix = true
-        webModelMigrationPatch.activeApiModes = config.activeApiModes
+        migrationPatch.activeApiModes = config.activeApiModes
       }
     }
 
@@ -534,21 +532,17 @@ export async function getUserConfig() {
       })
       if (migratedCustomModesChanged) {
         config.customApiModes = migratedCustomApiModes
-        webModelMigrationNeedsFix = true
-        webModelMigrationPatch.customApiModes = config.customApiModes
+        migrationPatch.customApiModes = config.customApiModes
       }
     }
-  }
-
-  if (webModelMigrationNeedsFix) {
-    await Browser.storage.local.set(webModelMigrationPatch)
   }
 
   const coercedSelection = coerceStoredEngineSelection(getSelectionString(config), config)
   if (config.modelName !== coercedSelection || config.apiMode != null) {
     config.modelName = coercedSelection
     config.apiMode = null
-    await Browser.storage.local.set({ modelName: coercedSelection, apiMode: null })
+    migrationPatch.modelName = coercedSelection
+    migrationPatch.apiMode = null
   }
 
   const storedSiteAdapters = Array.isArray(options.siteAdapters)
@@ -566,10 +560,12 @@ export async function getUserConfig() {
       newSiteAdapters.includes(key),
     )
     config.activeSiteAdapters = Array.from(new Set([...storedActive, ...newActive]))
-    await Browser.storage.local.set({
-      siteAdapters: config.siteAdapters,
-      activeSiteAdapters: config.activeSiteAdapters,
-    })
+    migrationPatch.siteAdapters = config.siteAdapters
+    migrationPatch.activeSiteAdapters = config.activeSiteAdapters
+  }
+
+  if (Object.keys(migrationPatch).length > 0) {
+    await Browser.storage.local.set(migrationPatch)
   }
 
   return config
@@ -614,54 +610,13 @@ export const EXCLUDED_TRANSFER_KEYS = new Set([
   'grokWebAccountModels',
   'chatgptNativePasteEnabled',
   'chatgptNativePasteActivationError',
+  'chatgptNativeModelLockEnabled',
   'userLanguage',
   'apiModes',
   'selectionTools',
   'selectionToolsDesc',
   'siteAdapters',
 ])
-
-export function sanitizeImportedConfig(imported) {
-  if (!imported || typeof imported !== 'object' || Array.isArray(imported)) {
-    throw new Error('Config file must contain a JSON object.')
-  }
-  const allowedKeys = new Set(
-    Object.keys(defaultConfig).filter((key) => !EXCLUDED_TRANSFER_KEYS.has(key)),
-  )
-  const filtered = {}
-  for (const [key, value] of Object.entries(imported)) {
-    if (allowedKeys.has(key)) filtered[key] = value
-  }
-  if ('chatgptNativePasteTerms' in filtered) {
-    filtered.chatgptNativePasteTerms = validatePasteRules(filtered.chatgptNativePasteTerms)
-  }
-  if ('chatgptNativeModelLockEnabled' in filtered) {
-    filtered.chatgptNativeModelLockEnabled = filtered.chatgptNativeModelLockEnabled === true
-  }
-  if ('chatgptNativeModelLockSource' in filtered) {
-    filtered.chatgptNativeModelLockSource = normalizeNativeModelLockSource(
-      filtered.chatgptNativeModelLockSource,
-    )
-  }
-  if ('chatgptNativeModelLockSlug' in filtered) {
-    filtered.chatgptNativeModelLockSlug = normalizeNativeModelLockSlug(
-      filtered.chatgptNativeModelLockSlug,
-    )
-  }
-  if ('chatgptNativeModelLockEffort' in filtered) {
-    filtered.chatgptNativeModelLockEffort = normalizeNativeModelLockEffort(
-      filtered.chatgptNativeModelLockEffort,
-    )
-  }
-  if ('l1Providers' in filtered) {
-    filtered.l1Providers = normalizeL1Providers(filtered.l1Providers)
-    filtered.providerSchemaVersion = PROVIDER_SCHEMA_VERSION
-  }
-  if (Object.keys(filtered).length === 0) {
-    throw new Error('No recognized ChatGPTBox settings found in this file.')
-  }
-  return filtered
-}
 
 export async function clearOldAccessToken() {
   const duration = Date.now() - (await getUserConfig()).tokenSavedOn

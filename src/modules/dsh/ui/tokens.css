@@ -8,11 +8,11 @@
 [data-theme='dark'],
 [data-theme='light'],
 [data-theme='auto'] {
-  --dsh-waiting-approval: #d97706; /* amber-600 */
-  --dsh-waiting-question: #d97706;
-  --dsh-running: #3b82f6; /* blue-500 */
-  --dsh-done: #10b981; /* emerald-500 (fades out after a minute) */
-  --dsh-error: #ef4444; /* red-500 */
+  --dsh-waiting-approval: var(--status-warn);
+  --dsh-waiting-question: var(--status-warn);
+  --dsh-running: var(--primary);
+  --dsh-done: var(--status-ok);
+  --dsh-error: var(--status-danger);
   --dsh-idle: var(--muted-foreground);
 }
 

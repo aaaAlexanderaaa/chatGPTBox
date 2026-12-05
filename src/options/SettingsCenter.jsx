@@ -1,23 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useTranslation } from 'react-i18next'
 import Browser from 'webextension-polyfill'
-import {
-  Settings,
-  Palette,
-  Cpu,
-  Sliders,
-  Wrench,
-  Globe,
-  ServerCog,
-  Bot,
-  Sparkles,
-} from 'lucide-react'
-import {
-  EXCLUDED_TRANSFER_KEYS,
-  defaultConfig,
-  sanitizeImportedConfig,
-  setUserConfig,
-} from '../config/storage.mjs'
+import { SlidersHorizontal, Cpu, Wrench, Globe, ShieldCheck } from 'lucide-react'
+import { EXCLUDED_TRANSFER_KEYS, defaultConfig, setUserConfig } from '../config/storage.mjs'
+import { sanitizeImportedConfig } from '../config/import-export.mjs'
 import { useSettingsConfig, useApplyAppearance } from '../hooks/use-settings-config.mjs'
 import { downloadJsonFile, pickJsonFile } from '../popup/file-transfer.mjs'
 import { cn } from '../utils/cn.mjs'
@@ -34,100 +20,107 @@ import { ToolsTab } from '../popup/components/ToolsTab.jsx'
 import { FeaturesTab } from '../popup/components/FeaturesTab.jsx'
 import { AdvancedTab } from '../popup/components/AdvancedTab.jsx'
 
-const BASE_SECTIONS = [
+export const SETTINGS_SECTIONS = [
   {
     id: 'general',
-    label: 'General',
-    icon: Settings,
-    description: 'Language, triggers, and how you invoke the assistant',
-  },
-  {
-    id: 'appearance',
-    label: 'Appearance',
-    icon: Palette,
-    description: 'Theme, accent colors, and code highlighting',
+    label: 'General & Appearance',
+    icon: SlidersHorizontal,
+    description: 'Language, triggers, theme, accents, and window behavior',
   },
   {
     id: 'engines',
-    label: 'Engines',
+    label: 'Engines & Models',
     icon: Cpu,
-    description: 'Providers, credentials, and the default model',
+    description: 'Default engine, API providers, web engines, and local agent connections',
   },
   {
-    id: 'behavior',
-    label: 'Behavior',
-    icon: Sliders,
-    description: 'Generation parameters and window behavior',
-  },
-  {
-    id: 'tools',
+    id: 'functions',
     label: 'Functions',
     icon: Wrench,
-    description: 'Reusable functions and their entries',
+    description: 'Reusable page, selection, and rewrite functions',
   },
   {
     id: 'sites',
-    label: 'Sites',
+    label: 'Sites & Integrations',
     icon: Globe,
-    description: 'Site adapters, per-site engines, and extractors',
+    description: 'Site adapters, per-site engines, extractors, and ChatGPT site enhancements',
   },
   {
     id: 'advanced',
-    label: 'Advanced',
-    icon: ServerCog,
-    description: 'API Server Bridge, backups, and reset',
+    label: 'Privacy, Bridge & Data',
+    icon: ShieldCheck,
+    description: 'Local API Server Bridge, privacy controls, backups, and reset',
   },
 ]
 
-const ENGINE_SECTIONS = [
+const ENGINE_SUBTABS = [
+  { id: 'overview', label: 'Overview', alwaysEnabled: true },
   {
     id: 'chatgptweb',
     label: 'ChatGPT Web',
-    icon: Sparkles,
-    description: 'ChatGPT Web account, models, history, and diagnostics',
+    configKey: 'chatgptWebEnabled',
     enabled: (config) => config.chatgptWebEnabled !== false,
-    enableHint: 'Enable ChatGPT Web on the Engines tab first.',
-  },
-  {
-    id: 'grokweb',
-    label: 'Grok Web',
-    icon: Bot,
-    description: 'Grok Web account and model settings',
-    enabled: (config) => config.grokWebEnabled === true,
-    enableHint: 'Enable Grok Web on the Engines tab first.',
-  },
-  {
-    id: 'dsh',
-    label: 'DeepSeek Harness',
-    icon: Bot,
-    description: 'Local agent endpoint, diagnostics, and the full client',
-    enabled: (config) => config.dshModuleEnabled === true,
-    enableHint: 'Enable DeepSeek Harness on the Engines tab first.',
+    enableHint: 'ChatGPT Web is currently off.',
   },
   {
     id: 'geminiweb',
     label: 'Gemini Web',
-    icon: Sparkles,
-    description: 'Gemini account, models, and interrupted requests',
+    configKey: 'geminiWebEnabled',
     enabled: (config) => config.geminiWebEnabled === true,
-    enableHint: 'Enable Gemini Web on the Engines tab first.',
+    enableHint: 'Gemini Web is currently off.',
+  },
+  {
+    id: 'grokweb',
+    label: 'Grok Web',
+    configKey: 'grokWebEnabled',
+    enabled: (config) => config.grokWebEnabled === true,
+    enableHint: 'Grok Web is currently off.',
+  },
+  {
+    id: 'dsh',
+    label: 'DeepSeek Harness',
+    configKey: 'dshModuleEnabled',
+    enabled: (config) => config.dshModuleEnabled === true,
+    enableHint: 'DeepSeek Harness is currently off.',
   },
 ]
 
-const SECTION_ALIASES = { features: 'sites' }
-const KNOWN_SECTION_IDS = new Set([
-  ...BASE_SECTIONS.map((section) => section.id),
-  ...ENGINE_SECTIONS.map((section) => section.id),
-])
+const ENGINE_SUBTAB_IDS = new Set(ENGINE_SUBTABS.map((item) => item.id))
+const SECTION_IDS = new Set(SETTINGS_SECTIONS.map((item) => item.id))
 
-function sectionsForConfig(config) {
-  const engineTabs = ENGINE_SECTIONS.filter((section) => section.enabled(config))
-  const enginesIndex = BASE_SECTIONS.findIndex((section) => section.id === 'engines')
-  return [
-    ...BASE_SECTIONS.slice(0, enginesIndex + 1),
-    ...engineTabs,
-    ...BASE_SECTIONS.slice(enginesIndex + 1),
-  ]
+function parseRouteFromSearch(searchStr) {
+  const params = new URLSearchParams(searchStr)
+  const rawTab = params.get('tab') || ''
+  const rawEngine = params.get('engine') || ''
+
+  if (rawTab === 'chatgptweb' || rawTab === 'geminiweb' || rawTab === 'grokweb' || rawTab === 'dsh') {
+    return { section: 'engines', engineSubTab: rawTab }
+  }
+  if (rawTab === 'appearance' || rawTab === 'behavior') {
+    return { section: 'general', engineSubTab: 'overview' }
+  }
+  if (rawTab === 'tools') {
+    return { section: 'functions', engineSubTab: 'overview' }
+  }
+  if (rawTab === 'features') {
+    return { section: 'sites', engineSubTab: 'overview' }
+  }
+  const section = SECTION_IDS.has(rawTab) ? rawTab : 'general'
+  const engineSubTab =
+    section === 'engines' && ENGINE_SUBTAB_IDS.has(rawEngine) ? rawEngine : 'overview'
+  return { section, engineSubTab }
+}
+
+function buildUrlForRoute(section, engineSubTab) {
+  const url = new URL(window.location.href)
+  url.searchParams.set('tab', section)
+  if (section === 'engines' && engineSubTab && engineSubTab !== 'overview') {
+    url.searchParams.set('engine', engineSubTab)
+  } else {
+    url.searchParams.delete('engine')
+  }
+  if (section !== 'advanced') url.hash = ''
+  return url
 }
 
 function SettingsCenter() {
@@ -135,65 +128,44 @@ function SettingsCenter() {
   const [config, updateConfig, configReadState] = useSettingsConfig()
   useApplyAppearance(config)
 
-  const [enablePrompt, setEnablePrompt] = useState('')
+  const [route, setRoute] = useState(() => parseRouteFromSearch(window.location.search))
   const [importError, setImportError] = useState('')
-  const [initialTab] = useState(() => new URLSearchParams(window.location.search).get('tab'))
-  const initialTabAppliedRef = useRef(false)
 
-  const sections = useMemo(() => sectionsForConfig(config), [config])
-
-  const [activeSection, setActiveSection] = useState(() => {
-    const aliased = SECTION_ALIASES[initialTab] || initialTab
-    return aliased && KNOWN_SECTION_IDS.has(aliased) ? aliased : 'general'
-  })
-
-  useEffect(() => {
-    if (configReadState !== 'ready') return
-    if (!initialTabAppliedRef.current) {
-      initialTabAppliedRef.current = true
-      const aliased = SECTION_ALIASES[initialTab] || initialTab
-      if (aliased) {
-        const engineMeta = ENGINE_SECTIONS.find((section) => section.id === aliased)
-        if (engineMeta && !engineMeta.enabled(config)) {
-          setActiveSection('engines')
-          setEnablePrompt(t(engineMeta.enableHint))
-          return
-        }
-        if (sections.some((section) => section.id === aliased)) {
-          setActiveSection(aliased)
-        } else {
-          setActiveSection('general')
-        }
-      }
-      return
+  const navigate = useCallback((nextSection, nextEngine = 'overview', { replace = false } = {}) => {
+    const resolvedSection = SECTION_IDS.has(nextSection) ? nextSection : 'general'
+    const resolvedEngine =
+      resolvedSection === 'engines' && ENGINE_SUBTAB_IDS.has(nextEngine) ? nextEngine : 'overview'
+    setRoute({ section: resolvedSection, engineSubTab: resolvedEngine })
+    const nextUrl = buildUrlForRoute(resolvedSection, resolvedEngine)
+    if (nextUrl.href !== window.location.href) {
+      if (replace) window.history.replaceState(null, '', nextUrl)
+      else window.history.pushState(null, '', nextUrl)
     }
-    const currentEngine = ENGINE_SECTIONS.find((section) => section.id === activeSection)
-    if (currentEngine && !currentEngine.enabled(config)) {
-      setActiveSection('engines')
-      setEnablePrompt(t(currentEngine.enableHint))
+  }, [])
+
+  // Normalize initial legacy deep links (?tab=tools, ?tab=chatgptweb, etc.) in place.
+  useEffect(() => {
+    const normalized = buildUrlForRoute(route.section, route.engineSubTab)
+    if (normalized.href !== window.location.href) {
+      window.history.replaceState(null, '', normalized)
     }
-  }, [
-    configReadState,
-    activeSection,
-    config.chatgptWebEnabled,
-    config.grokWebEnabled,
-    config.geminiWebEnabled,
-    config.dshModuleEnabled,
-  ])
+  }, [])
+
+  // Keep browser Back/Forward synchronized with tab state.
+  useEffect(() => {
+    const onPopState = () => {
+      setRoute(parseRouteFromSearch(window.location.search))
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
 
   useEffect(() => {
-    const url = new URL(window.location.href)
-    url.searchParams.set('tab', activeSection)
-    if (activeSection !== 'advanced') url.hash = ''
-    window.history.replaceState(null, '', url)
-  }, [activeSection])
-
-  useEffect(() => {
-    if (activeSection !== 'advanced') return
+    if (route.section !== 'advanced') return
     if (window.location.hash !== '#api-server-bridge') return
     const el = document.getElementById('api-server-bridge')
     el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }, [activeSection])
+  }, [route.section])
 
   const version = useMemo(() => Browser.runtime.getManifest().version || '', [])
 
@@ -223,40 +195,46 @@ function SettingsCenter() {
   }
 
   const handleReset = async () => {
-    if (confirm(t('Are you sure you want to reset all settings?'))) {
-      await setUserConfig(defaultConfig)
-      window.location.reload()
-    }
+    await setUserConfig(defaultConfig)
+    window.location.reload()
   }
 
-  const openEngineTab = (id, { forceEnabled = false } = {}) => {
-    const engineMeta = ENGINE_SECTIONS.find((section) => section.id === id)
-    if (!forceEnabled && engineMeta && !engineMeta.enabled(config)) {
-      setActiveSection('engines')
-      setEnablePrompt(t(engineMeta.enableHint))
-      return
-    }
-    setEnablePrompt('')
-    setActiveSection(id)
-  }
+  const active =
+    SETTINGS_SECTIONS.find((section) => section.id === route.section) || SETTINGS_SECTIONS[0]
+  const activeEngineMeta =
+    ENGINE_SUBTABS.find((item) => item.id === route.engineSubTab) || ENGINE_SUBTABS[0]
+  const activeEngineDisabled =
+    route.section === 'engines' &&
+    !activeEngineMeta.alwaysEnabled &&
+    !activeEngineMeta.enabled(config)
 
-  const active = sections.find((section) => section.id === activeSection) || sections[0]
+  const engineTabRefs = useRef({})
+  const onEngineTabKeyDown = (event, index) => {
+    let nextIndex = null
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % ENGINE_SUBTABS.length
+    else if (event.key === 'ArrowLeft')
+      nextIndex = (index - 1 + ENGINE_SUBTABS.length) % ENGINE_SUBTABS.length
+    else if (event.key === 'Home') nextIndex = 0
+    else if (event.key === 'End') nextIndex = ENGINE_SUBTABS.length - 1
+    if (nextIndex === null) return
+    event.preventDefault()
+    const nextItem = ENGINE_SUBTABS[nextIndex]
+    navigate('engines', nextItem.id)
+    engineTabRefs.current[nextItem.id]?.focus()
+  }
 
   return (
     <div className="settings-center" data-settings-center>
       <nav className="settings-nav" aria-label={t('Settings sections')}>
         <div className="settings-nav-items">
-          {sections.map((section) => {
+          {SETTINGS_SECTIONS.map((section) => {
             const Icon = section.icon
             const isActive = section.id === active.id
             return (
               <button
                 key={section.id}
                 type="button"
-                onClick={() => {
-                  setEnablePrompt('')
-                  setActiveSection(section.id)
-                }}
+                onClick={() => navigate(section.id)}
                 aria-label={t(section.label)}
                 aria-current={isActive ? 'page' : undefined}
                 title={t(section.description)}
@@ -269,64 +247,160 @@ function SettingsCenter() {
           })}
         </div>
         <div className="settings-nav-footer">
-          <span className="text-xs text-muted-foreground">v{version}</span>
+          <span className="text-xs text-muted-foreground tabular-nums">v{version}</span>
         </div>
       </nav>
 
-      <div className="settings-content scrollbar-thin">
+      <main className="settings-content scrollbar-thin">
         <div className="settings-content-inner">
           <header className="settings-content-header">
             <h2 className="text-lg font-semibold text-foreground">{t(active.label)}</h2>
             <p className="text-sm text-muted-foreground mt-0.5">{t(active.description)}</p>
           </header>
 
-          {active.id === 'general' && <GeneralTab config={config} updateConfig={updateConfig} />}
-          {active.id === 'appearance' && (
-            <AppearanceTab config={config} updateConfig={updateConfig} />
+          {active.id === 'general' && (
+            <div className="space-y-5">
+              <div className="settings-card">
+                <GeneralTab config={config} updateConfig={updateConfig} />
+              </div>
+              <div className="settings-card">
+                <AppearanceTab config={config} updateConfig={updateConfig} />
+              </div>
+              <div className="settings-card">
+                <BehaviorTab config={config} updateConfig={updateConfig} />
+              </div>
+            </div>
           )}
+
           {active.id === 'engines' && (
-            <EnginesTab
-              config={config}
-              updateConfig={updateConfig}
-              onOpenEngineTab={openEngineTab}
-              enablePrompt={enablePrompt}
-            />
+            <div>
+              <div
+                className="engine-subnav"
+                role="tablist"
+                aria-label={t('Engine settings views')}
+              >
+                {ENGINE_SUBTABS.map((item, index) => {
+                  const isActive = route.engineSubTab === item.id
+                  const isOn = item.alwaysEnabled || item.enabled(config)
+                  return (
+                    <button
+                      key={item.id}
+                      id={`engine-subtab-${item.id}`}
+                      ref={(node) => {
+                        engineTabRefs.current[item.id] = node
+                      }}
+                      type="button"
+                      role="tab"
+                      tabIndex={isActive ? 0 : -1}
+                      aria-selected={isActive}
+                      aria-controls="engine-subtab-panel"
+                      className={cn(
+                        'engine-subnav-item',
+                        isActive && 'engine-subnav-item--active',
+                      )}
+                      onClick={() => navigate('engines', item.id)}
+                      onKeyDown={(event) => onEngineTabKeyDown(event, index)}
+                    >
+                      {!item.alwaysEnabled && (
+                        <span
+                          className={cn(
+                            'engine-subnav-dot',
+                            isOn && 'engine-subnav-dot--on',
+                          )}
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span>{t(item.label)}</span>
+                    </button>
+                  )
+                })}
+              </div>
+
+              {activeEngineDisabled && (
+                <div
+                  className="mb-4 rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+                  style={{
+                    background: 'var(--status-warn-bg)',
+                    borderColor: 'var(--status-warn-border)',
+                  }}
+                >
+                  <p className="text-xs font-medium" style={{ color: 'var(--status-warn)' }}>
+                    {t(activeEngineMeta.enableHint)}
+                  </p>
+                  <button
+                    type="button"
+                    className="px-3 py-1.5 rounded-full text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
+                    onClick={() => updateConfig({ [activeEngineMeta.configKey]: true })}
+                  >
+                    {t('Enable')}
+                  </button>
+                </div>
+              )}
+
+              <div
+                id="engine-subtab-panel"
+                role="tabpanel"
+                aria-labelledby={`engine-subtab-${activeEngineMeta.id}`}
+                className="settings-card"
+              >
+                {route.engineSubTab === 'overview' && (
+                  <EnginesTab
+                    config={config}
+                    updateConfig={updateConfig}
+                    onOpenEngineTab={(id) => navigate('engines', id)}
+                  />
+                )}
+                {route.engineSubTab === 'chatgptweb' && (
+                  <ChatgptWebTab config={config} updateConfig={updateConfig} />
+                )}
+                {route.engineSubTab === 'geminiweb' && (
+                  <GeminiWebTab config={config} updateConfig={updateConfig} />
+                )}
+                {route.engineSubTab === 'grokweb' && (
+                  <GrokWebTab config={config} updateConfig={updateConfig} />
+                )}
+                {route.engineSubTab === 'dsh' && (
+                  <DshEngineTab config={config} updateConfig={updateConfig} />
+                )}
+              </div>
+            </div>
           )}
-          {active.id === 'chatgptweb' && (
-            <ChatgptWebTab config={config} updateConfig={updateConfig} />
+
+          {active.id === 'functions' && (
+            <div className="settings-card">
+              <ToolsTab
+                config={config}
+                updateConfig={updateConfig}
+                configReadState={configReadState}
+              />
+            </div>
           )}
-          {active.id === 'grokweb' && <GrokWebTab config={config} updateConfig={updateConfig} />}
-          {active.id === 'geminiweb' && (
-            <GeminiWebTab config={config} updateConfig={updateConfig} />
-          )}
-          {active.id === 'dsh' && <DshEngineTab config={config} updateConfig={updateConfig} />}
-          {active.id === 'behavior' && <BehaviorTab config={config} updateConfig={updateConfig} />}
-          {active.id === 'tools' && (
-            <ToolsTab
-              config={config}
-              updateConfig={updateConfig}
-              configReadState={configReadState}
-            />
-          )}
+
           {active.id === 'sites' && (
-            <FeaturesTab
-              config={config}
-              updateConfig={updateConfig}
-              configReadState={configReadState}
-            />
+            <div className="settings-card">
+              <FeaturesTab
+                config={config}
+                updateConfig={updateConfig}
+                configReadState={configReadState}
+              />
+            </div>
           )}
+
           {active.id === 'advanced' && (
-            <AdvancedTab
-              config={config}
-              updateConfig={updateConfig}
-              onExport={handleExport}
-              onImport={handleImport}
-              importError={importError}
-              onReset={handleReset}
-            />
+            <div className="settings-card">
+              <AdvancedTab
+                config={config}
+                updateConfig={updateConfig}
+                onExport={handleExport}
+                onImport={handleImport}
+                importError={importError}
+                onReset={handleReset}
+                onOpenSites={() => navigate('sites')}
+              />
+            </div>
           )}
         </div>
-      </div>
+      </main>
     </div>
   )
 }

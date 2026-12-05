@@ -1,12 +1,9 @@
 import { useTranslation } from 'react-i18next'
 import PropTypes from 'prop-types'
-import { useState, useCallback } from 'react'
-import { Eye, Pencil, Trash2, RefreshCw, Copy, Plus } from 'lucide-react'
-import Browser from 'webextension-polyfill'
+import { useState } from 'react'
+import { Pencil, Trash2, Plus } from 'lucide-react'
 import { defaultExtractor } from '../../config/extractors.mjs'
-import { RuntimeMessage } from '../../protocol/messages.mjs'
 import { SettingSection } from '../components/SettingComponents.jsx'
-import { SegmentedControl } from '../../components/ui/SegmentedControl.jsx'
 import { Button } from '../../components/ui/Button.jsx'
 import { Input } from '../../components/ui/Input.jsx'
 import { SelectField } from '../components/SelectField.jsx'
@@ -52,58 +49,7 @@ export function ContentExtractor({ config, updateConfig }) {
   const [editingExtractor, setEditingExtractor] = useState(() => ({ ...defaultExtractor }))
   const [editingIndex, setEditingIndex] = useState(-1)
 
-  // Preview state
-  const [previewContent, setPreviewContent] = useState('')
-  const [previewMetadata, setPreviewMetadata] = useState(null)
-  const [isLoadingPreview, setIsLoadingPreview] = useState(false)
-  const [previewError, setPreviewError] = useState('')
-  const [activeTab, setActiveTab] = useState('preview')
-
   const customExtractors = config.customContentExtractors || []
-
-  const fetchExtractedContent = useCallback(async () => {
-    setIsLoadingPreview(true)
-    setPreviewError('')
-    setPreviewContent('')
-    setPreviewMetadata(null)
-
-    try {
-      const tabs = await Browser.tabs.query({ active: true, currentWindow: true })
-      if (!tabs || tabs.length === 0) {
-        setPreviewError(t('No active tab found'))
-        return
-      }
-
-      const response = await Browser.tabs.sendMessage(tabs[0].id, {
-        type: RuntimeMessage.GetExtractedContent,
-        data: { customExtractors },
-      })
-
-      if (response?.error) {
-        setPreviewError(response.error)
-      } else if (response?.content) {
-        setPreviewContent(response.content)
-        setPreviewMetadata(response.metadata || null)
-      } else {
-        setPreviewError(t('No content extracted'))
-      }
-    } catch (e) {
-      console.error('Failed to get extracted content:', e)
-      setPreviewError(t('Failed to communicate with page. Make sure the page is loaded.'))
-    } finally {
-      setIsLoadingPreview(false)
-    }
-  }, [customExtractors, t])
-
-  const copyToClipboard = useCallback(async () => {
-    if (previewContent) {
-      try {
-        await navigator.clipboard.writeText(previewContent)
-      } catch (e) {
-        console.error('Failed to copy:', e)
-      }
-    }
-  }, [previewContent])
 
   const editingComponent = (
     <div className="rounded-xl border border-border bg-card p-4 space-y-4">
@@ -258,238 +204,131 @@ export function ContentExtractor({ config, updateConfig }) {
       title={t('Content Extraction')}
       description={t('What page content gets sent to the AI for page-aware tools')}
     >
-      <SegmentedControl
-        options={[
-          { value: 'preview', label: t('Preview Extraction'), icon: Eye },
-          { value: 'rules', label: t('Custom Rules'), icon: Pencil },
-        ]}
-        value={activeTab}
-        onChange={setActiveTab}
-        size="sm"
-        className="w-full"
-        ariaLabel={t('Content extraction views')}
-      />
-
-      {activeTab === 'preview' && (
-        <div className="space-y-3 pt-1">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-xs text-muted-foreground">
-              {t('See exactly what content is extracted from the current page and sent to the AI.')}
-            </p>
-            <div className="flex gap-2 shrink-0">
-              <Button
-                size="sm"
-                onClick={(e) => {
-                  e.preventDefault()
-                  fetchExtractedContent()
-                }}
-                disabled={isLoadingPreview}
-              >
-                <RefreshCw
-                  className={isLoadingPreview ? 'w-3.5 h-3.5 animate-spin' : 'w-3.5 h-3.5'}
-                />
-                <span>{isLoadingPreview ? t('Loading...') : t('Refresh')}</span>
-              </Button>
-              {previewContent && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={(e) => {
-                    e.preventDefault()
-                    copyToClipboard()
-                  }}
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>{t('Copy')}</span>
-                </Button>
-              )}
-            </div>
-          </div>
-
-          {previewError && (
-            <div
-              className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-foreground"
-              role="alert"
+      <div className="space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <p className="text-xs text-muted-foreground">
+            {t(
+              'Define custom rules for specific websites. Rules are matched by URL pattern and override default extraction.',
+            )}
+          </p>
+          {!editing && (
+            <Button
+              size="sm"
+              className="shrink-0"
+              onClick={(e) => {
+                e.preventDefault()
+                setEditing(true)
+                setEditingExtractor({ ...defaultExtractor })
+                setEditingIndex(-1)
+                setErrorMessage('')
+              }}
             >
-              {previewError}
-            </div>
+              <Plus className="w-4 h-4" />
+              {t('New')}
+            </Button>
           )}
-
-          {previewMetadata && (
-            <div className="flex flex-wrap gap-x-4 gap-y-1.5 rounded-lg border border-border bg-card px-3 py-2 text-xs">
-              <span>
-                <span className="font-medium text-foreground">{t('Method')}:</span>{' '}
-                <span className="text-muted-foreground">{previewMetadata.method || 'auto'}</span>
-              </span>
-              <span>
-                <span className="font-medium text-foreground">{t('Characters')}:</span>{' '}
-                <span className="text-muted-foreground">
-                  {previewContent.length.toLocaleString()}
-                </span>
-              </span>
-              {previewMetadata.selector && (
-                <span>
-                  <span className="font-medium text-foreground">{t('Selector')}:</span>{' '}
-                  <code className={codeClass}>{previewMetadata.selector}</code>
-                  {previewMetadata.matchCount && (
-                    <span className="text-muted-foreground">
-                      {' '}
-                      ({previewMetadata.matchCount} {t('elements')})
-                    </span>
-                  )}
-                </span>
-              )}
-              {previewMetadata.matchedRule && (
-                <span>
-                  <span className="font-medium text-foreground">{t('Matched Rule')}:</span>{' '}
-                  <span className="text-muted-foreground">{previewMetadata.matchedRule}</span>
-                </span>
-              )}
-            </div>
-          )}
-
-          <div className="rounded-xl border border-border overflow-hidden">
-            {previewContent ? (
-              <pre className="m-0 p-3 max-h-80 overflow-auto bg-card/80 text-foreground text-xs leading-relaxed whitespace-pre-wrap">
-                {previewContent}
-              </pre>
-            ) : (
-              <div className="p-4 text-xs text-muted-foreground">
-                {isLoadingPreview
-                  ? t('Extracting content...')
-                  : t('Click Refresh to extract content from current page')}
-              </div>
-            )}
-          </div>
         </div>
-      )}
 
-      {activeTab === 'rules' && (
-        <div className="space-y-4 pt-1">
-          <div className="flex items-start justify-between gap-3">
-            <p className="text-xs text-muted-foreground">
-              {t(
-                'Define custom rules for specific websites. Rules are matched by URL pattern and override default extraction.',
-              )}
-            </p>
-            {!editing && (
-              <Button
-                size="sm"
-                className="shrink-0"
-                onClick={(e) => {
-                  e.preventDefault()
-                  setEditing(true)
-                  setEditingExtractor({ ...defaultExtractor })
-                  setEditingIndex(-1)
-                  setErrorMessage('')
-                }}
-              >
-                <Plus className="w-4 h-4" />
-                {t('New')}
-              </Button>
-            )}
-          </div>
+        {editing && editingIndex === -1 && editingComponent}
 
-          {editing && editingIndex === -1 && editingComponent}
-
-          <div className="space-y-3">
-            {customExtractors.map(
-              (extractor, index) =>
-                extractor.name &&
-                (editing && editingIndex === index ? (
-                  <div key={index}>{editingComponent}</div>
-                ) : (
-                  <div
-                    key={index}
-                    className="rounded-xl border border-border bg-card p-3 space-y-2"
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-sm font-medium text-foreground truncate">
-                        {extractor.name}
-                      </span>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
-                          title={t('Edit')}
-                          onClick={(e) => {
-                            e.preventDefault()
-                            setEditing(true)
-                            setEditingExtractor(extractor)
-                            setEditingIndex(index)
-                            setErrorMessage('')
-                          }}
-                        >
-                          <Pencil className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          className="p-1.5 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
-                          title={t('Delete')}
-                          onClick={async (e) => {
-                            e.preventDefault()
-                            const newExtractors = [...customExtractors]
-                            newExtractors.splice(index, 1)
-                            await updateConfig({ customContentExtractors: newExtractors })
-                          }}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                        <Toggle
-                          checked={extractor.active !== false}
-                          onChange={async (checked) => {
-                            const newExtractors = [...customExtractors]
-                            newExtractors[index] = { ...extractor, active: checked }
-                            await updateConfig({ customContentExtractors: newExtractors })
-                          }}
-                        />
-                      </div>
-                    </div>
-                    <div className="text-xs text-muted-foreground space-y-1 break-words">
-                      <p>
-                        <span className="font-medium text-foreground">{t('URL')}:</span>{' '}
-                        <code className={codeClass}>{extractor.urlPattern}</code>
-                      </p>
-                      <p>
-                        <span className="font-medium text-foreground">{t('Method')}:</span>{' '}
-                        {extractionMethods.find((m) => m.key === (extractor.method || 'auto'))
-                          ?.label || 'Smart Auto'}
-                      </p>
-                      {extractor.selectors && (
-                        <p>
-                          <span className="font-medium text-foreground">{t('Selectors')}:</span>{' '}
-                          <code className={codeClass}>{extractor.selectors}</code>
-                        </p>
-                      )}
-                      {extractor.excludeSelectors && (
-                        <p>
-                          <span className="font-medium text-foreground">{t('Exclude')}:</span>{' '}
-                          <code className={codeClass}>{extractor.excludeSelectors}</code>
-                        </p>
-                      )}
+        <div className="space-y-3">
+          {customExtractors.map(
+            (extractor, index) =>
+              extractor.name &&
+              (editing && editingIndex === index ? (
+                <div key={index}>{editingComponent}</div>
+              ) : (
+                <div key={index} className="rounded-xl border border-border bg-card p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-sm font-medium text-foreground truncate">
+                      {extractor.name}
+                    </span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+                        title={t('Edit')}
+                        aria-label={t('Edit')}
+                        onClick={(e) => {
+                          e.preventDefault()
+                          setEditing(true)
+                          setEditingExtractor(extractor)
+                          setEditingIndex(index)
+                          setErrorMessage('')
+                        }}
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        className="p-1.5 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                        title={t('Delete')}
+                        aria-label={t('Delete')}
+                        onClick={async (e) => {
+                          e.preventDefault()
+                          const newExtractors = [...customExtractors]
+                          newExtractors.splice(index, 1)
+                          await updateConfig({ customContentExtractors: newExtractors })
+                        }}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                      <Toggle
+                        checked={extractor.active !== false}
+                        aria-label={extractor.name}
+                        onChange={async (checked) => {
+                          const newExtractors = [...customExtractors]
+                          newExtractors[index] = { ...extractor, active: checked }
+                          await updateConfig({ customContentExtractors: newExtractors })
+                        }}
+                      />
                     </div>
                   </div>
-                )),
-            )}
+                  <div className="text-xs text-muted-foreground space-y-1 break-words">
+                    <p>
+                      <span className="font-medium text-foreground">{t('URL')}:</span>{' '}
+                      <code className={codeClass}>{extractor.urlPattern}</code>
+                    </p>
+                    <p>
+                      <span className="font-medium text-foreground">{t('Method')}:</span>{' '}
+                      {extractionMethods.find((m) => m.key === (extractor.method || 'auto'))
+                        ?.label || 'Smart Auto'}
+                    </p>
+                    {extractor.selectors && (
+                      <p>
+                        <span className="font-medium text-foreground">{t('Selectors')}:</span>{' '}
+                        <code className={codeClass}>{extractor.selectors}</code>
+                      </p>
+                    )}
+                    {extractor.excludeSelectors && (
+                      <p>
+                        <span className="font-medium text-foreground">{t('Exclude')}:</span>{' '}
+                        <code className={codeClass}>{extractor.excludeSelectors}</code>
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )),
+          )}
 
-            {customExtractors.filter((e) => e.name).length === 0 && !editing && (
-              <div className="rounded-xl border border-dashed border-border p-4 text-xs text-muted-foreground">
-                {t('No custom extractors defined. Click "New" to create one.')}
-              </div>
-            )}
-          </div>
+          {customExtractors.filter((e) => e.name).length === 0 && !editing && (
+            <div className="rounded-xl border border-dashed border-border p-4 text-xs text-muted-foreground">
+              {t('No custom extractors defined. Click "New" to create one.')}
+            </div>
+          )}
+        </div>
 
-          <div className="rounded-xl border border-border bg-card/60 p-3">
-            <p className="text-xs font-medium text-foreground mb-1">
-              {t('Built-in Site Adapters')}
-            </p>
-            <p className="text-xs text-muted-foreground mb-2">
-              {t(
-                'These are pre-configured extractors for popular sites. They are enabled via the Sites tab.',
-              )}
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {(config.siteAdapters || []).map((adapter) => {
+        <div className="rounded-xl border border-border bg-card/60 p-3">
+          <p className="text-xs font-medium text-foreground mb-1">{t('Built-in Site Adapters')}</p>
+          <p className="text-xs text-muted-foreground mb-2">
+            {t(
+              'These are pre-configured extractors for popular sites. They are enabled under Sites & Integrations.',
+            )}
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {(config.siteAdapters || [])
+              .filter((adapter) => adapter !== 'neeva')
+              .map((adapter) => {
                 const isActive = config.activeSiteAdapters?.includes(adapter)
                 return (
                   <span
@@ -504,10 +343,9 @@ export function ContentExtractor({ config, updateConfig }) {
                   </span>
                 )
               })}
-            </div>
           </div>
         </div>
-      )}
+      </div>
     </SettingSection>
   )
 }

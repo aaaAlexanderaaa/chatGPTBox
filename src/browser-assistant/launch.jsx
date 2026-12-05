@@ -1,29 +1,47 @@
 import { render } from 'preact'
 import { BrowserAssistant } from './Assistant.jsx'
 import { applyChatGptBoxAppearance } from '../utils/appearance.mjs'
-import './styles.css'
+import assistantCss from './styles.css?raw'
+import genuiCss from '../components/MarkdownRender/genui.css?raw'
+
+function unmountHost(host) {
+  if (!host) return
+  const mount = host.shadowRoot?.querySelector('[data-chatgptbox-shadow-mount]') || host
+  render(null, mount)
+  host.remove()
+}
 
 export function openBrowserAssistant({ context, config, siteEngine, functionId, autoRun }) {
-  const previousFocus = context.document.activeElement
-  const old = context.document.querySelector('[data-chatgptbox-assistant]')
-  if (old) {
-    render(null, old)
-    old.remove()
-  }
-  const container = context.document.createElement('div')
-  container.setAttribute('data-chatgptbox-assistant', '')
+  const doc = context.document
+  const previousFocus = doc.activeElement
+  const old = doc.querySelector('[data-chatgptbox-assistant]')
+  if (old) unmountHost(old)
+
+  const host = doc.createElement('div')
+  host.setAttribute('data-chatgptbox-assistant', '')
   const theme =
     config.themeMode === 'auto'
-      ? context.document.defaultView.matchMedia('(prefers-color-scheme: dark)').matches
+      ? doc.defaultView?.matchMedia?.('(prefers-color-scheme: dark)')?.matches
         ? 'dark'
         : 'light'
       : config.themeMode
-  container.dataset.theme = theme
-  applyChatGptBoxAppearance(container, config, theme)
-  context.document.body.append(container)
+  host.dataset.theme = theme
+  applyChatGptBoxAppearance(host, config, theme)
+
+  let mount = host
+  if (typeof host.attachShadow === 'function') {
+    const shadow = host.attachShadow({ mode: 'open' })
+    const style = doc.createElement('style')
+    style.textContent = `${assistantCss}\n${genuiCss}`
+    mount = doc.createElement('div')
+    mount.setAttribute('data-chatgptbox-shadow-mount', '')
+    mount.dataset.theme = theme
+    shadow.append(style, mount)
+  }
+
+  doc.body.append(host)
   const close = () => {
-    render(null, container)
-    container.remove()
+    unmountHost(host)
     if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true })
   }
   render(
@@ -35,6 +53,6 @@ export function openBrowserAssistant({ context, config, siteEngine, functionId, 
       functionId={functionId}
       autoRun={autoRun}
     />,
-    container,
+    mount,
   )
 }

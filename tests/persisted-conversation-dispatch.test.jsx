@@ -102,13 +102,13 @@ beforeEach(() => {
     })
   })
   registerPortListener(execute)
-  vi.spyOn(Browser.runtime, 'connect').mockImplementation(() => {
+  vi.spyOn(Browser.runtime, 'connect').mockImplementation((info) => {
     const incoming = event(),
       serverMessages = event(),
       disconnected = event(),
       serverDisconnected = event()
     const server = {
-      name: 'controlled-persisted',
+      name: info?.name || 'conversation-chat',
       onMessage: {
         addListener: (fn) =>
           serverMessages.addListener((message) => {

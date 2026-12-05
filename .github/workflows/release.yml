@@ -61,6 +61,9 @@ jobs:
       - name: Check documentation integrity
         run: npm run docs:check
 
+      - name: Check Drafts generated actions and preview
+        run: npm run drafts:check
+
       - name: Run linter
         run: npm run lint
 

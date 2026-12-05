@@ -4,7 +4,7 @@ status: current
 authority: normative
 implementation: implemented
 verification_status: partial
-last_reconciled: 2026-11-28
+last_reconciled: 2026-12-05
 ---
 
 # ChatGPT Web 静态可视化
@@ -12,7 +12,7 @@ last_reconciled: 2026-11-28
 实时回答、resume 和历史 GET 共用静态转换入口。扩展用 Markdown 渲染器显示生成的
 HTML，网关转发同一文本，Drafts Action 2/3 把它写入 transcript。
 转换不执行官网生成的 JavaScript、hooks 或事件处理器。图表只携带经过验证的数据；
-扩展与 Drafts 使用项目打包的同一套 ECharts 渲染代码提供本地交互。
+扩展页面（独立对话面板、弹窗、设置页）与 Drafts 离线预览使用同一套按需拆分的 ECharts 渲染代码（`genui-charts.js`）提供本地交互；注入到第三方网页的内容脚本浮层不加载 ECharts，自动回退为可展开的可读数据表（`<details>`）。
 
 ## 扩展入口
 

@@ -80,7 +80,7 @@ actions or resource-file installation is required.
 | ChatGPTBox Preview | [package](chatgptbox-preview.draftsAction) | Read the note with offline layout, LaTeX math, charts, SVG and Mermaid |
 | ChatGPTBox More | [package](chatgptbox-more.draftsAction), [script](scripts/more.js) | Shared settings, supported photos, Project selection and older messages |
 
-1. In the extension, open **Advanced → API Server Bridge → Open API Server Bridge**
+1. In the extension, open **Privacy, Bridge & Data → API Server Bridge → Open API Server Bridge**
    and enable **Enable API Server Bridge**.
 2. Start the local gateway with `npm run api-server`.
    On macOS, the optional [login services](../api-server.md#macos-login-services)
@@ -281,7 +281,7 @@ and ordinary native history; repeating List on its list loads another page.
 **More → 加载更早消息** prepends the next native turn page while retaining recent
 text and Waiting Reply. The original November 13 v3 note format remains readable.
 
-Enable Gemini in `Settings → Engines`, check its account in `Gemini Web`, and
+Enable Gemini in `Settings → Engines & Models → Overview`, check its account in the `Gemini Web` sub-tab, and
 turn on `Allow external API access` under `External engine access`. API, MCP and
 Drafts share that gateway authority.
 The [Gemini contract](../gemini-web.md) owns model, account and recovery limits.
@@ -305,8 +305,8 @@ with an unknown result keeps its own slot while other conversations can use
 remaining slots. Same-conversation writes stay exclusive; a fourth write is
 refused before preparation and is not queued. A resource-busy error means the
 target conversation remains occupied or the three slots are full. Inspect the original Gemini
-page. Once generation has ended, use **Settings → Gemini Web → Allow new requests**
-(or release an individual run in **Settings → Engines**). Review runs without
+page. Once generation has ended, use **Settings → Engines & Models → Gemini Web → Allow new requests**
+(or release an individual run in **Settings → Engines & Models → Overview**). Review runs without
 blocking unrelated active slots and releases idle holds for new work while
 keeping old outcomes unconfirmed. Preserve a pending note and use Get for that original execution;
 allowing new work does not resend it or certify its answer.

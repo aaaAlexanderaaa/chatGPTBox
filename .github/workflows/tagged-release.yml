@@ -48,21 +48,22 @@ jobs:
           awk '/^### v'"${{ env.VERSION }}"'/{found=1; next} found && /^### v/{exit} found{print}' README.md > /tmp/release-notes.md
           if [ ! -s /tmp/release-notes.md ]; then echo "Release ${{ env.VERSION }}" > /tmp/release-notes.md; fi
 
-      - run: |
-          gh release create ${{ env.RELEASE_TAG }} -d -F /tmp/release-notes.md -t ${{ env.RELEASE_TAG }}
-
       - uses: actions/setup-node@v5
         with:
           node-version: 22
       - run: npm ci
+      - run: npm run docs:test
+      - run: npm run docs:check
+      - run: npm run drafts:check
+      - run: npm run lint
+      - run: npm test
 
       - run: npm run build
 
       - run: |
+          gh release create ${{ env.RELEASE_TAG }} -d -F /tmp/release-notes.md -t ${{ env.RELEASE_TAG }}
           gh release upload ${{ env.RELEASE_TAG }} build/chromium.zip
           gh release upload ${{ env.RELEASE_TAG }} build/firefox.zip
           gh release upload ${{ env.RELEASE_TAG }} build/chromium-without-katex-and-tiktoken.zip
           gh release upload ${{ env.RELEASE_TAG }} build/firefox-without-katex-and-tiktoken.zip
-
-      - run: |
           gh release edit ${{ env.RELEASE_TAG }} --draft=false

@@ -5,10 +5,8 @@ import {
   Cpu,
   Globe,
   Wrench,
-  Sliders,
-  Palette,
-  Settings,
-  Terminal,
+  SlidersHorizontal,
+  ShieldCheck,
   ChevronRight,
 } from 'lucide-react'
 import { SettingRow, SettingSection, Divider } from './SettingComponents.jsx'
@@ -30,7 +28,7 @@ export function QuickSettingsTab({ config, updateConfig, openFullSettings }) {
   const { t, i18n } = useTranslation()
 
   const engineOptions = useMemo(() => buildEngineOptions(config, t), [config, t])
-  const languageOptions = useMemo(() => buildLanguageOptions(), [])
+  const languageOptions = useMemo(() => buildLanguageOptions(t), [t])
 
   const selectedModelName = getSelectionString(config)
 
@@ -39,13 +37,36 @@ export function QuickSettingsTab({ config, updateConfig, openFullSettings }) {
   }
 
   const sections = [
-    { id: 'general', icon: Settings, label: t('General'), hint: t('Trigger, language, menu') },
-    { id: 'appearance', icon: Palette, label: t('Appearance'), hint: t('Theme, accents') },
-    { id: 'engines', icon: Cpu, label: t('Engines'), hint: t('Providers, keys, models') },
-    { id: 'behavior', icon: Sliders, label: t('Behavior'), hint: t('Generation, windows') },
-    { id: 'tools', icon: Wrench, label: t('Functions'), hint: t('Manage functions and entries') },
-    { id: 'sites', icon: Globe, label: t('Sites'), hint: t('Adapters, extractors') },
-    { id: 'advanced', icon: Terminal, label: t('Advanced'), hint: t('API bridge, backup, reset') },
+    {
+      id: 'general',
+      icon: SlidersHorizontal,
+      label: t('General & Appearance'),
+      hint: t('Trigger, language, theme, windows'),
+    },
+    {
+      id: 'engines',
+      icon: Cpu,
+      label: t('Engines & Models'),
+      hint: t('Providers, keys, web engines'),
+    },
+    {
+      id: 'functions',
+      icon: Wrench,
+      label: t('Functions'),
+      hint: t('Manage functions and entries'),
+    },
+    {
+      id: 'sites',
+      icon: Globe,
+      label: t('Sites & Integrations'),
+      hint: t('Adapters, extractors, ChatGPT site'),
+    },
+    {
+      id: 'advanced',
+      icon: ShieldCheck,
+      label: t('Privacy, Bridge & Data'),
+      hint: t('API bridge, privacy, backup, reset'),
+    },
   ]
 
   return (

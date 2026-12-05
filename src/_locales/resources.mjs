@@ -18,7 +18,7 @@ export const resources = {
     translation: de,
   },
   en: {
-    translation: { ...en, ...nativeChatgptMessages.en },
+    translation: { ...nativeChatgptMessages.en, ...en },
   },
   es: {
     translation: es,
@@ -48,9 +48,9 @@ export const resources = {
     translation: tr,
   },
   zh: {
-    translation: { ...zhHans, ...nativeChatgptMessages.zh },
+    translation: { ...nativeChatgptMessages.zh, ...zhHans },
   },
   zhHant: {
-    translation: { ...zhHant, ...nativeChatgptMessages.zhHant },
+    translation: { ...nativeChatgptMessages.zhHant, ...zhHant },
   },
 }

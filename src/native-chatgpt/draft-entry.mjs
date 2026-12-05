@@ -1,24 +1,28 @@
 import { captureContext } from '../browser-assistant/context.mjs'
 import { editorText, isNativeChatgptPage, nativeChatgptEditor } from './editor.mjs'
+import { getOrCreateNativeEnhancementDock } from './enhancement-dock.mjs'
 
 // Receives the existing assistant launcher; it does not own model execution.
 export function installNativeDraftEntry({ doc = document, enabled, t, onRewrite }) {
   if (!enabled || !isNativeChatgptPage(doc)) return () => {}
   const win = doc.defaultView
+  const dock = getOrCreateNativeEnhancementDock(doc)
   const root = doc.createElement('div')
-  root.className = 'chatgptbox-native-actions'
+  root.className = 'cgptbox-nd-slot chatgptbox-native-actions'
   root.setAttribute('data-chatgptbox-native-draft', '')
   const button = doc.createElement('button')
   button.type = 'button'
+  button.className = 'cgptbox-nd-pill'
   button.textContent = t('Rewrite draft')
   root.append(button)
   const status = doc.createElement('span')
+  status.className = 'cgptbox-nd-hint'
   status.setAttribute('role', 'status')
   root.append(status)
   let editor,
     captured,
     scheduled,
-    lastAnchor,
+    unregisterSlot = null,
     stopped = false,
     composing = false,
     capturedText = null
@@ -27,6 +31,11 @@ export function installNativeDraftEntry({ doc = document, enabled, t, onRewrite 
       captured = captureContext({ target: editor, doc })
       capturedText = editorText(editor)
     }
+  }
+  const unmountSlot = () => {
+    unregisterSlot?.()
+    unregisterSlot = null
+    root.remove()
   }
   const refresh = () => {
     scheduled = null
@@ -39,14 +48,13 @@ export function installNativeDraftEntry({ doc = document, enabled, t, onRewrite 
       status.textContent = ''
     }
     if (!editor) {
-      root.remove()
+      unmountSlot()
       return
     }
-    const anchor = editor.closest('form') || editor
-    if (lastAnchor !== anchor || !root.isConnected) {
-      lastAnchor = anchor
-      anchor.after(root)
+    if (!unregisterSlot) {
+      unregisterSlot = dock.registerSlot({ id: 'draft-rewrite', order: 20, element: root })
     }
+    dock.syncAnchor(editor)
     button.disabled = composing || !editorText(editor).trim()
   }
   const schedule = () => {
@@ -104,7 +112,7 @@ export function installNativeDraftEntry({ doc = document, enabled, t, onRewrite 
   doc.addEventListener('select', remember, true)
   doc.addEventListener('input', schedule, true)
   const observer = new win.MutationObserver((records) => {
-    if (records.some((record) => !root.contains(record.target))) schedule()
+    if (records.some((record) => !dock.root.contains(record.target))) schedule()
   })
   observer.observe(doc.documentElement, {
     childList: true,
@@ -141,7 +149,7 @@ export function installNativeDraftEntry({ doc = document, enabled, t, onRewrite 
     doc.removeEventListener('compositionend', composition, true)
     win.removeEventListener('popstate', schedule)
     win.removeEventListener('pagehide', dispose)
-    root.remove()
+    unmountSlot()
     captured = editor = null
   }
   win.addEventListener('pagehide', dispose, { once: true })

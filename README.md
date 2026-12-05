@@ -120,16 +120,16 @@ Load the extension:
 
 Open the Settings UI from the extension icon or the extension options page.
 
-- The toolbar popup is a quick workspace: chat, default engine, theme, trigger, language, plus links into full settings.
-- The full settings workspace uses left-nav tabs: `General`, `Appearance`, `Engines`, enabled `ChatGPT Web` / `Grok Web` / `Gemini Web` / `DeepSeek Harness`, `Behavior`, `Functions`, `Sites`, and `Advanced`.
+- The toolbar popup is a quick workspace: chat (with "Continue in Panel"), default engine, theme, trigger, language, plus links into full settings.
+- The full settings workspace uses 5 fixed left-nav groups: `General & Appearance`, `Engines & Models` (with `Overview`, `ChatGPT Web`, `Gemini Web`, `Grok Web`, and `DeepSeek Harness` sub-tabs), `Functions`, `Sites & Integrations`, and `Privacy, Bridge & Data`.
 
 Main areas in the full settings workspace:
 
-- **General**: language, trigger, toolbar icon, context menu.
-- **Engines**: custom API providers (TokenDance by default), web engine toggles (ChatGPT Web, Grok Web, Gemini Web, DeepSeek Harness), and per-engine external access switches for API/MCP/Drafts.
-- **ChatGPT Web / Grok Web / Gemini Web / DeepSeek Harness**: per-engine account, model, and recovery controls once enabled.
-- **Sites**: site adapters (all togglable), per-site engines, and optional ChatGPT site enhancements.
-- **Advanced**: API Server Bridge for web engines, plus export/import/reset.
+- **General & Appearance**: language, trigger, theme, accent color, code theme, and window behavior.
+- **Engines & Models**: custom API providers (TokenDance by default), web engine toggles and per-engine external access switches (`Overview`), plus per-engine account, model, and recovery sub-tabs (`ChatGPT Web`, `Gemini Web`, `Grok Web`, `DeepSeek Harness`).
+- **Functions**: built-in and custom page, selection, and rewrite functions.
+- **Sites & Integrations**: site adapters (all togglable), per-site engine overrides, custom content extractors, and optional ChatGPT site enhancements.
+- **Privacy, Bridge & Data**: API Server Bridge for web engines, paste-redaction privacy entry, config export/import, and reset.
 
 Provider notes:
 
@@ -154,7 +154,7 @@ steps. After documentation edits, run `npm run docs:check`.
 
 ChatGPTBox includes a local OpenAI-compatible gateway that proxies ChatGPT Web through the extension:
 
-- Open `Advanced -> API Server Bridge -> Open API Server Bridge` in the extension.
+- Open `Privacy, Bridge & Data -> API Server Bridge -> Open API Server Bridge` in the extension.
 - On that page, turn on `Enable API Server Bridge`.
 - Start the local server with `npm run api-server`.
 - Set your HTTP client's API key to the value in `~/.chatgptbox/gateway-api-token`.
@@ -235,7 +235,9 @@ configuration exports and diagnostic captures private when they contain credenti
 - Unified Drafts into five shared actions with `:c ` / `:g ` engine selection, readable note titles, shared settings, and `npm run drafts:update` after one-time initialization. Preview adds offline math, SVG and Mermaid rendering.
 - Fixed Drafts recovery of lost first-send receipts while preserving edited questions and pending identities. Reads and new sends use the current gateway URL; unresolved ChatGPT sends retain their original destination and recover through Get before Send can use another address.
 - Reduced Drafts and native paste friction: Drafts uses default preferences when `settings.json` is absent, removes Gemini note checksum locks, and prompts before clearing expired pending markers; native paste inserts clean plain text up to 20,000 characters directly, opens `PasteReview` for formatted rich pastes, matches, or pastes up to 200,000 characters, allows unchecking false-positive secrets, and always writes plain text.
-- Split ChatGPT and Grok proxy handlers into origin-scoped content scripts (`chatgpt-proxy.js`, `grok-proxy.js`), replaced `@nem035/gpt-3-encoder` with a zero-dependency token estimator, removed retired Kimi capture, guarded admin messages to extension pages, and improved keyboard navigation and dark-mode contrast.
+- Split ChatGPT and Grok proxy handlers into origin-scoped content scripts (`chatgpt-proxy.js`, `grok-proxy.js`), decoupled ECharts into an extension-page-only `genui-charts.js` bundle, moved ChatGPT-only site UI into `native-chatgpt-ui.js`, extracted `re2js` config-import sanitization out of the shared storage path, unified background sender trust and positive `CONVERSATION_CHAT_PORT` whitelisting, and eliminated background dynamic chunk loading.
+- Added an opt-in ChatGPT default-model lock and unified on-page enhancement dock (`chatgpt.com` only, hosting both model lock and draft rewrite), and defaulted ChatGPT Web external engine responses to clean Markdown (`format=safe-html` optional).
+- Redesigned extension surfaces to a unified light-first Daylight Cool Fog + Apple Blue design system (`docs/design/DESIGN.md`): consolidated Settings into 5 fixed groups (`General & Appearance`, `Engines & Models`, `Functions`, `Sites & Integrations`, `Privacy, Bridge & Data`) with Back/Forward URL sync and inline Reset confirmation, removed the duplicate Options chat preview in favor of Popup "Continue in Panel", isolated the Browser Assistant overlay inside Shadow DOM with explicit `px` units, upgraded Drafts HTML preview to a Warm Sand reading layout (`42rem` prose measure), fixed IME/accessibility/contrast bugs across Popup, IndependentPanel, ApiServer, PasteReview, and DSH, and switched remaining legacy icons to `lucide-react`.
 - Fixed ChatGPT Web native message UUID mapping and plain-text rewrite application, and added `npm run services` and the manual-dispatch [Release workflow](RELEASING.md).
 
 **Update:** reload ChatGPTBox and refresh its provider and API Server Bridge pages. Update the gateway/MCP source and restart both Node.js processes, keeping existing addresses, ports, tokens and operation records. Engines upgraded from restricted external operation grants require re-enabling **Engines → External engine access → Allow external API access**, which now grants all supported external operations, including history reads.

@@ -8,9 +8,7 @@ import {
   resolveEffectiveModelLock,
 } from '../../native-chatgpt/model-lock-policy.mjs'
 import { SettingRow, ToggleRow } from './SettingComponents.jsx'
-
-const SELECT_CLASS =
-  'w-60 max-w-full h-9 px-3 text-sm bg-input border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary text-foreground'
+import { SelectField } from './SelectField.jsx'
 
 const CUSTOM_OPTION = '__custom__'
 
@@ -54,11 +52,11 @@ export function NativeModelLockSettings({ config, updateConfig }) {
             hint={t('Follow your ChatGPTBox default or pick a separate model for chatgpt.com.')}
             htmlFor="native-model-lock-source"
           >
-            <select
+            <SelectField
               id="native-model-lock-source"
               value={resolved.source}
-              onChange={(event) => {
-                const nextSource = event.target.value === 'custom' ? 'custom' : 'follow'
+              onChange={(value) => {
+                const nextSource = value === 'custom' ? 'custom' : 'follow'
                 setCustomInputOpen(false)
                 setSlugError('')
                 if (nextSource === 'custom') {
@@ -71,11 +69,13 @@ export function NativeModelLockSettings({ config, updateConfig }) {
                   void updateConfig({ chatgptNativeModelLockSource: 'follow' })
                 }
               }}
-              className={SELECT_CLASS}
-            >
-              <option value="follow">{t('Follow ChatGPTBox default')}</option>
-              <option value="custom">{t('Custom for chatgpt.com')}</option>
-            </select>
+              options={[
+                { value: 'follow', label: t('Follow ChatGPTBox default') },
+                { value: 'custom', label: t('Custom for chatgpt.com') },
+              ]}
+              className="w-60 max-w-full"
+              minWidth="0"
+            />
           </SettingRow>
 
           {resolved.source === 'follow' ? (
@@ -102,11 +102,10 @@ export function NativeModelLockSettings({ config, updateConfig }) {
                 hint={t('Applies to new chats on chatgpt.com.')}
                 htmlFor="native-model-lock-model"
               >
-                <select
+                <SelectField
                   id="native-model-lock-model"
                   value={customInputOpen ? CUSTOM_OPTION : resolved.modelSlug}
-                  onChange={(event) => {
-                    const value = event.target.value
+                  onChange={(value) => {
                     if (value === CUSTOM_OPTION) {
                       setCustomDraft(resolved.modelSlug)
                       setSlugError('')
@@ -120,15 +119,16 @@ export function NativeModelLockSettings({ config, updateConfig }) {
                       chatgptNativeModelLockSlug: value,
                     })
                   }}
-                  className={SELECT_CLASS}
-                >
-                  {models.map((item) => (
-                    <option key={item.slug} value={item.slug}>
-                      {item.label} ({item.slug})
-                    </option>
-                  ))}
-                  <option value={CUSTOM_OPTION}>{t('Other model slug…')}</option>
-                </select>
+                  options={[
+                    ...models.map((item) => ({
+                      value: item.slug,
+                      label: `${item.label} (${item.slug})`,
+                    })),
+                    { value: CUSTOM_OPTION, label: t('Other model slug…') },
+                  ]}
+                  className="w-60 max-w-full"
+                  minWidth="0"
+                />
               </SettingRow>
 
               {customInputOpen && (
@@ -175,26 +175,28 @@ export function NativeModelLockSettings({ config, updateConfig }) {
                 }
                 htmlFor="native-model-lock-effort"
               >
-                <select
+                <SelectField
                   id="native-model-lock-effort"
                   disabled={!resolved.supportsThinkingEffort}
                   value={resolved.supportsThinkingEffort ? resolved.configuredEffort || '' : ''}
-                  onChange={(event) =>
+                  onChange={(value) =>
                     void updateConfig({
                       chatgptNativeModelLockSource: 'custom',
-                      chatgptNativeModelLockEffort: event.target.value,
+                      chatgptNativeModelLockEffort: value,
                     })
                   }
-                  className={SELECT_CLASS}
-                >
-                  <option value="">{formatThinkingEffortLabel('', t)}</option>
-                  {resolved.supportsThinkingEffort &&
-                    ['min', 'standard', 'extended', 'xhigh', 'max'].map((effort) => (
-                      <option key={effort} value={effort}>
-                        {formatThinkingEffortLabel(effort, t)}
-                      </option>
-                    ))}
-                </select>
+                  options={[
+                    { value: '', label: formatThinkingEffortLabel('', t) },
+                    ...(resolved.supportsThinkingEffort
+                      ? ['min', 'standard', 'extended', 'xhigh', 'max'].map((effort) => ({
+                          value: effort,
+                          label: formatThinkingEffortLabel(effort, t),
+                        }))
+                      : []),
+                  ]}
+                  className="w-60 max-w-full"
+                  minWidth="0"
+                />
               </SettingRow>
             </>
           )}

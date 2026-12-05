@@ -16,19 +16,19 @@ const Button = forwardRef(
         type={type}
         className={cn(
           // Base styles
-          'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-medium transition-all',
+          'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full text-sm font-medium transition-colors',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
           'disabled:pointer-events-none disabled:opacity-50',
 
           // Variants
           {
-            // Primary - teal gradient
+            // Primary - Apple Blue pill
             default:
-              'bg-primary text-primary-foreground shadow-sm hover:bg-primary/90 active:scale-[0.98]',
+              'bg-primary text-primary-foreground shadow-sm hover:opacity-90 active:scale-[0.98]',
 
-            // Secondary - subtle background
+            // Secondary - crisp subtle surface
             secondary:
-              'bg-secondary text-secondary-foreground hover:bg-secondary/80 active:scale-[0.98]',
+              'bg-card text-foreground border border-border hover:bg-secondary active:scale-[0.98]',
 
             // Ghost - no background
             ghost: 'hover:bg-secondary hover:text-foreground',
@@ -38,12 +38,12 @@ const Button = forwardRef(
 
             // Destructive - red
             destructive:
-              'bg-destructive/10 text-destructive hover:bg-destructive/20 active:scale-[0.98]',
+              'bg-destructive/10 text-destructive border border-destructive/20 hover:bg-destructive/20 active:scale-[0.98]',
 
             // Link - text only
-            link: 'text-primary underline-offset-4 hover:underline',
+            link: 'text-primary underline-offset-4 hover:underline rounded-md',
 
-            // Icon - square button for icons
+            // Icon - circular icon button
             icon: 'hover:bg-secondary text-muted-foreground hover:text-foreground',
           }[variant],
 

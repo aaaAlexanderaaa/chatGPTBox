@@ -127,7 +127,6 @@ export const RuntimeMessage = {
   // Cross-context helpers
   ChangeLang: 'CHANGE_LANG',
   RefreshMenu: 'REFRESH_MENU',
-  GetExtractedContent: 'GET_EXTRACTED_CONTENT',
 
   // Web-protocol fingerprint probe (settings Check now + tab collect)
   ProtocolProbeCollect: 'PROTOCOL_PROBE_COLLECT',
@@ -190,3 +189,7 @@ export const GROK_PROXY_CONTROL_ACTIONS = Object.freeze(
 
 // A local config read only; it never opens or probes the Gemini website.
 export const GeminiProxyControlAction = Object.freeze({ ListModels: 'gemini_web_list_models' })
+
+// Explicit Port name for extension UI -> background chat conversations so
+// registerPortListener uses a positive whitelist instead of a fragile blacklist.
+export const CONVERSATION_CHAT_PORT = 'conversation-chat'

@@ -1,17 +1,16 @@
 @import '../styles/globals.css';
 
 /*
- * Options page = the settings center. Layout: slim header on top, then a
- * section nav on the left and the active section's content in a readable
- * column. The chat preview is an optional right-hand pane (overlay on
- * narrow windows).
+ * Options page — Direction A (Daylight Cool Fog frame + crisp elevated card surface).
+ * Fixed 5-group left navigation; focused single-column settings content without
+ * competing chat previews.
  */
 
 .options-shell {
   height: 100vh;
   display: flex;
   flex-direction: column;
-  background: var(--background);
+  background: var(--frame, var(--background));
   color: var(--foreground);
   overflow: hidden;
 }
@@ -23,7 +22,7 @@
   gap: 12px;
   padding: 10px 20px;
   border-bottom: 1px solid var(--border);
-  background: color-mix(in oklab, var(--card) 50%, transparent);
+  background: var(--card);
   flex-shrink: 0;
 }
 
@@ -43,20 +42,20 @@
 }
 
 .settings-nav {
-  width: 200px;
+  width: 224px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   border-right: 1px solid var(--border);
-  background: color-mix(in oklab, var(--card) 40%, transparent);
+  background: var(--frame, var(--background));
 }
 
 .settings-nav-items {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 12px 8px;
+  gap: 4px;
+  padding: 16px 12px;
   overflow-y: auto;
 }
 
@@ -64,24 +63,28 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 12px;
-  border-radius: var(--radius);
+  padding: 9px 12px;
+  border-radius: var(--radius-control, 0.5rem);
   font-size: 13px;
+  font-weight: 500;
   color: var(--muted-foreground);
-  transition: color 0.15s ease, background-color 0.15s ease;
+  transition: color var(--duration-fast, 150ms) var(--ease-out, ease-out),
+    background-color var(--duration-fast, 150ms) var(--ease-out, ease-out);
   text-align: left;
+  border: 1px solid transparent;
 }
 
 .settings-nav-item:hover {
   color: var(--foreground);
-  background: color-mix(in oklab, var(--secondary) 60%, transparent);
+  background: color-mix(in srgb, var(--card) 70%, transparent);
 }
 
 .settings-nav-item--active,
 .settings-nav-item--active:hover {
-  color: var(--foreground);
-  background: var(--secondary);
-  font-weight: 500;
+  color: var(--accent-ink, var(--primary));
+  background: var(--accent-soft, var(--secondary));
+  border-color: color-mix(in srgb, var(--primary) 18%, transparent);
+  font-weight: 600;
 }
 
 .settings-nav-item--active svg {
@@ -97,64 +100,84 @@
   flex: 1;
   min-width: 0;
   overflow-y: auto;
+  background: var(--frame, var(--background));
 }
 
 .settings-content-inner {
-  max-width: 780px;
+  max-width: 820px;
   margin: 0 auto;
   padding: 28px 32px 64px;
 }
 
 .settings-content-header {
-  margin-bottom: 24px;
-  padding-bottom: 16px;
+  margin-bottom: 20px;
+  padding-bottom: 14px;
   border-bottom: 1px solid var(--border);
 }
 
-/* ---- Chat preview pane ---- */
+.settings-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 20px 22px;
+  box-shadow: var(--shadow-sm);
+}
 
-.options-divider {
-  width: 4px;
+/* Engine sub-navigation pill bar inside Engines & Models */
+.engine-subnav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 20px;
+  padding: 4px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.engine-subnav-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  transition: color var(--duration-fast, 150ms) var(--ease-out, ease-out),
+    background-color var(--duration-fast, 150ms) var(--ease-out, ease-out),
+    border-color var(--duration-fast, 150ms) var(--ease-out, ease-out);
+}
+
+.engine-subnav-item:hover {
+  color: var(--foreground);
+  background: var(--secondary);
+}
+
+.engine-subnav-item--active,
+.engine-subnav-item--active:hover {
+  color: var(--accent-ink, var(--primary));
+  background: var(--accent-soft, var(--secondary));
+  border-color: color-mix(in srgb, var(--primary) 22%, transparent);
+  font-weight: 500;
+}
+
+.engine-subnav-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--border-strong, var(--border));
   flex-shrink: 0;
-  cursor: col-resize;
-  background: transparent;
-  transition: background-color 0.15s ease;
 }
 
-.options-divider:hover,
-.options-divider:active {
-  background: var(--primary);
-  opacity: 0.4;
+.engine-subnav-dot--on {
+  background: var(--status-ok, #18794e);
 }
 
-.options-chat {
-  flex-shrink: 0;
-  min-width: 360px;
-  max-width: 720px;
-  border-left: 1px solid var(--border);
-  background: var(--background);
-}
-
-/* Narrow windows: nav compresses to icon rail, chat preview floats */
-@media (max-width: 1000px) {
-  .options-divider {
-    display: none;
-  }
-
-  .options-chat {
-    position: fixed;
-    top: 49px;
-    right: 0;
-    bottom: 0;
-    width: min(440px, 92vw) !important;
-    z-index: 40;
-    box-shadow: var(--shadow-xl);
-  }
-}
-
-@media (max-width: 720px) {
+@media (max-width: 760px) {
   .settings-nav {
-    width: 52px;
+    width: 56px;
   }
 
   .settings-nav-label,
@@ -169,5 +192,9 @@
 
   .settings-content-inner {
     padding: 20px 16px 56px;
+  }
+
+  .settings-card {
+    padding: 16px;
   }
 }

@@ -45,9 +45,9 @@ settled consent:
     baseline in [development.md](../../../docs/contracts/development.md#apply-the-concerns-the-change-actually-touches)).
   - Escalate genuine product or visual direction trade-offs with rendered
     visual previews or real screenshots (including current-screen screenshots
-    when changing an existing UI, and multi-scene specimens built on mature
-    design systems when picking a new visual direction) plus plain outcome
-    trade-offs.
+    when changing an existing UI, and contrasting real-world benchmarks plus
+    atomic official-token calibration across multiple scenes when picking a new
+    visual direction) plus plain outcome trade-offs.
 
 ## 3. Open-Ended, Blind-to-Rationale Independent Review
 
@@ -62,10 +62,16 @@ A valid independent Grill review requires fresh isolation and open inquiry:
    narrow bug checklist or yes/no gate. Start with open first-principles
    questions:
    - Inspect judgments with open expectation violations first, and consider
-     **removing or simplifying** complexity before proposing additions.
-   - Check goal alignment vs. proxy drift, system boundaries and state
-     ownership, runtime/failure flows, cross-document consistency, code/CSS
-     maintainability, and real usability for an unfamiliar user or contributor.
+     **removing or simplifying** complexity before proposing additions —
+     including pruning zero-consumer abstraction shells and retiring superseded
+     early trade-offs or obsolete docs out of active paths (leaving full history
+     in `git`).
+   - Check goal alignment vs. proxy drift, prior-art reuse and leverage (never
+     hand-maintaining weaker copies of existing tools, libraries, or authorities
+     while leaving obvious weak spots in supporting areas), system boundaries
+     and state ownership, runtime/failure flows, cross-document consistency,
+     code/CSS maintainability, and real usability for an unfamiliar user or
+     contributor.
 3. **Vary the angle (use at least two for milestone or repo-wide reviews)**:
    - **Holistic Architecture, Consistency & Maintainability reviewer**: checks
      product promises vs. actual code seams, single-source state, monolith

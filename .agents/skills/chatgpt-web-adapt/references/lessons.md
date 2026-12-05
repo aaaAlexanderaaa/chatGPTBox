@@ -60,17 +60,7 @@
 受控单次发送回归。已加载文档、刷新后文档和真正发送的后台路径必须分别确认，
 旧文档只读成功不能代替重载后的完整发送验收。
 
-最终在刷新后版本经 MCP 正式提交一条项目审查问题并完成，总等待约 145 秒，
-服务端思考 119 秒。精确轮次的强制网络 GET 确认唯一用户消息、完整最终回答、
-引用尾部和 `pending: false`；run 为 `accepted/completed`，模型为 `gpt-6-thinking`，
-会话默认模型一致。本次没有记录 wire 思考强度，也未对旧文档版本做真实写入。
-审查基于所提供事实，未直接读取本地源码；其指出的真实发送证据缺口由该次完成与
-后续 GET 补齐，不能把审查回复本身当作所有本机效果的独立证明。
-
-180 项相关回归通过，完整套件 2,232 项通过，仍有两项既有 Drafts 测试失败；
-lint 与文档检查通过。四种生产包已构建并更新本机安装，后台文件哈希一致，扩展
-Reload 和代理页刷新已执行；原网关进程的桥接恢复 healthy。Drafts 动作契约未改，
-没有替换其副本，也未在 Drafts App 中运行 Send。
+最终经 MCP 正式提交一条问题并在刷新后版本完成，强制网络 GET 确认唯一用户消息、完整最终回答与 `pending: false`，run 进入 `accepted/completed`（模型 `gpt-6-thinking`）。
 
 来源：[版本映射](../../../../resources/chatgpt-web/integrity/runtime-contracts.json)、
 [原生传输回归](../../../../tests/chatgpt-web-native-transport.test.mjs)。
@@ -92,13 +82,11 @@ Drafts Send 拒绝下一问时，原轮次的精确 user/assistant 身份和最�
 同一新鲜网络响应经当前 Get 脚本在 VM 中验证：完整回答可收取、等待身份清除、下一问保留（尚未在 Drafts App 内实测）。相关测试、lint 与文档检查通过。
 来源：[统一快照与恢复语义](../../../../docs/api-server.md#get-chatgptconversationsid)。
 
-## 参考文件移动，不等于协议被删除
+## 按稳定标记追踪跨 bundle 迁移的协议
 
 9 月 23 日 `delta_encoding` 和 `resume_conversation_token` 从小 transport bundle
-移动到共享 bundle。只搜旧文件会误判官网删除协议；只更新参考 JS 又不会修复客户端。
-
-沿稳定标记和调用关系找职责，更新协议检测与真正消费协议的代码。
-对当前参考文件验证识别，而不是只用人为字符串证明检测器“通过”。
+移动到共享 bundle。排查时沿稳定标记和调用关系定位协议职责，同步更新协议检测与
+消费代码，并对当前参考文件实测识别逻辑。
 
 来源：[9 月协议迁移记录](../../../../docs/chatgpt-web-2026-09-23.md)。
 
@@ -223,14 +211,13 @@ Markdown 回退。完成状态和正文获取都正常，缺口是静态数组 `
 GenUI box 在扩展 Markdown 清理之后仅保留有界尺寸、比例与纯色，不能开放任意 style。
 
 用 bridge 的真实 GET 响应运行仓库 Action 2，再经 Markdown 转换和独立 HTML 模板
-在浏览器对照桌面与窄屏。此验证不要求安装 Drafts；仍要说明使用的是浏览器预览，
-不能声称验证了用户设备上的 Drafts 副本。原始响应与预览留在仓库外。
-模板使用 Drafts 的 `%%[[draft]]%%`，离线内嵌样式，窄屏网格需要覆盖 HTML 的
-inline 列数，宽表放入独立滚动容器。已有回退文本必须在更新扩展后重新 Get。
+在浏览器对照桌面与窄屏（Drafts 实机交互需在设备上单独检查）。模板使用 Drafts 的
+`%%[[draft]]%%`，离线内嵌样式，窄屏网格覆盖 HTML inline 列数，宽表放入独立滚动容器。
+已有回退文本需在更新扩展后重新 Get。
 
 来源：[Drafts HTML Preview 与更新说明](../../../../docs/drafts/README.md)。
 
-### 2026-10-09：组件名称支持不等于数据契约支持
+### 2026-10-09：组件名称与数据契约需一并校验
 
 - 官网表格既可接收子节点，也可直接接收 `columns/rows`；仅保留 table 标签会让后一种
   输出空表而不触发整体 fallback。列表 `items` 也应单独验证，空子节点按静态视图语义处理。
@@ -261,47 +248,37 @@ inline 列数，宽表放入独立滚动容器。已有回退文本必须在更�
 来源：[Drafts Preview 安装与范围](../../../../docs/drafts/README.md)、
 [组件契约](../../../../docs/chatgpt-web-genui.md)。
 
-## 2026-11-06：资源入口消失不等于网页运行时不兼容
+## 2026-11-06：从公开启动清单发现缺失 script 入口的运行时
 
 实际代理页正常登录并显示，但 script、modulepreload 与 resource timing 中都没有
 官网运行时 JS，原发现器因此返回 `CHATGPT_WEB_RUNTIME_UNSUPPORTED`。同一 MAIN
 文档的 `__reactRouterManifest.entry` 和 `routes.root` 仍声明启动 module/imports。
-尚未确认具体是哪段页面代码清除了其他入口，不能把清理机制当成已知事实。
 
 只读取 entry/root 的有界公开资产列表，并在发现与连接两处同时支持它；继续校验
-HTTPS、官网域名、JS 路径、唯一职责、身份、取消与单次请求。不要扫描私有 bootstrap，
-也不要因为某个 URL 在清单中就跳过能力校验或导入任意未加载路由。
-两处来源顺序保持一致；同路径的 query/hash 不同仍是不同模块身份，遇到冲突就停止。
-文件名前缀只能用于优先排序，未知完整文件名应先只读核对公开 webpack 导出再导入。
+HTTPS、官网域名、JS 路径、唯一职责、身份、取消与单次请求，跳过私有 bootstrap
+和未校验路由。两处来源顺序保持一致；同路径的 query/hash 不同视为不同模块身份，
+遇冲突停止。文件名前缀仅作排序提示，未知文件名先只读核对公开 webpack 导出再导入。
 
-先在同一未刷新文档上对照更新前拒绝、更新后原生连接成功，再刷新代理页和桥接页
-复核。生产包中的两段序列化函数也需自包含。实际网络 Get 可证明读取链路，但不能
-冒充未安装在本机的 Drafts App 交互。手机动作转圈在用户重启 Drafts 后恢复，用户
-结束了该分支，不能把它的原因也归到本次运行时发现缺口。
+验证时在同一未刷新文档对比更新前后行为，再刷新代理页和桥接页复核，并确认生产包
+两段序列化函数自包含。
 
 来源：[11 月 6 日调查与部署证据](../../../../docs/evidence/2026-11-06-gateway-process-exits.md#follow-up-runtime-discovery-and-deployment)。
 
-## 2026-11-14：原生发送正常，Box 的消息 ID 格式仍可能无效
+## 2026-11-14：原生消息 ID 格式与改写解包
 
-官网原生通知改写返回 HTTP 200，同一登录环境的 Box `Rewrite draft` 返回 HTTP 422
-及 `Invalid conversation body`。旧交付记作 HTTP 400，本次保留实际状态码，不把两次
-观察合并成同一请求。错误来自官网正文校验；仅凭这一字符串不能确定官网协议改变。
-
-统一适配器直接将 `run-...` 公共运行编号放进 `messages[0].id`，破坏了原生 UUID 格式。
-在适配器边界稳定映射为 UUID，已有 UUID 保持原值；turn 索引和恢复使用原生 ID，
-公共 run/ledger 仍用原编号。受控回归复现后修正，真实修复请求返回 HTTP 200，
-日志 owner 中同时保留原 opaque run 与已接受的 UUIDv5。未知旧运行没有重发或改写。
-这也说明正常 MCP/网关请求不能替代每种入口的验证：它们给运行编号的形状可能不同。
+官网原生提交返回 HTTP 200，同一登录环境的 Box `Rewrite draft` 返回 HTTP 422
+`Invalid conversation body`，根因是统一适配器直接将 `run-...` 公共运行编号放进
+`messages[0].id`，破坏了原生 UUID 格式。在适配器边界稳定映射为 UUID（已有 UUID
+保持原值），turn 索引和恢复使用原生 ID，公共 run/ledger 保留原编号。不同入口传入的
+运行编号形态不同，验证时需覆盖各自入口。
 
 首个成功回答又暴露消费端问题：静态 GenUI 包装被当作改写文字。只解开本机已知
-渲染包装，使用惰性模板取得正文，保留段落、BR 和实体；普通 HTML 及围栏中的 HTML
-仍是字面文本。最终真实预览与回填通过，官网 Cmd+Z 恢复原文；扩展 Undo 按钮因
-输入变化保护拒绝，未放宽该保护，也没有宣称它通过当前富文本编辑器验收。
+渲染包装，使用惰性模板取得正文并保留段落、BR 和实体；普通 HTML 及围栏中的 HTML
+保持字面文本。最终预览、回填与官网 Cmd+Z 恢复原文通过（扩展 Undo 按钮因输入变化
+保护拒绝，保留该保护）。
 
-重载后曾有一次发送前兼容拒绝，记录为 not_attempted。去掉临时 fetch 包装并做
-只读原生握手后恢复，最终用 PerformanceObserver 记录 HTTP 状态而不替换 fetch。
-本轮没有证明拒绝由包装器引起。未来先区分本地准备、实际写入和结果采用；若诊断
-需要临时拦截请求，检查观察器是否影响原生识别，并在结束时清理。
+诊断 HTTP 状态时使用 `PerformanceObserver` 观察而不替换 `window.fetch`，避免干扰
+原生能力识别；排查时先区分本地准备、实际写入与结果采用。
 
 来源：[原生改写修复与安装验收](../../../../docs/plans/2026-10-30-chatgpt-native-input.md#november-14-request-body-repair-and-installed-rewrite-verification)。
 

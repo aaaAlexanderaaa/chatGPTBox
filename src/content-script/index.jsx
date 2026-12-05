@@ -1,17 +1,15 @@
 import './styles-new.css'
-import '../native-chatgpt/native-dock.css'
 import { unmountComponentAtNode } from 'react-dom'
 import { render } from 'preact'
 import DecisionCard from '../components/DecisionCard'
 import { config as siteConfig } from './site-adapters'
 import { config as menuConfig } from './menu-tools'
-import { getPreferredLanguageKey, getUserConfig, setUserConfig } from '../config/storage.mjs'
+import { getPreferredLanguageKey, getUserConfig } from '../config/storage.mjs'
 import {
   createElementAtPosition,
   endsWithQuestionMark,
   getClientPosition,
   getPossibleElementByQuerySelector,
-  getExtractedContentWithMetadata,
   matchSiteName,
   resolveEngineForSite,
 } from '../utils'
@@ -29,10 +27,6 @@ import { captureContext, selectedInputText } from '../browser-assistant/context.
 import { openBrowserAssistant } from '../browser-assistant/launch.jsx'
 import { getSelectionString } from '../config/engine-selection.mjs'
 import { findFunction } from '../browser-assistant/catalog.mjs'
-import { installNativeDraftLifecycle } from '../native-chatgpt/draft-lifecycle.mjs'
-import { installNativeModelLockLifecycle } from '../native-chatgpt/model-lock-lifecycle.mjs'
-import { isNativeChatgptPage } from '../native-chatgpt/editor.mjs'
-import i18n from 'i18next'
 
 /**
  * The engine selection for conversations born on this page: the site's
@@ -479,51 +473,18 @@ async function run() {
   installPageLifecycleTeardown()
 
   await changeLanguage(await getPreferredLanguageKey())
-  if (isNativeChatgptPage(document)) {
-    const nativeT = i18n.t.bind(i18n)
-    installNativeDraftLifecycle({
-      doc: document,
-      browser: Browser,
-      getConfig: getUserConfig,
-      t: nativeT,
-      onRewrite: (context, config) =>
-        openBrowserAssistant({
-          context,
-          config,
-          functionId: 'preset.rewrite',
-          autoRun: false,
-          siteEngine: getSelectionString(engineForCurrentPage(config)),
-        }),
+  globalThis.__chatgptboxOpenNativeRewrite = (context, userConfig) =>
+    openBrowserAssistant({
+      context,
+      config: userConfig,
+      functionId: 'preset.rewrite',
+      autoRun: false,
+      siteEngine: getSelectionString(engineForCurrentPage(userConfig)),
     })
-    installNativeModelLockLifecycle({
-      doc: document,
-      browser: Browser,
-      getConfig: getUserConfig,
-      setConfig: setUserConfig,
-      t: nativeT,
-      onOpenSettings: () =>
-        Browser.runtime
-          .sendMessage({
-            type: RuntimeMessage.OpenUrl,
-            data: { url: Browser.runtime.getURL('options.html?tab=sites') },
-          })
-          .catch(() => {}),
-    })
-  }
-  Browser.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  Browser.runtime.onMessage.addListener((message) => {
     if (message.type === RuntimeMessage.ChangeLang) {
       const data = message.data
       changeLanguage(data.lang)
-    } else if (message.type === RuntimeMessage.GetExtractedContent) {
-      try {
-        const customExtractors = message.data?.customExtractors || []
-        const result = getExtractedContentWithMetadata(customExtractors)
-        sendResponse(result)
-      } catch (e) {
-        console.error('Content extraction error:', e)
-        sendResponse({ error: e.message || 'Extraction failed' })
-      }
-      return true
     }
   })
 

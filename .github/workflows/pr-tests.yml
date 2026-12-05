@@ -11,6 +11,12 @@ on:
       - "src/**"
       - "tests/**"
       - "scripts/**"
+      - "docs/**"
+      - "docs-policy.json"
+      - "README.md"
+      - "README_CN.md"
+      - "AGENTS.md"
+      - "ARCHITECTURE.md"
       - "build.mjs"
       - "vitest.config.mjs"
       - "package.json"
@@ -30,6 +36,9 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
+      - run: npm run docs:test
+      - run: npm run docs:check
+      - run: npm run drafts:check
       - run: npm run lint
       - run: npm run test
       - run: npm run build

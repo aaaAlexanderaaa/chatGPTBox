@@ -4,7 +4,7 @@ status: current
 authority: normative
 implementation: implemented
 verification_status: partial
-last_reconciled: 2026-11-28
+last_reconciled: 2026-12-05
 ---
 
 # Documentation discipline
@@ -18,9 +18,10 @@ repository documentation and the local Node checker (`scripts/check-docs.mjs`).
 - [Documentation map](../README.md) routes readers to owners.
 - [Development discipline](development.md) owns collaboration, engineering
   standards, and verification.
-- [2026-11-28 discipline update](../evidence/2026-11-28-discipline-update.md)
-  records the latest alignment with `template-project` (`2026.11.6`), extending
-  [2026-10-29](../evidence/2026-10-29-discipline-refresh.md) and
+- [2026-12-05 discipline update](../evidence/2026-12-05-discipline-update.md)
+  records the latest alignment with `template-project` (`2026.11.11`), extending
+  [2026-11-28](../evidence/2026-11-28-discipline-update.md),
+  [2026-10-29](../evidence/2026-10-29-discipline-refresh.md), and
   [2026-10-22](../evidence/2026-10-22-documentation-discipline.md).
 
 ## One owner per decision
@@ -40,8 +41,11 @@ lifecycle, or reason for change differs.
 - **Guides** summarize current owners for readers without introducing new rules.
 
 When retiring a working record, merge any still-active decisions into their
-surviving owner first. Keep dated originals when they explain provenance or
-recovery; delete disposable scratch material when it serves neither.
+surviving owner first. Keep active workspace files limited to rules and
+boundaries that still govern the repository today; retire or remove superseded
+early trade-offs and obsolete drafts out of active paths (leaving full history
+in `git`), keeping dated records under `docs/history/` or `docs/evidence/` only
+when they explain provenance or recovery.
 
 ### Organizing information for readers
 
@@ -49,14 +53,18 @@ Organize docs, guides, and reference pages around the reader's task:
 
 1. **Start from the reader and put the answer first**: Open each document or
    section with what the object is, its current state, or the main action, then
-   give reasons, details, and references.
+   give reasons, details, and references. Use reader-facing terms rather than
+   internal codes, and keep planning gaps, design change notes, and maintenance
+   todos out of reader-facing pages and navigation.
 2. **Keep one organizing scheme per level**: Group siblings consistently (by
    task, audience, topic, or time) with comparable depth and reader-friendly
    labels that predict what lies behind them.
-3. **Layer detail and separate volatile catalogs**: Show summary and working
-   detail by default and link to raw records or history on demand. Keep stable
+3. **Layer detail with real scale and separate volatile catalogs**: Show a
+   summary layer reflecting real scale and current state alongside working
+   detail by default, and link to raw records or history on demand. Keep stable
    structure separate from growing catalogs or maintenance lists so backlog
-   churn stays out of reader navigation.
+   churn stays out of reader navigation; as collections scale, add items using
+   local indexes while separate checks enforce global consistency.
 4. **Match form to the question**: Use tables for comparisons and lookups,
    numbered steps for ordered procedures, diagrams for flows and topology, and
    prose for cause and mechanism. Keep tutorials, how-to guides, reference
@@ -160,7 +168,8 @@ so renamed source files cannot silently break live links.
 
 ChatGPTBox adopted single-owner documentation discipline in
 [2026-10-22](../evidence/2026-10-22-documentation-discipline.md), refreshed it
-in [2026-10-29](../evidence/2026-10-29-discipline-refresh.md), and aligned it
-with `template-project` (`2026.11.6`) on
-[2026-11-28](../evidence/2026-11-28-discipline-update.md) while retaining its
-tested Node checker and existing project layout.
+in [2026-10-29](../evidence/2026-10-29-discipline-refresh.md), aligned it with
+`template-project` (`2026.11.6`) on
+[2026-11-28](../evidence/2026-11-28-discipline-update.md), and updated it to
+`2026.11.11` on [2026-12-05](../evidence/2026-12-05-discipline-update.md) while
+retaining its tested Node checker and existing project layout.

@@ -2,11 +2,7 @@ import Browser from 'webextension-polyfill'
 import { i18nReady } from '../_locales/i18n.mjs'
 import { getUserConfig, setAccessToken } from '../config/storage.mjs'
 import { isUsingChatgptWebModel } from '../config/predicates.mjs'
-import {
-  getChatGptAccessToken,
-  handlePortError,
-  registerPortListener,
-} from '../services/wrappers.mjs'
+import { getChatGptAccessToken, handlePortError } from '../services/wrappers.mjs'
 import { generateAnswersWithChatgptWebApi } from '../services/apis/chatgpt-web.mjs'
 import { refreshChatGptWebModelList } from '../services/model-lists.mjs'
 import {
@@ -121,13 +117,6 @@ async function prepareForForegroundRequests() {
       data: {},
     })
   }
-
-  registerPortListener(async (session, port) => {
-    if (isUsingChatgptWebModel(session)) {
-      const accessToken = await getChatGptAccessToken()
-      await generateAnswersWithChatgptWebApi(port, session.question, session, accessToken)
-    }
-  })
 }
 
 async function run() {

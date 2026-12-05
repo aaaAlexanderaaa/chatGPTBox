@@ -1,11 +1,14 @@
 import PropTypes from 'prop-types'
-import { useEffect, useMemo, useState } from 'preact/hooks'
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import Browser from 'webextension-polyfill'
 import { useTranslation } from 'react-i18next'
-import { AlertTriangle, ExternalLink, MessageSquare } from 'lucide-react'
+import { AlertTriangle, ExternalLink, MessageSquare, PanelRightOpen } from 'lucide-react'
+import { v4 as uuidv4 } from 'uuid'
 import ConversationCard from '../components/ConversationCard'
 import { useConfig } from '../hooks/use-config.mjs'
 import { initSession } from '../services/init-session.mjs'
+import { createSession } from '../services/local-session.mjs'
+import { readInputDraft, writeInputDraft, removeInputDraft } from '../services/input-drafts.mjs'
 import { RuntimeMessage } from '../protocol/messages.mjs'
 import { cockpitHrefForSession } from '../components/ConversationCard/dsh-decision-state.mjs'
 
@@ -81,7 +84,6 @@ function useDshWaiting(enabled) {
 
 function WaitingCard({ decision, sessionTitle }) {
   const { t } = useTranslation()
-  const amber = '#d97706'
   const cockpitHref = cockpitHrefForSession(Browser.runtime.getURL('dsh.html'), decision.sessionId)
   const respond = (kind, extra) => {
     void Browser.runtime
@@ -100,9 +102,15 @@ function WaitingCard({ decision, sessionTitle }) {
   return (
     <div
       className="rounded-lg border p-2.5"
-      style={{ borderColor: amber, background: 'rgba(217, 119, 6, 0.07)' }}
+      style={{
+        borderColor: 'var(--status-warn-border, #e5a93c)',
+        background: 'var(--status-warn-bg, #fff4d6)',
+      }}
     >
-      <div className="flex items-center gap-2 text-xs font-semibold" style={{ color: amber }}>
+      <div
+        className="flex items-center gap-2 text-xs font-semibold"
+        style={{ color: 'var(--status-warn, #9a4a00)' }}
+      >
         <AlertTriangle size={13} />
         {decision.kind === 'approval'
           ? `${t('Waiting for you')} · ${decision.toolName}`
@@ -123,21 +131,23 @@ function WaitingCard({ decision, sessionTitle }) {
       {decision.kind === 'approval' ? (
         <div className="flex gap-2">
           <button
-            className="text-xs px-2.5 py-1 rounded-md text-white"
-            style={{ background: amber }}
+            type="button"
+            className="text-xs px-2.5 py-1 rounded-md font-medium"
+            style={{ background: 'var(--status-warn-solid, #9a4a00)', color: '#ffffff' }}
             onClick={() =>
               respond('approval', { approvalId: decision.approvalId, outcome: 'allowed-once' })
             }
           >
-            {t('Allow once')} (a)
+            {t('Allow once')}
           </button>
           <button
-            className="text-xs px-2.5 py-1 rounded-md border border-border hover:bg-secondary"
+            type="button"
+            className="text-xs px-2.5 py-1 rounded-md border border-border bg-card text-foreground hover:bg-secondary"
             onClick={() =>
               respond('approval', { approvalId: decision.approvalId, outcome: 'rejected' })
             }
           >
-            {t('Reject')} (r)
+            {t('Reject')}
           </button>
           <a
             href={cockpitHref}
@@ -151,7 +161,8 @@ function WaitingCard({ decision, sessionTitle }) {
       ) : (
         <div className="flex gap-2">
           <button
-            className="text-xs px-2.5 py-1 rounded-md border border-border hover:bg-secondary"
+            type="button"
+            className="text-xs px-2.5 py-1 rounded-md border border-border bg-card text-foreground hover:bg-secondary"
             onClick={() => respond('question-cancel', {})}
           >
             {t('Dismiss')}
@@ -181,17 +192,58 @@ export function ChatPanel() {
   const dshEnabled = config.dshModuleEnabled === true
   const { waiting, status } = useDshWaiting(dshEnabled)
   const [session, setSession] = useState(null)
+  const latestSessionRef = useRef(null)
+  const draftFlushRef = useRef(null)
 
   useEffect(() => {
     if (!config.modelName && !config.apiMode) return
-    setSession(
-      initSession({
-        modelName: config.modelName,
-        apiMode: config.apiMode,
-        extraCustomModelName: config.customModelName,
-      }),
-    )
+    const next = initSession({
+      modelName: config.modelName,
+      apiMode: config.apiMode,
+      extraCustomModelName: config.customModelName,
+    })
+    latestSessionRef.current = next
+    setSession(next)
   }, [config.modelName, config.apiMode, config.customModelName])
+
+  const continueInPanel = async () => {
+    try {
+      await draftFlushRef.current?.()
+    } catch {
+      /* continue handoff even if pending flush fails */
+    }
+    const activeSession = latestSessionRef.current || session
+    const hasHistory = activeSession?.conversationRecords?.length > 0
+    const draftText = await readInputDraft('inputbox-draft:popup-draft').catch(() => '')
+    const hasDraft = typeof draftText === 'string' && draftText.length > 0
+    const shouldSeedStore = hasHistory || hasDraft
+    if (shouldSeedStore) {
+      const nextSessionId = uuidv4()
+      const storedSession = {
+        ...(activeSession ||
+          initSession({
+            modelName: config.modelName,
+            apiMode: config.apiMode,
+            extraCustomModelName: config.customModelName,
+          })),
+        sessionName: new Date().toLocaleString(),
+        autoClean: false,
+        sessionId: nextSessionId,
+      }
+      await createSession(storedSession)
+      if (hasDraft) {
+        await writeInputDraft(`inputbox-draft:independent-draft-${nextSessionId}`, draftText).catch(
+          () => {},
+        )
+        await removeInputDraft('inputbox-draft:popup-draft').catch(() => {})
+      }
+    }
+    const url =
+      Browser.runtime.getURL('IndependentPanel.html') + (shouldSeedStore ? '?from=store' : '')
+    await Browser.runtime
+      .sendMessage({ type: RuntimeMessage.OpenUrl, data: { url } })
+      .catch(() => Browser.tabs.create({ url }))
+  }
 
   return (
     <div className="flex flex-col h-full">
@@ -214,16 +266,34 @@ export function ChatPanel() {
             notClampSize={true}
             pageMode={true}
             draftKey="popup-draft"
+            draftFlushRef={draftFlushRef}
+            onUpdate={(_port, nextSession) => {
+              if (nextSession) latestSessionRef.current = nextSession
+            }}
           />
         )}
       </div>
 
-      {dshEnabled && status !== 'online' && waiting.length === 0 && (
-        <p className="px-3 pb-2 text-[11px] text-muted-foreground shrink-0">
-          <MessageSquare size={11} className="inline mr-1" />
-          {t('DeepSeek Harness is offline — quick ask uses your default engine.')}
-        </p>
-      )}
+      <div className="px-3 py-1.5 border-t border-border bg-card/70 flex items-center justify-between gap-2 shrink-0">
+        {dshEnabled && status !== 'online' && waiting.length === 0 ? (
+          <p className="text-[11px] text-muted-foreground truncate">
+            <MessageSquare size={11} className="inline mr-1" />
+            {t('DeepSeek Harness is offline — quick ask uses your default engine.')}
+          </p>
+        ) : (
+          <span className="text-[11px] text-muted-foreground truncate">
+            {t('Drafts stay saved while switching tabs')}
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={() => void continueInPanel()}
+          className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline shrink-0"
+        >
+          <PanelRightOpen size={12} />
+          {t('Continue in Panel')}
+        </button>
+      </div>
     </div>
   )
 }

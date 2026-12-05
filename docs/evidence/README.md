@@ -2,13 +2,18 @@
 doc_type: guide
 status: current
 authority: guidance
-last_reconciled: 2026-11-28
+last_reconciled: 2026-12-05
 ---
 
 # Verification evidence
 
 Evidence records state what was inspected or run, the result, and its scope.
 Keep temporary captures and account data outside Git.
+
+- [2026-12-05 discipline alignment](2026-12-05-discipline-update.md)
+  records the `template-project` (`2026.11.11`, commit `2861b1a`) delta
+  comparison, repository inventory, local carrier retention, and contract
+  updates.
 
 - [2026-11-28 discipline alignment](2026-11-28-discipline-update.md)
   records the `template-project` (`2026.11.6`) comparison, local carrier

@@ -175,23 +175,6 @@ export async function generateAnswersWithGptCompletionApi(
   })
 }
 
-/**
- * @param {Browser.Runtime.Port} port
- * @param {string} question
- * @param {Session} session
- * @param {string} apiKey
- */
-export async function generateAnswersWithChatgptApi(port, question, session, apiKey) {
-  const config = await getUserConfig()
-  return generateAnswersWithChatgptApiCompat(
-    config.customOpenAiApiUrl + '/v1',
-    port,
-    question,
-    session,
-    apiKey,
-  )
-}
-
 export async function generateAnswersWithChatgptApiCompat(
   baseUrl,
   port,
@@ -230,7 +213,6 @@ export async function generateAnswersWithChatgptApiCompat(
   let answer = ''
   let finished = false
   const finish = (outcome = 'completed') => {
-    if (finished) return
     if (finished) return
     finished = true
     if (outcome === 'completed') pushRecord(session, question, answer)

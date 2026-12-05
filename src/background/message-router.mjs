@@ -48,25 +48,16 @@ import {
   authenticateNativePasteReview,
   closeNativePasteReview,
 } from './native-paste-review.mjs'
+import {
+  isExtensionSender,
+  isExtensionPageSender,
+  requireExtensionPageSender,
+} from './sender-trust.mjs'
+import { handleDshModuleMessage } from '../modules/background-services.mjs'
 
-// Build the case-handler table. Returned as a function so the background
-// entry registers it as a single onMessage listener.
-//
-// The wrapper MUST return undefined (not a promise resolving undefined) for
-// messages it does not handle: webextension-polyfill lets every
-// thenable-returning listener race for sendResponse, so an always-async
-// wrapper here would shadow module-background responders (e.g. the dsh
-// settings-card diagnose) with an instant undefined. Membership comes from
-// this table, so it cannot drift from the handlers.
 export function createMessageRouter() {
   registerChatgptWebCacheMutationOwner()
   registerLocalSessionMutationOwner()
-  const isExtensionPageSender = (sender) =>
-    sender?.id === Browser.runtime.id &&
-    (sender?.url || '').startsWith(Browser.runtime.getURL(''))
-  const requireExtensionPageSender = (sender, message) => {
-    if (!isExtensionPageSender(sender)) throw new Error(message)
-  }
   const geminiSettingsCall = (method, sender, data) => {
     requireExtensionPageSender(
       sender,
@@ -118,11 +109,11 @@ export function createMessageRouter() {
     },
     [RuntimeMessage.ChatgptWebCacheMutation]: (message, sender) => {
       if (
-        sender?.id !== Browser.runtime.id ||
+        !isExtensionSender(sender) ||
         !(
           (sender?.frameId === 0 &&
             isDedicatedChatgptProxyTabUrl(sender?.url || sender?.tab?.url)) ||
-          (sender?.url || '').startsWith(Browser.runtime.getURL(''))
+          isExtensionPageSender(sender)
         )
       )
         throw new Error(
@@ -325,6 +316,10 @@ export function createMessageRouter() {
       requireExtensionPageSender(sender, 'Protocol checks require an extension page')
       return runProtocolProbeOnOpenTabs({ trigger: 'manual' })
     },
+    [RuntimeMessage.DshModuleDiagnose]: (message, sender) => handleDshModuleMessage(message, sender),
+    [RuntimeMessage.DshModuleWorkspaces]: (message, sender) =>
+      handleDshModuleMessage(message, sender),
+    [RuntimeMessage.DshModuleRespond]: (message, sender) => handleDshModuleMessage(message, sender),
   }
 
   return (message, sender) => {

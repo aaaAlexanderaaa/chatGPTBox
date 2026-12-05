@@ -137,6 +137,7 @@ export function Composer({ session, rpc, apiRef }) {
   }
 
   const onComposerKeyDown = (event) => {
+    if (event.isComposing || event.keyCode === 229) return
     if (!(event.metaKey || event.ctrlKey) || event.key !== 'Enter') return
     event.preventDefault()
     if (!text.trim() && images.length === 0 && running) {
