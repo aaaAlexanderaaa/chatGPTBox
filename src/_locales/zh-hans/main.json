@@ -868,6 +868,7 @@
   "Engine settings views": "引擎设置视图",
   "Open Chat Panel": "打开对话面板",
   "Continue in Panel": "在面板中继续",
+  "Wait for or stop the current response before continuing in Panel": "请等待当前回答完成或先停止，再转入面板",
   "Drafts stay saved while switching tabs": "切换标签时草稿会自动保留",
   "Filter sites…": "筛选站点…",
   "Clear search": "清除搜索",

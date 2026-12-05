@@ -3,6 +3,7 @@ import { BrowserAssistant } from './Assistant.jsx'
 import { applyChatGptBoxAppearance } from '../utils/appearance.mjs'
 import assistantCss from './styles.css?raw'
 import genuiCss from '../components/MarkdownRender/genui.css?raw'
+import { katexShadowCss } from '../components/MarkdownRender/markdown.jsx'
 
 function unmountHost(host) {
   if (!host) return
@@ -32,7 +33,7 @@ export function openBrowserAssistant({ context, config, siteEngine, functionId, 
   if (typeof host.attachShadow === 'function') {
     const shadow = host.attachShadow({ mode: 'open' })
     const style = doc.createElement('style')
-    style.textContent = `${assistantCss}\n${genuiCss}`
+    style.textContent = [katexShadowCss, genuiCss, assistantCss].filter(Boolean).join('\n')
     mount = doc.createElement('div')
     mount.setAttribute('data-chatgptbox-shadow-mount', '')
     mount.dataset.theme = theme

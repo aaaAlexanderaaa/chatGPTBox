@@ -1,5 +1,11 @@
 import './mykatex.min.css'
+import katexRawCss from './mykatex.min.css?raw'
 import './genui.css'
+
+// Host documents already receive @font-face declarations with inlined woff2
+// fonts through shared.css. Strip raw /node_modules font URLs before injecting
+// KaTeX layout rules into Shadow DOM roots.
+export const katexShadowCss = katexRawCss.replace(/@font-face\s*\{[^}]*\}\s*/g, '')
 import ReactMarkdown from 'react-markdown'
 import rehypeRaw from 'rehype-raw'
 import rehypeHighlight from 'rehype-highlight'

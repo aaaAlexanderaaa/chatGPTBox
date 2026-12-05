@@ -14,18 +14,23 @@ function legacyTranscript(messages) {
     .join('\n\n')
 }
 
+function resolveCompatAdapter(adapters, model) {
+  return (
+    adapters.find((item) => {
+      const definition = item.describe()
+      return (
+        model?.startsWith(`${definition.id}/`) ||
+        definition.legacyModelPrefixes?.some((prefix) => model?.startsWith(prefix))
+      )
+    }) || adapters.find((item) => item.describe().legacyDefault)
+  )
+}
+
 // This projection is the only owner of the old implicit transcript continuation.
 // The executor always receives an explicitly named generation or append operation.
 export function createCompletionCompatibility({ service, adapters, getConfig }) {
-  return async (payload, caller, options = {}) => {
-    const adapter =
-      adapters.find((item) => {
-        const definition = item.describe()
-        return (
-          payload.model?.startsWith(`${definition.id}/`) ||
-          definition.legacyModelPrefixes?.some((prefix) => payload.model?.startsWith(prefix))
-        )
-      }) || adapters.find((item) => item.describe().legacyDefault)
+  const execute = async (payload, caller, options = {}) => {
+    const adapter = resolveCompatAdapter(adapters, payload.model)
     if (!adapter)
       throw new EngineError('ENGINE_NOT_FOUND', 'No engine matches this compatibility model.')
     const config = await getConfig()
@@ -96,4 +101,35 @@ export function createCompletionCompatibility({ service, adapters, getConfig }) 
     }
     return finish()
   }
+
+  execute.remember = async (payload, caller) => {
+    if (
+      !payload ||
+      payload.contractVersion === 1 ||
+      typeof payload.runId !== 'string' ||
+      !payload.runId ||
+      typeof payload.answer !== 'string' ||
+      !payload.answer ||
+      !Array.isArray(payload.messages) ||
+      payload.messages.length === 0
+    ) {
+      return { remembered: false }
+    }
+    const adapter = resolveCompatAdapter(adapters, payload.model)
+    if (!adapter || typeof adapter.rememberLegacyCompletion !== 'function') {
+      return { remembered: false }
+    }
+    const record = await service.privateRecord(payload.runId, caller)
+    if (
+      record?.outcome !== 'completed' ||
+      record.engineId !== adapter.describe().id ||
+      !record.nativeRef?.session?.conversationId
+    ) {
+      return { remembered: false }
+    }
+    await adapter.rememberLegacyCompletion(payload, payload.answer, record.nativeRef.session)
+    return { remembered: true }
+  }
+
+  return execute
 }

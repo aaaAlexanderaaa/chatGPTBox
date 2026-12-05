@@ -560,6 +560,7 @@
   "Engine settings views": "引擎設定檢視",
   "Open Chat Panel": "開啟對話面板",
   "Continue in Panel": "在面板中繼續",
+  "Wait for or stop the current response before continuing in Panel": "請等待目前回答完成或先停止，再轉入面板",
   "Drafts stay saved while switching tabs": "切換分頁時草稿會自動保留",
   "Filter sites…": "篩選網站…",
   "Clear search": "清除搜尋",

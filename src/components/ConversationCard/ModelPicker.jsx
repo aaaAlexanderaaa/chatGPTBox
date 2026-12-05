@@ -22,8 +22,12 @@ export function ModelPicker({
   useEffect(() => {
     if (!open) return
     const handleClickOutside = (event) => {
-      if (!containerRef.current) return
-      if (!containerRef.current.contains(event.target)) {
+      const container = containerRef.current
+      if (!container) return
+      const path = typeof event.composedPath === 'function' ? event.composedPath() : null
+      const isInside =
+        (Array.isArray(path) && path.includes(container)) || container.contains(event.target)
+      if (!isInside) {
         setOpen(false)
         setQuery('')
       }

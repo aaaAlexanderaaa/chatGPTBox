@@ -192,7 +192,9 @@ export function ChatPanel() {
   const dshEnabled = config.dshModuleEnabled === true
   const { waiting, status } = useDshWaiting(dshEnabled)
   const [session, setSession] = useState(null)
+  const [isGenerating, setIsGenerating] = useState(false)
   const latestSessionRef = useRef(null)
+  const isGeneratingRef = useRef(false)
   const draftFlushRef = useRef(null)
 
   useEffect(() => {
@@ -203,15 +205,19 @@ export function ChatPanel() {
       extraCustomModelName: config.customModelName,
     })
     latestSessionRef.current = next
+    isGeneratingRef.current = false
+    setIsGenerating(false)
     setSession(next)
   }, [config.modelName, config.apiMode, config.customModelName])
 
   const continueInPanel = async () => {
+    if (isGeneratingRef.current) return
     try {
       await draftFlushRef.current?.()
     } catch {
       /* continue handoff even if pending flush fails */
     }
+    if (isGeneratingRef.current) return
     const activeSession = latestSessionRef.current || session
     const hasHistory = activeSession?.conversationRecords?.length > 0
     const draftText = await readInputDraft('inputbox-draft:popup-draft').catch(() => '')
@@ -267,8 +273,12 @@ export function ChatPanel() {
             pageMode={true}
             draftKey="popup-draft"
             draftFlushRef={draftFlushRef}
-            onUpdate={(_port, nextSession) => {
+            onUpdate={(_port, nextSession, items = []) => {
               if (nextSession) latestSessionRef.current = nextSession
+              const last = Array.isArray(items) ? items.at(-1) : null
+              const busy = Boolean(last && last.type === 'answer' && !last.done)
+              isGeneratingRef.current = busy
+              setIsGenerating((prev) => (prev === busy ? prev : busy))
             }}
           />
         )}
@@ -287,8 +297,14 @@ export function ChatPanel() {
         )}
         <button
           type="button"
+          disabled={isGenerating}
+          title={
+            isGenerating
+              ? t('Wait for or stop the current response before continuing in Panel')
+              : undefined
+          }
           onClick={() => void continueInPanel()}
-          className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline shrink-0"
+          className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline shrink-0 disabled:opacity-50 disabled:cursor-not-allowed disabled:no-underline"
         >
           <PanelRightOpen size={12} />
           {t('Continue in Panel')}

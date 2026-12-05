@@ -268,8 +268,12 @@ function renderTableMarkdown(table, convertNode) {
   const matrix = []
   const alignments = []
   const maxColsLimit = 64
-  const maxRowsLimit = 512
+  const maxDataRowsLimit = 512
+  const headerAllowance = headRows.length > 0 ? Math.min(headRows.length, 64) : 1
+  const footerAllowance = footRows.length > 0 ? Math.min(footRows.length, 64) : 0
+  const maxRowsLimit = headerAllowance + maxDataRowsLimit + footerAllowance
   const rowsToProcess = allRows.slice(0, maxRowsLimit)
+  const truncatedRows = allRows.length - rowsToProcess.length
 
   for (let rowIndex = 0; rowIndex < rowsToProcess.length; rowIndex += 1) {
     const row = rowsToProcess[rowIndex]
@@ -319,12 +323,16 @@ function renderTableMarkdown(table, convertNode) {
 
   const headerRow = matrix[0]
   const remaining = matrix.slice(1)
-  void headRows
   void bodyRows
-  void footRows
 
   const lines = [padRow(headerRow), `| ${separator.join(' | ')} |`, ...remaining.map(padRow)]
-  return `\n\n${lines.join('\n')}\n\n`
+  const truncationNote =
+    truncatedRows > 0
+      ? `\n\n_Table truncated: ${truncatedRows} additional row${
+          truncatedRows === 1 ? '' : 's'
+        } omitted (request format=safe-html for the full table)._`
+      : ''
+  return `\n\n${lines.join('\n')}${truncationNote}\n\n`
 }
 
 function createSafeHtmlTurndown() {
@@ -804,14 +812,86 @@ function protectPreserveWhitespace(html) {
   return out
 }
 
+function countQuoteDepth(prefix) {
+  let depth = 0
+  for (let i = 0; i < prefix.length; i += 1) {
+    if (prefix[i] === '>') depth += 1
+  }
+  return depth
+}
+
+function parseFenceOpen(line) {
+  const match = /^((?: {0,3}> ?)*) *(`{3,}|~{3,})(.*)$/.exec(line)
+  if (!match) return null
+  const [, quotePrefix, fence, info] = match
+  const char = fence[0]
+  if (char === '`' && info.includes('`')) return null
+  return { quoteDepth: countQuoteDepth(quotePrefix), char, len: fence.length }
+}
+
+function isFenceClose(line, fence) {
+  const match = /^((?: {0,3}> ?)*) *(`{3,}|~{3,})[ \t]*$/.exec(line)
+  if (!match) return false
+  return (
+    countQuoteDepth(match[1]) === fence.quoteDepth &&
+    match[2][0] === fence.char &&
+    match[2].length >= fence.len
+  )
+}
+
+function normalizeMarkdownWhitespace(markdown) {
+  const lines = String(markdown ?? '')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+  const entries = []
+  let activeFence = null
+  let blankRun = 0
+
+  for (const line of lines) {
+    if (activeFence) {
+      entries.push({ fenced: true, line })
+      if (isFenceClose(line, activeFence)) {
+        activeFence = null
+        blankRun = 0
+      }
+      continue
+    }
+
+    const opened = parseFenceOpen(line)
+    if (opened) {
+      activeFence = opened
+      blankRun = 0
+      entries.push({ fenced: true, line })
+      continue
+    }
+
+    const cleaned = line.replace(/[ \t]+$/, '')
+    if (cleaned === '') {
+      blankRun += 1
+      if (blankRun <= 1) entries.push({ fenced: false, line: '' })
+    } else {
+      blankRun = 0
+      entries.push({ fenced: false, line: cleaned })
+    }
+  }
+
+  while (entries.length > 0 && !entries[0].fenced && entries[0].line === '') entries.shift()
+  while (
+    entries.length > 0 &&
+    !entries[entries.length - 1].fenced &&
+    entries[entries.length - 1].line === ''
+  ) {
+    entries.pop()
+  }
+  if (entries.length > 0 && !entries[0].fenced) {
+    entries[0] = { fenced: false, line: entries[0].line.replace(/^[ \t]+/, '') }
+  }
+  return entries.map((entry) => entry.line).join('\n')
+}
+
 export function safeHtmlToMarkdown(html) {
   if (typeof html !== 'string' || !html.trim()) return ''
-  return turndown
-    .turndown(protectPreserveWhitespace(html))
-    .replace(/\r\n?/g, '\n')
-    .replace(/[ \t]+\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim()
+  return normalizeMarkdownWhitespace(turndown.turndown(protectPreserveWhitespace(html)))
 }
 
 function findTagEnd(source, start) {

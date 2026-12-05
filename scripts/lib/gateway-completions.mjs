@@ -6,6 +6,7 @@ import {
   compilePromptTranscript,
 } from '../../src/engines/contract.mjs'
 import { isGeminiWebModel } from '../../src/config/gemini-web.mjs'
+import { needsChatgptWebThinkingEffort } from '../../src/services/clients/chatgpt-web/thinking.mjs'
 import {
   CHATGPT_WEB_DEFAULT_MODEL_SLUG,
   CHATGPT_WEB_DEFAULT_THINKING_EFFORT,
@@ -226,15 +227,58 @@ export function createGatewayCompletionHandlers({
     // Official OpenAI SDKs ignore JSON retryable and retry 409/5xx unless told not to.
     res.setHeader('x-should-retry', 'false')
 
-    const formatCompletionAnswer = (answer, bridgeMsg) => {
-      if (typeof answer !== 'string') return ''
+    const formatCompletionResult = (answer, bridgeMsg) => {
+      if (typeof answer !== 'string') {
+        return { content: '', format: outputFormat, converted: false }
+      }
       const sourceFormat =
         typeof bridgeMsg?.format === 'string'
           ? bridgeMsg.format
           : isGeminiRequest
           ? 'safe-html'
           : undefined
-      return formatOutputContent(answer, { sourceFormat, targetFormat: outputFormat }).content
+      return formatOutputContent(answer, { sourceFormat, targetFormat: outputFormat })
+    }
+
+    const rememberRenderedContinuation = async (rawAnswer, formatted, bridgeMsg) => {
+      if (
+        contractVersion === 1 ||
+        isGeminiRequest ||
+        !needsChatgptWebThinkingEffort(model) ||
+        images?.length ||
+        projectId ||
+        typeof rawAnswer !== 'string' ||
+        !formatted?.converted ||
+        !formatted.content ||
+        formatted.content === rawAnswer ||
+        typeof bridge.sendControlRequestToBridge !== 'function'
+      ) {
+        return
+      }
+      const runId =
+        (typeof bridgeMsg?.runId === 'string' && bridgeMsg.runId) || operation.operationId
+      if (!runId) return
+      try {
+        await bridge.sendControlRequestToBridge(
+          'engine.request',
+          {
+            method: 'compat.completion.remember',
+            payload: {
+              runId,
+              model,
+              messages,
+              answer: formatted.content,
+              images,
+              projectId,
+              contractVersion,
+            },
+          },
+          5000,
+          { role: req.engineCallerRole || 'api' },
+        )
+      } catch (error) {
+        log(`Request ${completionId}: failed to align continuation history - ${error.message}`)
+      }
     }
 
     if (stream) {
@@ -322,7 +366,7 @@ export function createGatewayCompletionHandlers({
       bridge.pendingRequests.set(requestId, {
         onChunk(answer, bridgeMsg) {
           if (state.resolved) return
-          const nextAnswer = formatCompletionAnswer(answer, bridgeMsg)
+          const nextAnswer = formatCompletionResult(answer, bridgeMsg).content
           if (!nextAnswer) return
           if (previousAnswer && !nextAnswer.startsWith(previousAnswer)) {
             state.nonMonotonic = true
@@ -338,23 +382,28 @@ export function createGatewayCompletionHandlers({
             safeWrite(`data: ${JSON.stringify(chunk)}\n\n`)
           }
         },
-        resolve(answer, bridgeMsg) {
+        async resolve(answer, bridgeMsg) {
           if (state.resolved) return
           if (state.nonMonotonic) {
             this.reject(new Error('ChatGPT returned a non-monotonic final stream snapshot'))
             return
           }
+          let formatted = null
+          let finalAnswer = previousAnswer
           try {
-            const finalAnswer =
-              typeof answer === 'string'
-                ? formatCompletionAnswer(answer, bridgeMsg)
-                : previousAnswer
+            if (typeof answer === 'string') {
+              formatted = formatCompletionResult(answer, bridgeMsg)
+              finalAnswer = formatted.content
+            }
             operationLedger.complete(operation, finalAnswer)
           } catch (error) {
             this.reject(error)
             return
           }
           cleanup()
+          if (formatted) {
+            await rememberRenderedContinuation(answer, formatted, bridgeMsg)
+          }
           if (!state.clientDisconnected) {
             safeWrite(
               `data: ${JSON.stringify(makeStreamChunk(completionId, model, {}, 'stop'))}\n\n`,
@@ -390,8 +439,15 @@ export function createGatewayCompletionHandlers({
     } else {
       try {
         const requestId = crypto.randomUUID()
-        const result = await new Promise((resolve, reject) => {
-          const state = { answer: '', settled: false, clientDisconnected: false }
+        const completed = await new Promise((resolve, reject) => {
+          const state = {
+            answer: '',
+            rawAnswer: '',
+            formatted: null,
+            bridgeMsg: null,
+            settled: false,
+            clientDisconnected: false,
+          }
 
           function settle() {
             state.settled = true
@@ -419,12 +475,28 @@ export function createGatewayCompletionHandlers({
 
           bridge.pendingRequests.set(requestId, {
             onChunk(answer, bridgeMsg) {
-              state.answer = formatCompletionAnswer(answer, bridgeMsg)
+              const formatted = formatCompletionResult(answer, bridgeMsg)
+              state.rawAnswer = answer
+              state.formatted = formatted
+              state.bridgeMsg = bridgeMsg
+              state.answer = formatted.content
             },
-            resolve() {
+            resolve(answer, bridgeMsg) {
               if (state.settled) return
+              if (typeof answer === 'string') {
+                const formatted = formatCompletionResult(answer, bridgeMsg)
+                state.rawAnswer = answer
+                state.formatted = formatted
+                state.bridgeMsg = bridgeMsg
+                state.answer = formatted.content
+              }
               settle()
-              resolve(state.answer)
+              resolve({
+                answer: state.answer,
+                rawAnswer: state.rawAnswer,
+                formatted: state.formatted,
+                bridgeMsg: state.bridgeMsg,
+              })
             },
             reject(err) {
               if (state.settled) return
@@ -448,7 +520,13 @@ export function createGatewayCompletionHandlers({
           })
         })
 
+        const result = completed.answer
         operationLedger.complete(operation, result)
+        await rememberRenderedContinuation(
+          completed.rawAnswer,
+          completed.formatted,
+          completed.bridgeMsg,
+        )
 
         const response = {
           id: completionId,

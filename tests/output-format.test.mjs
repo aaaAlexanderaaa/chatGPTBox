@@ -545,3 +545,75 @@ describe('Drafts actions explicitly request safe-html', () => {
     expect(new URL(geminiHistory.requests[0].url).searchParams.get('format')).toBe('safe-html')
   })
 })
+
+describe('Markdown projection fidelity regressions', () => {
+  it('preserves trailing whitespace and consecutive blank lines inside fenced code blocks', () => {
+    const pythonCode = 's = """line1   \n\n\nline2\t\n"""\n'
+    const message = {
+      metadata: {
+        model_dil_v2: {
+          code: 'DIL.render(__dil.jsx(()=>{const __dilConstants=DIL.useConstants();return __dil.jsx(CodeBlock,{language:"python",content:__dilConstants["code"]});}));',
+          constants: { code: pythonCode },
+        },
+      },
+    }
+    const rendered = renderChatgptWebGenuiResult(message)
+    const projected = formatOutputContent(rendered.text, { sourceFormat: 'safe-html' })
+    expect(projected.converted).toBe(true)
+    expect(projected.content).toBe('```python\ns = """line1   \n\n\nline2\t\n"""\n```')
+
+    const geminiHtml = [
+      '<p>Intro   </p>',
+      '<div></div>',
+      '<p>Next</p>',
+      '<pre><code class="language-diff"> context\n \n\n\n+added  \n</code></pre>',
+      '<blockquote><pre><code class="language-text">a  \n\n\nb\n</code></pre></blockquote>',
+      '<p>Outro   </p>',
+    ].join('\n\n\n\n')
+    const geminiMd = safeHtmlToMarkdown(geminiHtml)
+    expect(geminiMd).toContain('Intro\n\nNext')
+    expect(geminiMd).not.toContain('Intro   ')
+    expect(geminiMd).not.toContain('Outro   ')
+    expect(geminiMd).toContain('```diff\n context\n \n\n\n+added  \n```')
+    expect(geminiMd).toContain('> ```text\n> a  \n> \n> \n> b\n> ```')
+  })
+
+  it('preserves all 512 supported GenUI table data rows plus header and flags oversized tables', () => {
+    const rows = Array.from({ length: 512 }, (_, idx) => ({
+      id: `record-${idx + 1}`,
+      value: String(idx + 1),
+    }))
+    const message = {
+      metadata: {
+        model_dil_v2: {
+          code: 'DIL.render(__dil.jsx(()=>{const __dilConstants=DIL.useConstants();return __dil.jsx("table",{columns:__dilConstants["columns"],rows:__dilConstants["rows"]});}));',
+          constants: {
+            columns: [
+              { key: 'id', label: 'ID' },
+              { key: 'value', label: 'Value' },
+            ],
+            rows,
+          },
+        },
+      },
+    }
+    const rendered = renderChatgptWebGenuiResult(message)
+    expect(rendered.text).toContain('record-512')
+
+    const projected = formatOutputContent(rendered.text, { sourceFormat: 'safe-html' })
+    expect(projected.content).toContain('| ID | Value |')
+    expect(projected.content).toContain('| record-1 | 1 |')
+    expect(projected.content).toContain('| record-512 | 512 |')
+    expect(projected.content).not.toContain('Table truncated')
+
+    const bodyHtml = Array.from(
+      { length: 514 },
+      (_, idx) => `<tr><td>row-${idx + 1}</td></tr>`,
+    ).join('')
+    const oversizedHtml = `<table><thead><tr><th>Name</th></tr></thead><tbody>${bodyHtml}</tbody></table>`
+    const oversizedMd = safeHtmlToMarkdown(oversizedHtml)
+    expect(oversizedMd).toContain('| row-512 |')
+    expect(oversizedMd).not.toContain('| row-513 |')
+    expect(oversizedMd).toContain('Table truncated: 2 additional rows omitted')
+  })
+})

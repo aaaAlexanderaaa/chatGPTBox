@@ -1,4 +1,6 @@
 import './genui.css'
+
+export const katexShadowCss = ''
 import ReactMarkdown from 'react-markdown'
 import rehypeRaw from 'rehype-raw'
 import rehypeHighlight from 'rehype-highlight'

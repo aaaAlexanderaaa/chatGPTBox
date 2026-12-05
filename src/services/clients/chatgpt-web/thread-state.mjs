@@ -226,7 +226,9 @@ export async function deleteChatgptWebSessionSnapshot(sessionId) {
   return true
 }
 
-export async function saveChatgptWebApiThread({ model, messages, answer, session } = {}) {
+let apiThreadWriteQueue = Promise.resolve()
+
+async function saveChatgptWebApiThreadSerialized({ model, messages, answer, session } = {}) {
   if (!session || typeof session !== 'object') return null
   if (typeof session.conversationId !== 'string' || !session.conversationId) return null
   if (typeof session.parentMessageId !== 'string' || !session.parentMessageId) return null
@@ -274,6 +276,16 @@ export async function saveChatgptWebApiThread({ model, messages, answer, session
   })
 
   return nextThread
+}
+
+export function saveChatgptWebApiThread(params = {}) {
+  const run = () => saveChatgptWebApiThreadSerialized(params)
+  const next = apiThreadWriteQueue.then(run, run)
+  apiThreadWriteQueue = next.then(
+    () => undefined,
+    () => undefined,
+  )
+  return next
 }
 
 export async function findStoredChatgptWebApiThreadContinuation({ model, messages } = {}) {

@@ -1,5 +1,11 @@
 import { forwardEngineBridgeFrame, engineBridgeFailure } from '../src/engines/bridge-client.mjs'
-import { ENGINE_BRIDGE_PROTOCOL } from '../src/engines/contract.mjs'
+import { ENGINE_BRIDGE_PROTOCOL, EngineOperation as Op } from '../src/engines/contract.mjs'
+import { createCompletionCompatibility } from '../src/engines/compat-completions.mjs'
+import {
+  findStoredChatgptWebApiThreadContinuation,
+  saveChatgptWebApiThread,
+} from '../src/services/clients/chatgpt-web/thread-state.mjs'
+import Browser from 'webextension-polyfill'
 /* eslint-env node */
 import { describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
@@ -392,5 +398,283 @@ describe('API gateway compatibility contract', () => {
       engineError: { runId: 'original-run', submission: 'accepted' },
     })
     expect(frame).not.toHaveProperty('dispatched')
+  })
+
+  it.each([false, true])(
+    'aligns legacy thinking-model continuation with delivered Markdown (stream=%s)',
+    async (stream) => {
+      const storageState = {}
+      const getSpy = vi.spyOn(Browser.storage.local, 'get').mockImplementation(async (defaults) => {
+        const out = { ...(defaults || {}) }
+        for (const key of Object.keys(out)) {
+          if (Object.hasOwn(storageState, key)) out[key] = storageState[key]
+        }
+        return out
+      })
+      const setSpy = vi.spyOn(Browser.storage.local, 'set').mockImplementation(async (patch) => {
+        Object.assign(storageState, patch)
+      })
+      try {
+        const genuiHtml =
+          '<div class="chatgptbox-genui"><h3 class="chatgptbox-genui-title">Summary</h3><div class="chatgptbox-genui-text">Body text</div></div>'
+        const invoked = []
+        const records = new Map()
+        const adapter = {
+          describe: () => ({
+            id: 'chatgptweb',
+            legacyDefault: true,
+            legacyModelPrefixes: ['gpt-'],
+          }),
+          fromLegacyControl: (payload) => ({
+            request: {
+              contractVersion: 1,
+              engineId: 'chatgptweb',
+              operation: Op.Generate,
+              modelId: payload.model,
+              input: { prompt: payload.query },
+            },
+            session: { modelName: `chatgptweb/${payload.model}` },
+          }),
+          findLegacyContinuation: (payload) => findStoredChatgptWebApiThreadContinuation(payload),
+          referenceForContinuation: (value, modelId) => ({
+            kind: 'native-session',
+            modelName: `chatgptweb/${modelId}`,
+            session: {
+              conversationId: value.conversationId,
+              parentMessageId: value.parentMessageId,
+            },
+          }),
+          rememberLegacyCompletion: (payload, answer, session) =>
+            saveChatgptWebApiThread({
+              model: payload.model,
+              messages: payload.messages,
+              answer,
+              session,
+            }),
+        }
+        const service = {
+          privateBindings: async () => [],
+          importBinding: async (_engineId, ref) => ({
+            ref: `binding:${ref.session.conversationId}`,
+            revision: 1,
+            nativeRef: ref,
+          }),
+          invoke: async (request) => {
+            const runId = `run-${invoked.length + 1}`
+            invoked.push(request)
+            records.set(runId, {
+              engineId: 'chatgptweb',
+              outcome: 'completed',
+              nativeRef: {
+                session: {
+                  sessionId: 'sess-1',
+                  conversationId: 'conv-genui-1',
+                  parentMessageId: `msg-${invoked.length}`,
+                },
+              },
+            })
+            return { runId }
+          },
+          wait: async () => ({
+            outcome: 'completed',
+            result: { content: genuiHtml, format: 'safe-html' },
+          }),
+          privateRecord: async (runId) => records.get(runId),
+        }
+        const compat = createCompletionCompatibility({
+          service,
+          adapters: [adapter],
+          getConfig: async () => ({}),
+        })
+        const caller = { kind: 'api', principal: 'gateway-api' }
+        const pendingRequests = new Map()
+        const controlCalls = []
+        const bridge = {
+          isBridgeConnected: () => true,
+          getBridgeType: () => 'websocket',
+          getRequestTimeoutMs: () => 60_000,
+          pendingRequests,
+          sendToBridge: (msg) => {
+            queueMicrotask(async () => {
+              const out = await compat(msg, caller)
+              const pending = pendingRequests.get(msg.id)
+              pending.onChunk(out.answer, { runId: out.runId, format: out.format })
+              await pending.resolve(out.answer, { runId: out.runId, format: out.format })
+            })
+            return true
+          },
+          sendControlRequestToBridge: async (action, payload) => {
+            controlCalls.push({ action, payload })
+            if (action === 'engine.request' && payload.method === 'compat.completion.remember') {
+              return compat.remember(payload.payload, caller)
+            }
+            return null
+          },
+        }
+        let opSeq = 0
+        const operationLedger = {
+          complete: vi.fn(),
+        }
+        const writeOps = {
+          beginWriteOperation: () => ({
+            kind: 'new',
+            record: { operationId: `op-${++opSeq}` },
+          }),
+          respondForExistingOperation: () => false,
+          markOperationAmbiguous: vi.fn(),
+          finishCompletionFailure: (_op, err) => ({ error: { message: err.message } }),
+        }
+        const { handleChatCompletions } = createGatewayCompletionHandlers({
+          bridge,
+          writeOps,
+          operationLedger,
+          stats: { totalRequests: 0, totalErrors: 0 },
+          log() {},
+          readBody: async (req) => JSON.stringify(req.body),
+        })
+
+        const runTurn = async (messages, query = '') => {
+          const chunks = []
+          let finishEnd
+          const ended = new Promise((resolve) => {
+            finishEnd = resolve
+          })
+          const res = {
+            destroyed: false,
+            writableEnded: false,
+            headersSent: false,
+            setHeader: vi.fn(),
+            writeHead: vi.fn(() => {
+              res.headersSent = true
+            }),
+            flushHeaders: vi.fn(),
+            write: vi.fn((chunk) => {
+              chunks.push(String(chunk))
+            }),
+            end: vi.fn((chunk) => {
+              if (chunk) chunks.push(String(chunk))
+              res.writableEnded = true
+              finishEnd()
+            }),
+            on: vi.fn(),
+          }
+          await handleChatCompletions(
+            {
+              headers: {},
+              engineCallerRole: 'api',
+              body: { model: 'gpt-6-2-thinking', messages, stream },
+            },
+            res,
+            new URL(`http://127.0.0.1:18080/v1/chat/completions${query}`),
+          )
+          await ended
+          if (!stream) return JSON.parse(chunks.join('')).choices[0].message.content
+          return chunks
+            .join('')
+            .split('\n\n')
+            .filter((line) => line.startsWith('data: ') && line !== 'data: [DONE]')
+            .map((line) => JSON.parse(line.slice(6)).choices?.[0]?.delta?.content || '')
+            .join('')
+        }
+
+        const firstReply = await runTurn([{ role: 'user', content: 'Show summary' }])
+        expect(firstReply).toBe('### Summary\n\nBody text')
+        expect(controlCalls).toHaveLength(1)
+        expect(invoked[0].operation).toBe(Op.Generate)
+
+        // Client sends back the delivered Markdown -> appends to existing conversation.
+        await runTurn([
+          { role: 'user', content: 'Show summary' },
+          { role: 'assistant', content: firstReply },
+          { role: 'user', content: 'Follow up' },
+        ])
+        expect(invoked[1].operation).toBe(Op.Append)
+        expect(invoked[1].input.prompt).toBe('Follow up')
+
+        // Explicit safe-html turn does not emit an extra remember control request.
+        const beforeSafeHtml = controlCalls.length
+        const htmlReply = await runTurn(
+          [{ role: 'user', content: 'Raw html turn' }],
+          '?format=safe-html',
+        )
+        expect(htmlReply).toBe(genuiHtml)
+        expect(controlCalls).toHaveLength(beforeSafeHtml)
+
+        // Rejects remembering a run belonging to another engine.
+        records.set('run-other', {
+          engineId: 'geminiweb',
+          outcome: 'completed',
+          nativeRef: { session: { conversationId: 'conv-x', parentMessageId: 'm-x' } },
+        })
+        expect(
+          await compat.remember(
+            {
+              runId: 'run-other',
+              model: 'gpt-6-2-thinking',
+              messages: [{ role: 'user', content: 'Hi' }],
+              answer: 'Reply',
+            },
+            caller,
+          ),
+        ).toEqual({ remembered: false })
+      } finally {
+        getSpy.mockRestore()
+        setSpy.mockRestore()
+      }
+    },
+  )
+
+  it('serializes concurrent saveChatgptWebApiThread writes without losing entries', async () => {
+    const storageState = {}
+    const getSpy = vi.spyOn(Browser.storage.local, 'get').mockImplementation(async (defaults) => {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      const out = { ...(defaults || {}) }
+      for (const key of Object.keys(out)) {
+        if (Object.hasOwn(storageState, key)) out[key] = storageState[key]
+      }
+      return out
+    })
+    const setSpy = vi.spyOn(Browser.storage.local, 'set').mockImplementation(async (patch) => {
+      Object.assign(storageState, patch)
+    })
+    try {
+      const session = { sessionId: 's1', conversationId: 'conv-1', parentMessageId: 'msg-1' }
+      const messages = [{ role: 'user', content: 'Prompt' }]
+      await Promise.all([
+        saveChatgptWebApiThread({
+          model: 'gpt-6-2-thinking',
+          messages,
+          answer: '<div>Raw</div>',
+          session,
+        }),
+        saveChatgptWebApiThread({
+          model: 'gpt-6-2-thinking',
+          messages,
+          answer: 'Markdown',
+          session,
+        }),
+      ])
+      const matchHtml = await findStoredChatgptWebApiThreadContinuation({
+        model: 'gpt-6-2-thinking',
+        messages: [
+          ...messages,
+          { role: 'assistant', content: '<div>Raw</div>' },
+          { role: 'user', content: 'Next' },
+        ],
+      })
+      const matchMd = await findStoredChatgptWebApiThreadContinuation({
+        model: 'gpt-6-2-thinking',
+        messages: [
+          ...messages,
+          { role: 'assistant', content: 'Markdown' },
+          { role: 'user', content: 'Next' },
+        ],
+      })
+      expect(matchHtml?.conversationId).toBe('conv-1')
+      expect(matchMd?.conversationId).toBe('conv-1')
+    } finally {
+      getSpy.mockRestore()
+      setSpy.mockRestore()
+    }
   })
 })

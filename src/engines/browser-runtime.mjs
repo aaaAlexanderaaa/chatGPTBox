@@ -161,6 +161,10 @@ export async function dispatchEngineRequest(data, sender, { bridge = false } = {
         installationId: data.installationId,
         wait: !bridge,
       })
+    case 'compat.completion.remember':
+      if (bridge && !data.installationId)
+        throw new EngineError('INVALID_REQUEST', 'The bridge must pin the extension installation.')
+      return completionCompatibility.remember(payload, caller)
     default:
       throw new EngineError('OPERATION_NOT_IMPLEMENTED', 'Unknown engine runtime method.')
   }
