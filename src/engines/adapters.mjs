@@ -1,28 +1,26 @@
 // Browser-only adapters. Existing native transports remain the sole writers.
 import { validate as isUuid, v5 as uuidv5 } from 'uuid'
-import chatgptProvider from '../background/providers/chatgpt-web.mjs'
-import grokProvider from '../background/providers/grok-web.mjs'
-import geminiProvider from '../background/providers/gemini-web.mjs'
 import {
   getChatgptWebConversationWithFallback,
   listChatgptWebConversationsWithFallback,
   listChatgptWebModelsWithFallback,
   recoverChatgptWebTurnStatus,
+  runChatgptWebTransport,
   uploadChatgptWebImagesViaProxy,
   listChatgptWebProjectsViaProxy,
   syncChatgptWebConversationCacheWithFallback,
 } from '../background/chatgpt-proxy-service.mjs'
 import { executeGrokWebControlRequest } from '../background/grok-proxy-service.mjs'
+import { runGrokWebTransport } from '../services/apis/grok-web.mjs'
 import { geminiWebService } from '../background/gemini-web-service.mjs'
 import { GrokProxyControlAction, isProviderAdmissionMessage } from '../protocol/messages.mjs'
 import { WEB_ENGINE_DEFINITIONS } from './catalog.mjs'
 import { validateEngineShape } from './schema.mjs'
+import { EngineError, EngineOperation as Op, assertKnownFields } from './contract.mjs'
 import {
-  EngineError,
-  EngineOperation as Op,
-  assertKnownFields,
-  serializeEngineError,
-} from './contract.mjs'
+  createEngineExecutionChannel,
+  createPortCompatibilityAdapter,
+} from './execution-sink.mjs'
 import { initSession } from '../services/init-session.mjs'
 import { setUserConfig } from '../config/storage.mjs'
 import { getSelectionString, parseEngineSelection } from '../config/engine-selection.mjs'
@@ -31,8 +29,7 @@ import {
   CHATGPT_WEB_DEFAULT_THINKING_EFFORT,
 } from '../config/limits.mjs'
 import { GEMINI_WEB_MODEL, isGeminiWebModel } from '../config/gemini-web.mjs'
-import { Models } from '../config/models.mjs'
-import { isGrokChatSlug, pickDefaultGrokWebKey } from '../config/grok-web.mjs'
+import { isGrokChatSlug, pickDefaultGrokWebSlug } from '../config/grok-web.mjs'
 import {
   getChatgptWebThinkingEffortOverride,
   isChatgptWebThinkingEffort,
@@ -102,131 +99,39 @@ function outputFormat(engineId, session) {
     : 'markdown'
 }
 
-export async function runNativeProvider(provider, definition, session, context, onPacket) {
-  const listeners = new Set(),
-    disconnects = new Set()
-  let terminal,
-    latestAnswer = '',
-    latestSession = session,
-    accepted = false,
-    lastReference = ''
-  const report = (event) => {
-    void context.report(event).catch(() => {})
-  }
-  const port = {
-    _isClosed: false,
-    get __stopRequested() {
-      return context.isCancelled()
-    },
-    onMessage: {
-      addListener: (listener) => listeners.add(listener),
-      removeListener: (listener) => listeners.delete(listener),
-    },
-    onDisconnect: {
-      addListener: (listener) => disconnects.add(listener),
-      removeListener: (listener) => disconnects.delete(listener),
-    },
-    postMessage(packet) {
-      if (packet.session) latestSession = { ...latestSession, ...packet.session }
-      onPacket?.(packet, latestSession)
-      const nativeRef = nativeSessionReference(latestSession)
-      const referenceSignature = JSON.stringify(nativeRef)
-      if (nativeRef && referenceSignature !== lastReference) {
-        lastReference = referenceSignature
-        report({ type: 'reference', nativeRef })
-      }
-      if (!accepted && isProviderAdmissionMessage(packet)) {
-        accepted = true
-        report({
-          type: 'accepted',
-          evidence: { kind: packet.accepted ? 'provider-acceptance' : 'correlated-output' },
-          nativeRef,
-        })
-      }
-      if (typeof packet.answer === 'string' && packet.answer) {
-        latestAnswer = packet.answer
-        report({
-          type: 'preview',
-          output: {
-            version: 1,
-            format: outputFormat(definition.id, latestSession),
-            content: latestAnswer,
-          },
-        })
-      }
-      if (packet.error) {
-        const submission = packet.dispatched === false ? 'not_attempted' : 'possibly_submitted'
-        terminal = {
-          outcome: submission === 'not_attempted' ? 'failed' : 'unknown',
-          submission,
-          error: serializeEngineError(new Error(packet.error), { submission }),
-          nativeRef,
-        }
-      } else if (packet.done) {
-        const final = typeof packet.finalContent === 'string' ? packet.finalContent : latestAnswer
-        terminal = {
-          outcome: packet.outcome || 'unknown',
-          submission: accepted ? 'accepted' : 'possibly_submitted',
-          nativeRef,
-          ...(packet.outcome === 'completed' && final
-            ? {
-                finalOutput: {
-                  version: 1,
-                  format: outputFormat(definition.id, latestSession),
-                  content: final,
-                  metadata: {
-                    conversationId: latestSession.conversationId || null,
-                    messageId: latestSession.messageId || context.runId,
-                    ...(definition.id === 'geminiweb'
-                      ? {
-                          serverTurnId: latestSession.geminiWebServerTurnId || null,
-                          responseId: latestSession.geminiWebResponseId || null,
-                          responseTimestamp: latestSession.geminiWebResponseTimestamp || null,
-                        }
-                      : {}),
-                    thoughtDurationSec:
-                      latestSession.chatgptWebResponseDiagnostics?.reasoningDurationSeconds ?? null,
-                  },
-                },
-              }
-            : {}),
-          ...(latestAnswer
-            ? {
-                partialOutput: {
-                  version: 1,
-                  format: outputFormat(definition.id, latestSession),
-                  content: latestAnswer,
-                },
-              }
-            : {}),
-        }
-      } else report({ type: 'progress', packet })
-    },
-    disconnect() {
-      if (this._isClosed) return
-      this._isClosed = true
-      for (const listener of disconnects) listener()
-    },
-  }
-  const removeCancel = context.onCancel(() => {
-    for (const listener of listeners) listener({ stop: true })
+export async function runNativeTransport(transport, definition, session, context, onPacket) {
+  const channel = createEngineExecutionChannel({
+    definition,
+    session,
+    context,
+    onPacket,
+    nativeSessionReference,
+    outputFormat,
   })
   try {
-    await provider.run({ session, port, config: context.config })
-  } catch (error) {
-    if (!terminal) throw error
-  } finally {
-    removeCancel()
-  }
-  context.legacySessionResult = latestSession
-  if (!terminal)
-    terminal = {
-      outcome: context.isCancelled() ? 'stopped' : 'unknown',
-      submission: 'possibly_submitted',
-      nativeRef: nativeSessionReference(latestSession),
+    if (typeof transport === 'function') {
+      await transport({ session, channel, config: context.config })
+    } else if (typeof transport?.execute === 'function') {
+      await transport.execute({ session, channel, config: context.config })
+    } else if (typeof transport?.run === 'function') {
+      const legacy = createPortCompatibilityAdapter(channel)
+      try {
+        await transport.run({ session, port: legacy.port, channel, config: context.config })
+      } finally {
+        legacy.dispose()
+      }
+    } else {
+      throw new EngineError('ENGINE_NOT_FOUND', `Missing transport for ${definition.id}.`)
     }
-  return terminal
+  } catch (error) {
+    if (!channel.hasTerminal()) throw error
+  } finally {
+    channel.dispose()
+  }
+  return channel.finalize()
 }
+
+export const runNativeProvider = runNativeTransport
 
 function sessionFor(request, context) {
   const old = context.legacySession || {}
@@ -260,14 +165,19 @@ function sessionFor(request, context) {
 
 export function createNativeEngineAdapters(deps = {}) {
   const definitions = deps.definitions || WEB_ENGINE_DEFINITIONS
-  const providers = deps.providers || {
-    chatgptweb: chatgptProvider,
-    grokweb: grokProvider,
-    geminiweb: geminiProvider,
+  const gemini = deps.geminiService || geminiWebService
+  const defaultTransports = {
+    chatgptweb: runChatgptWebTransport,
+    grokweb: runGrokWebTransport,
+    geminiweb: ({ session, channel }) => gemini.run({ session, channel }),
+  }
+  const transports = {
+    ...defaultTransports,
+    ...(deps.providers || {}),
+    ...(deps.transports || {}),
   }
   const chatgptRead = deps.chatgptRead || getChatgptWebConversationWithFallback
   const grokControl = deps.grokControl || executeGrokWebControlRequest
-  const gemini = deps.geminiService || geminiWebService
   const now = deps.now || Date.now
   const catalog = (items, source, checkedAt = null) => ({
     items: items.map((id) => ({ id })),
@@ -330,7 +240,7 @@ export function createNativeEngineAdapters(deps = {}) {
           ? CHATGPT_WEB_DEFAULT_MODEL_SLUG
           : definition.id === 'geminiweb'
           ? GEMINI_WEB_MODEL
-          : Models[pickDefaultGrokWebKey(config.grokWebAccountTier)]?.value
+          : pickDefaultGrokWebSlug(config.grokWebAccountTier)
         const session = initSession({
           question: prompt,
           modelName: `${definition.id}/${modelId}`,
@@ -419,7 +329,7 @@ export function createNativeEngineAdapters(deps = {}) {
         if (request.operation === Op.Append) return undefined // runtime resolves the original binding
         if (definition.id === 'chatgptweb') return CHATGPT_WEB_DEFAULT_MODEL_SLUG
         if (definition.id === 'geminiweb') return GEMINI_WEB_MODEL
-        return Models[pickDefaultGrokWebKey(config.grokWebAccountTier)]?.value
+        return pickDefaultGrokWebSlug(config.grokWebAccountTier)
       },
       validate(request) {
         validateEngineShape(request.input, definition.inputSchema)
@@ -614,8 +524,8 @@ export function createNativeEngineAdapters(deps = {}) {
                     .catch(() => {})
               }
             : undefined
-        const result = await runNativeProvider(
-          providers[definition.id],
+        const result = await runNativeTransport(
+          transports[definition.id],
           definition,
           session,
           context,

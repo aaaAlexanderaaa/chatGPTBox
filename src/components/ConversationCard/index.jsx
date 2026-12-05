@@ -3,36 +3,20 @@ import PropTypes from 'prop-types'
 import Browser from 'webextension-polyfill'
 import InputBox from '../InputBox'
 import ConversationItem from '../ConversationItem'
-import { createElementAtPosition, isFirefox, isMobile } from '../../utils'
-import {
-  X,
-  Pin,
-  ExternalLink,
-  PanelRight,
-  Archive,
-  ArrowDown,
-  Check,
-  ChevronDown,
-  Download,
-  Search,
-} from 'lucide-react'
-import FileSaver from 'file-saver'
-import { render } from 'preact'
-import FloatingToolbar from '../FloatingToolbar'
+import { isFirefox, isMobile } from '../../utils'
+import { Search } from 'lucide-react'
 import { useClampWindowSize } from '../../hooks/use-clamp-window-size'
 import { getUserConfig } from '../../config/storage.mjs'
 import { visibleApiModesForConfig } from '../../popup/components/engine-options.mjs'
-import { engineSelectionLabel, getSelectionString } from '../../config/engine-selection.mjs'
 import {
-  isUsingChatgptWebModel,
-  isUsingDshHarnessModel,
-  isUsingGrokWebModel,
-  isUsingGeminiWebModel,
-} from '../../config/predicates.mjs'
-import { grokWebConversationUrl } from '../../config/grok-web.mjs'
-import { geminiWebConversationUrl } from '../../config/gemini-web.mjs'
+  engineSelectionLabel,
+  getSelectionString,
+  isUsingChatgptWebEngine as isUsingChatgptWebModel,
+  isUsingDshEngine as isUsingDshHarnessModel,
+  isUsingGrokWebEngine as isUsingGrokWebModel,
+  isUsingGeminiWebEngine as isUsingGeminiWebModel,
+} from '../../config/engine-selection.mjs'
 import { useTranslation } from 'react-i18next'
-import DeleteButton from '../DeleteButton'
 import { useConfig } from '../../hooks/use-config.mjs'
 import { useConversationRuntime } from '../../hooks/useConversationRuntime.mjs'
 import { createSession, updateSession } from '../../services/local-session.mjs'
@@ -49,25 +33,26 @@ import {
   saveGrokWebSessionSnapshot,
 } from '../../services/clients/grok-web/thread-state.mjs'
 import { CONVERSATION_CHAT_PORT, RuntimeMessage } from '../../protocol/messages.mjs'
-import {
-  cockpitHrefForSession,
-  buildQuestionAnswers,
-  decisionsAfterRespond,
-} from './dsh-decision-state.mjs'
-
-const logo = Browser.runtime.getURL('logo.png')
-
-// ConversationItemData now lives in ./conversation-item.mjs and is shared with
-// the useConversationRuntime hook.
+import { decisionsAfterRespond } from './dsh-decision-state.mjs'
 import { ConversationItemData } from './conversation-item.mjs'
+import { CardHeader } from './CardHeader.jsx'
+import { DshDecisionCard, DshWorkspacePicker } from './DshDecisionCard.jsx'
+
+const STATUS_BANNER_STYLE = {
+  margin: '4px 15px 0',
+  padding: '6px 10px',
+  borderRadius: '8px',
+  fontSize: '12px',
+  lineHeight: '1.45',
+  background: 'var(--secondary, #f6f8fb)',
+  border: '1px solid var(--border, #d7e0ea)',
+  color: 'var(--muted-foreground, #5b6470)',
+}
 
 function ConversationCard(props) {
   const { t } = useTranslation()
   const [port, setPort] = useState(() => Browser.runtime.connect({ name: CONVERSATION_CHAT_PORT }))
   const [triggered, setTriggered] = useState(!props.waitForTrigger)
-  // Conversation state machine lives in the runtime hook so it can be unit-
-  // tested without a browser. We alias its pieces to the local names the rest
-  // of this component already uses, to keep the diff mechanical.
   const {
     state: runtimeState,
     setSession,
@@ -80,7 +65,6 @@ function ConversationCard(props) {
   const session = runtimeState.session
   const isReady = runtimeState.isReady
   const setIsReady = runtimeActions.setIsReady
-  // conversationItemData <-> runtime items (aliased to minimize churn below).
   const conversationItemData = runtimeState.items
   const setConversationItemData = runtimeActions.setItems
   const dispatchInbound = runtimeActions.dispatchInbound
@@ -89,8 +73,6 @@ function ConversationCard(props) {
   const bodyRef = useRef(null)
   const [completeDraggable, setCompleteDraggable] = useState(false)
   const [apiModes, setApiModes] = useState([])
-  const [modelPickerOpen, setModelPickerOpen] = useState(false)
-  const [modelPickerQuery, setModelPickerQuery] = useState('')
   const [dshDecisions, setDshDecisions] = useState([])
   const [dshWorkspaces, setDshWorkspaces] = useState(null)
   const [workspaceReload, setWorkspaceReload] = useState(0)
@@ -101,8 +83,6 @@ function ConversationCard(props) {
   const activeRequestToken = useRef(null)
   const [dshStatus, setDshStatus] = useState('')
   const [engineMemoryNote, setEngineMemoryNote] = useState('')
-  const modelPickerRef = useRef(null)
-  const modelPickerInputRef = useRef(null)
 
   const config = useConfig()
 
@@ -110,6 +90,7 @@ function ConversationCard(props) {
     isUsingDshHarnessModel(session) &&
     ((!session.dshSessionId && !session.dshWorkspaceId) ||
       (session.dshEndpoint && session.dshEndpoint !== config.dshEndpoint))
+
   useEffect(() => {
     if (!needsDshWorkspace) return
     let disposed = false
@@ -296,7 +277,7 @@ function ConversationCard(props) {
     session.modelName,
     session.remoteBindingGeneration,
     props.readOnly,
-  ]) // workspace selection releases the first request
+  ])
 
   useLayoutEffect(() => {
     const selected = getSelectionString(session)
@@ -316,39 +297,6 @@ function ConversationCard(props) {
     session.modelName,
   ])
 
-  useEffect(() => {
-    if (!modelPickerOpen) return
-    const handleClickOutside = (event) => {
-      if (!modelPickerRef.current) return
-      if (!modelPickerRef.current.contains(event.target)) {
-        setModelPickerOpen(false)
-        setModelPickerQuery('')
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [modelPickerOpen])
-
-  useEffect(() => {
-    if (!modelPickerOpen) return
-    const id = setTimeout(() => modelPickerInputRef.current?.focus(), 0)
-    return () => clearTimeout(id)
-  }, [modelPickerOpen])
-
-  /**
-   * @param {string} value
-   * @param {boolean} appended
-   * @param {'question'|'answer'|'error'} newType
-   * @param {boolean} done
-   */
-  // updateAnswer + portMessageListener (now dispatchInbound) moved into
-  // useConversationRuntime. The inbound-message reducer is transport-agnostic;
-  // the port subscription effect below wires it to port.onMessage.
-
-  /**
-   * @param {Session|undefined} session
-   * @param {boolean|undefined} stop
-   */
   const postMessage = async ({ session, stop }) => {
     if (stop) {
       const requestToken = activeRequestToken.current
@@ -456,9 +404,7 @@ function ConversationCard(props) {
       if (props.disconnectOnUnmount) port.disconnect()
     }
   }, [port])
-  // dsh bridge messages ride the same port: decisions render as cards, the
-  // session binding (dshSessionId) is kept on the session; everything else
-  // goes to the runtime reducer.
+
   useEffect(() => {
     const listener = (msg) => {
       const activeToken = activeRequestToken.current
@@ -495,50 +441,13 @@ function ConversationCard(props) {
     }
   }, [port, dispatchInbound, setSession, props.persistedSession])
 
-  // Retry state machine lives in useConversationRuntime.buildRetry; it needs the
-  // transport `postMessage` to (re)send, which we inject here so the runtime
-  // stays transport-agnostic and unit-testable.
-  const getRetryFn = (session) => buildRetry(session, postMessage)
+  const getRetryFn = (s) => buildRetry(s, postMessage)
 
   const retryFn = useMemo(
     () => (props.readOnly || isUsingGeminiWebModel(session) ? null : getRetryFn(session)),
     [session, props.readOnly, props.persistedSession, props.question, port, buildRetry],
   )
 
-  const modelPickerOptions = useMemo(() => {
-    const opts = apiModes
-      .map((apiMode, index) => {
-        const modelName = apiMode.engineSelection || apiMode.itemName
-        const label = apiMode.displayName?.trim() || engineSelectionLabel(modelName, t)
-        return label ? { id: `mode-${index}`, modelName, apiMode: null, label } : null
-      })
-      .filter(Boolean)
-
-    const currentModelName = getSelectionString(session)
-    if (currentModelName && !opts.some((o) => o.modelName === currentModelName)) {
-      opts.unshift({
-        id: 'session-current',
-        modelName: currentModelName,
-        apiMode: null,
-        label: engineSelectionLabel(currentModelName, t),
-      })
-    }
-
-    return opts
-  }, [apiModes, session.apiMode, session.modelName, t])
-
-  const filteredModelPickerOptions = useMemo(() => {
-    const q = modelPickerQuery.trim().toLowerCase()
-    if (!q) return modelPickerOptions
-    return modelPickerOptions.filter((opt) => {
-      const label = (opt.label || '').toLowerCase()
-      const modelName = (opt.modelName || '').toLowerCase()
-      return label.includes(q) || modelName.includes(q)
-    })
-  }, [modelPickerOptions, modelPickerQuery])
-
-  // D-12: switching engines mid-conversation discloses the memory semantics
-  // in one line — never a blocking confirm.
   const showMemoryNote = (nextModelName) => {
     if (isUsingChatgptWebModel({ modelName: nextModelName }))
       setEngineMemoryNote(t('ChatGPT Web keeps the conversation server-side'))
@@ -593,8 +502,6 @@ function ConversationCard(props) {
         aiName: engineSelectionLabel(modelName, t),
       }
       showMemoryNote(modelName)
-      setModelPickerOpen(false)
-      setModelPickerQuery('')
       if (
         config.autoRegenAfterSwitchModel &&
         conversationItemData.length > 0 &&
@@ -618,450 +525,126 @@ function ConversationCard(props) {
     ],
   )
 
+  const handleClearConversation = async () => {
+    if (clearingConversation.current) return
+    clearingConversation.current = true
+    try {
+      await postMessage({ stop: true })
+      const newSession = clearSessionConversation(session)
+      if (props.persistedSession) await updateSession(newSession)
+      activeRequestToken.current = null
+      if (isUsingChatgptWebModel(session) && session.conversationId) {
+        Browser.runtime
+          .sendMessage({
+            type: RuntimeMessage.DeleteConversation,
+            data: { conversationId: session.conversationId },
+          })
+          .catch(() => {})
+      }
+      let cleanupFailed = false
+      await deleteChatgptWebSessionSnapshot(session.sessionId).catch(() => {
+        cleanupFailed = true
+      })
+      await deleteGrokWebSessionSnapshot(session.sessionId).catch(() => {
+        cleanupFailed = true
+      })
+      setConversationItemData(
+        cleanupFailed
+          ? [
+              new ConversationItemData(
+                'error',
+                t(
+                  'Conversation cleared, but saved provider state could not be removed. Clear again to retry cleanup.',
+                ),
+                true,
+              ),
+            ]
+          : [],
+      )
+      setSession(newSession)
+    } catch (error) {
+      props.onSaveError?.(error, session)
+      setConversationItemData((items) => [
+        ...items,
+        new ConversationItemData('error', error.message || String(error), true),
+      ])
+    } finally {
+      clearingConversation.current = false
+      setIsReady(true)
+    }
+  }
+
+  const handleStoreToPanel = () => {
+    const newSession = {
+      ...session,
+      sessionName: new Date().toLocaleString(),
+      autoClean: false,
+      sessionId: uuidv4(),
+    }
+    setSession(newSession)
+    createSession(newSession).then(() =>
+      Browser.runtime.sendMessage({
+        type: RuntimeMessage.OpenUrl,
+        data: {
+          url: Browser.runtime.getURL('IndependentPanel.html') + '?from=store',
+        },
+      }),
+    )
+  }
+
   return (
     <div className="gpt-inner">
       {needsDshWorkspace && (
-        <div role="status" className="p-3">
-          <label>
-            {t('DeepSeek Harness workspace')}
-            <select
-              value=""
-              disabled={!dshWorkspaces?.items?.length}
-              onChange={(event) => {
-                const workspaceId = event.target.value
-                if (!workspaceId) return
-                setSession((previous) => ({
-                  ...previous,
-                  dshSessionId: null,
-                  dshWorkspaceId: workspaceId,
-                  dshEndpoint: dshWorkspaces.endpoint,
-                }))
-              }}
-            >
-              <option value="">{t('Choose a workspace')}</option>
-              {(dshWorkspaces?.items || []).map((item) => (
-                <option key={item.workspaceId} value={item.workspaceId}>
-                  {item.title || item.path || item.workspaceId}
-                </option>
-              ))}
-            </select>
-          </label>
-          <p>
-            {t(
-              !dshWorkspaces
-                ? 'Loading workspaces...'
-                : dshWorkspaces.error ||
-                    (dshWorkspaces.items.length
-                      ? 'Your question will start after you choose a workspace.'
-                      : 'No workspace is available. Create one in the full client.'),
-            )}
-          </p>
-          <button onClick={() => setWorkspaceReload((value) => value + 1)}>{t('Retry')}</button>
-          <a href={Browser.runtime.getURL('dsh.html')} target="_blank" rel="noreferrer">
-            {t('Open full client')}
-          </a>
-        </div>
+        <DshWorkspacePicker
+          dshWorkspaces={dshWorkspaces}
+          onSelectWorkspace={(workspaceId, endpoint) => {
+            setSession((previous) => ({
+              ...previous,
+              dshSessionId: null,
+              dshWorkspaceId: workspaceId,
+              dshEndpoint: endpoint,
+            }))
+          }}
+          onReload={() => setWorkspaceReload((value) => value + 1)}
+        />
       )}
 
-      <div
-        className={
-          props.draggable ? `gpt-header${completeDraggable ? ' draggable' : ''}` : 'gpt-header'
-        }
-        style="user-select:none;"
-      >
-        <span
-          className="gpt-util-group"
-          style={{
-            padding: '0 0 0 4px',
-            ...(props.notClampSize ? {} : { flexGrow: 1 }),
-          }}
-        >
-          {props.closeable ? (
-            <button
-              type="button"
-              className="gpt-util-icon"
-              aria-label={t('Close the Window')}
-              title={t('Close the Window')}
-              onClick={() => {
-                port.disconnect()
-                if (props.onClose) props.onClose()
-              }}
-            >
-              <X size={16} />
-            </button>
-          ) : props.dockable ? (
-            <button
-              type="button"
-              className="gpt-util-icon"
-              aria-label={t('Pin the Window')}
-              title={t('Pin the Window')}
-              onClick={() => {
-                if (props.onDock) props.onDock()
-              }}
-            >
-              <Pin size={16} />
-            </button>
-          ) : (
-            <img src={logo} style="user-select:none;width:20px;height:20px;" />
-          )}
-          <div
-            ref={modelPickerRef}
-            style={{
-              position: 'relative',
-              ...(props.notClampSize ? {} : { width: 0, flexGrow: 1 }),
-            }}
-          >
-            <button
-              type="button"
-              className="normal-button"
-              style={{ width: '100%', justifyContent: 'space-between' }}
-              disabled={!isReady || props.readOnly}
-              aria-haspopup="listbox"
-              aria-expanded={modelPickerOpen}
-              title={!isReady ? t('Stop the current response before changing connection') : ''}
-              onClick={() => setModelPickerOpen((v) => !v)}
-            >
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {engineSelectionLabel(getSelectionString(session), t)}
-              </span>
-              <ChevronDown size={16} style={{ flexShrink: 0, opacity: 0.8 }} />
-            </button>
-
-            {modelPickerOpen && (
-              <div
-                style={{
-                  position: 'absolute',
-                  top: '100%',
-                  left: 0,
-                  marginTop: '6px',
-                  zIndex: 1000,
-                  minWidth: '260px',
-                  maxWidth: '420px',
-                  background: 'var(--popover)',
-                  border: '1px solid var(--border)',
-                  borderRadius: '0.75rem',
-                  overflow: 'hidden',
-                  boxShadow: 'var(--shadow-lg)',
-                }}
-              >
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    padding: '10px',
-                    borderBottom: '1px solid var(--border)',
-                    background: 'var(--card)',
-                  }}
-                >
-                  <Search size={16} style={{ opacity: 0.8 }} />
-                  <input
-                    ref={modelPickerInputRef}
-                    value={modelPickerQuery}
-                    onChange={(e) => setModelPickerQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.isComposing || e.keyCode === 229) return
-                      if (e.key === 'Escape') {
-                        e.preventDefault()
-                        setModelPickerOpen(false)
-                        setModelPickerQuery('')
-                        modelPickerRef.current?.querySelector('button.normal-button')?.focus()
-                      }
-                    }}
-                    aria-label={t('Search models')}
-                    placeholder={t('Search')}
-                    style={{
-                      width: '100%',
-                      height: '32px',
-                      border: '1px solid var(--border)',
-                      background: 'var(--input)',
-                      color: 'var(--foreground)',
-                      borderRadius: '0.5rem',
-                      padding: '0 10px',
-                      fontSize: '13px',
-                      outline: 'none',
-                    }}
-                  />
-                </div>
-
-                <div role="listbox" style={{ maxHeight: '300px', overflow: 'auto' }}>
-                  {filteredModelPickerOptions.length === 0 ? (
-                    <div
-                      style={{
-                        padding: '10px',
-                        fontSize: '12px',
-                        color: 'var(--muted-foreground)',
-                      }}
-                    >
-                      {t('No results')}
-                    </div>
-                  ) : (
-                    filteredModelPickerOptions.map((opt) => {
-                      const selected = getSelectionString(session) === opt.modelName
-                      return (
-                        <button
-                          type="button"
-                          role="option"
-                          aria-selected={selected}
-                          key={opt.id || opt.modelName}
-                          onClick={() => applyModelSelection(opt)}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: '10px',
-                            width: '100%',
-                            padding: '10px 12px',
-                            border: 'none',
-                            background: selected ? 'var(--secondary)' : 'transparent',
-                            color: 'var(--foreground)',
-                            cursor: 'pointer',
-                            textAlign: 'left',
-                            fontSize: '13px',
-                          }}
-                        >
-                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {opt.label}
-                          </span>
-                          {selected && (
-                            <Check size={16} style={{ flexShrink: 0, color: 'var(--primary)' }} />
-                          )}
-                        </button>
-                      )
-                    })
-                  )}
-                </div>
-                <p
-                  className="text-xs"
-                  style={{
-                    padding: '8px 10px',
-                    margin: 0,
-                    fontSize: '11.5px',
-                    lineHeight: '1.45',
-                    color: 'var(--muted-foreground)',
-                    borderTop: '1px solid var(--border)',
-                  }}
-                >
-                  {t(
-                    'Changing provider keeps this local transcript and starts a new remote conversation. API connections resend local history; web and agent connections receive only your next question. Models of the same provider keep their binding.',
-                  )}
-                  {config.autoRegenAfterSwitchModel && (
-                    <>
-                      {' '}
-                      <strong style={{ color: 'var(--foreground)' }}>
-                        {t('The last question will be sent immediately after selection.')}
-                      </strong>
-                    </>
-                  )}
-                </p>
-              </div>
-            )}
-          </div>
-        </span>
-        {props.draggable && !completeDraggable && (
-          <div className="draggable" style={{ flexGrow: 2, cursor: 'move' }} />
-        )}
-        <span
-          className="gpt-util-group"
-          style={{
-            padding: '0 4px 0 0',
-            justifyContent: 'flex-end',
-            flexGrow: props.draggable && !completeDraggable ? 0 : 1,
-          }}
-        >
-          {!config.disableWebModeHistory &&
-            session &&
-            session.conversationId &&
-            isUsingChatgptWebModel(session) && (
-              <a
-                title={t('Continue on official website')}
-                aria-label={t('Continue on official website')}
-                href={'https://chatgpt.com/c/' + session.conversationId}
-                target="_blank"
-                rel="nofollow noopener noreferrer"
-                className="gpt-util-icon"
-                style="color: inherit;"
-              >
-                <ExternalLink size={16} />
-              </a>
-            )}
-          {!config.disableWebModeHistory &&
-            session &&
-            session.conversationId &&
-            isUsingGrokWebModel(session) && (
-              <a
-                title={t('Continue on official website')}
-                href={grokWebConversationUrl(session.conversationId)}
-                target="_blank"
-                rel="nofollow noopener noreferrer"
-                className="gpt-util-icon"
-                style="color: inherit;"
-              >
-                <ExternalLink size={16} />
-              </a>
-            )}
-          {isUsingGeminiWebModel(session) && session.geminiWebTabId && (
-            <a
-              title={t('Inspect the existing Gemini result on its website')}
-              href={geminiWebConversationUrl(session)}
-              target="_blank"
-              rel="nofollow noopener noreferrer"
-              className="gpt-util-icon"
-              style="color: inherit;"
-            >
-              <ExternalLink size={16} />
-            </a>
-          )}
-          {!props.pageMode && (
-            <button
-              type="button"
-              className="gpt-util-icon"
-              aria-label={t('Float the Window')}
-              title={t('Float the Window')}
-              onClick={() => {
-                const position = { x: window.innerWidth / 2 - 300, y: window.innerHeight / 2 - 200 }
-                const toolbarContainer = createElementAtPosition(position.x, position.y)
-                toolbarContainer.className = 'chatgptbox-toolbar-container-not-queryable'
-                render(
-                  <FloatingToolbar
-                    session={session}
-                    selection=""
-                    container={toolbarContainer}
-                    closeable={true}
-                    triggered={true}
-                  />,
-                  toolbarContainer,
-                )
-              }}
-            >
-              <PanelRight size={16} />
-            </button>
-          )}
-          <DeleteButton
-            size={16}
-            text={t('Clear Conversation')}
-            onConfirm={async () => {
-              if (clearingConversation.current) return
-              clearingConversation.current = true
-              try {
-                await postMessage({ stop: true })
-                const newSession = clearSessionConversation(session)
-                if (props.persistedSession) await updateSession(newSession)
-                activeRequestToken.current = null
-                if (isUsingChatgptWebModel(session) && session.conversationId) {
-                  Browser.runtime
-                    .sendMessage({
-                      type: RuntimeMessage.DeleteConversation,
-                      data: {
-                        conversationId: session.conversationId,
-                      },
-                    })
-                    .catch(() => {})
-                }
-                let cleanupFailed = false
-                await deleteChatgptWebSessionSnapshot(session.sessionId).catch(() => {
-                  cleanupFailed = true
-                })
-                await deleteGrokWebSessionSnapshot(session.sessionId).catch(() => {
-                  cleanupFailed = true
-                })
-                setConversationItemData(
-                  cleanupFailed
-                    ? [
-                        new ConversationItemData(
-                          'error',
-                          t(
-                            'Conversation cleared, but saved provider state could not be removed. Clear again to retry cleanup.',
-                          ),
-                          true,
-                        ),
-                      ]
-                    : [],
-                )
-                setSession(newSession)
-              } catch (error) {
-                props.onSaveError?.(error, session)
-                setConversationItemData((items) => [
-                  ...items,
-                  new ConversationItemData('error', error.message || String(error), true),
-                ])
-              } finally {
-                clearingConversation.current = false
-                setIsReady(true)
-              }
-            }}
-          />
-          {!props.pageMode && (
-            <button
-              type="button"
-              aria-label={t('Store to Independent Conversation Page')}
-              title={t('Store to Independent Conversation Page')}
-              className="gpt-util-icon"
-              onClick={() => {
-                const newSession = {
-                  ...session,
-                  sessionName: new Date().toLocaleString(),
-                  autoClean: false,
-                  sessionId: uuidv4(),
-                }
-                setSession(newSession)
-                createSession(newSession).then(() =>
-                  Browser.runtime.sendMessage({
-                    type: RuntimeMessage.OpenUrl,
-                    data: {
-                      url: Browser.runtime.getURL('IndependentPanel.html') + '?from=store',
-                    },
-                  }),
-                )
-              }}
-            >
-              <Archive size={16} />
-            </button>
-          )}
-          {conversationItemData.length > 0 && (
-            <button
-              type="button"
-              aria-label={t('Jump to bottom')}
-              title={t('Jump to bottom')}
-              className="gpt-util-icon"
-              onClick={() => {
-                bodyRef.current.scrollTo({
-                  top: bodyRef.current.scrollHeight,
-                  behavior: 'smooth',
-                })
-              }}
-            >
-              <ArrowDown size={16} />
-            </button>
-          )}
-          <button
-            type="button"
-            aria-label={t('Save Conversation')}
-            title={t('Save Conversation')}
-            className="gpt-util-icon"
-            onClick={() => {
-              let output = ''
-              session.conversationRecords.forEach((data) => {
-                output += `${t('Question')}:\n\n${data.question}\n\n${t('Answer')}:\n\n${
-                  data.answer
-                }\n\n<hr/>\n\n`
-              })
-              const blob = new Blob([output], { type: 'text/plain;charset=utf-8' })
-              FileSaver.saveAs(blob, 'conversation.md')
-            }}
-          >
-            <Download size={16} />
-          </button>
-        </span>
-      </div>
+      <CardHeader
+        config={config}
+        session={session}
+        apiModes={apiModes}
+        isReady={isReady}
+        readOnly={props.readOnly}
+        draggable={props.draggable}
+        completeDraggable={completeDraggable}
+        closeable={props.closeable}
+        dockable={props.dockable}
+        notClampSize={props.notClampSize}
+        pageMode={props.pageMode}
+        hasMessages={conversationItemData.length > 0}
+        onClose={() => {
+          port.disconnect()
+          if (props.onClose) props.onClose()
+        }}
+        onDock={() => {
+          if (props.onDock) props.onDock()
+        }}
+        onSelectModel={applyModelSelection}
+        onClearConversation={handleClearConversation}
+        onStoreToPanel={handleStoreToPanel}
+        onJumpToBottom={() => {
+          bodyRef.current.scrollTo({
+            top: bodyRef.current.scrollHeight,
+            behavior: 'smooth',
+          })
+        }}
+      />
       <hr />
       <div
         ref={bodyRef}
         className="markdown-body"
         style={
-          props.notClampSize
-            ? { flexGrow: 1, overflow: 'auto' }
-            : props.draggable
+          props.notClampSize || props.draggable
             ? { flexGrow: 1, overflow: 'auto' }
             : { maxHeight: windowSize[1] * 0.55 + 'px', resize: 'vertical', overflow: 'auto' }
         }
@@ -1071,19 +654,7 @@ function ConversationCard(props) {
             props.renderAnswer?.(data, idx) || (
               <div key={idx}>
                 {data.type === 'answer' && data.outcome && data.outcome !== 'completed' && (
-                  <p
-                    role="status"
-                    style={{
-                      margin: '6px 14px 4px',
-                      padding: '6px 10px',
-                      borderRadius: '8px',
-                      fontSize: '12px',
-                      lineHeight: '1.45',
-                      background: 'var(--secondary, #f6f8fb)',
-                      border: '1px solid var(--border, #d7e0ea)',
-                      color: 'var(--muted-foreground, #5b6470)',
-                    }}
-                  >
+                  <p role="status" style={{ ...STATUS_BANNER_STYLE, margin: '6px 14px 4px' }}>
                     {t(
                       data.outcome === 'stopped'
                         ? 'Stopped waiting. Cancellation was requested; the remote task may still be running. This is partial content.'
@@ -1196,36 +767,12 @@ function ConversationCard(props) {
             </div>
           )}
           {dshStatus && (
-            <p
-              role="status"
-              style={{
-                margin: '4px 15px 0',
-                padding: '6px 10px',
-                borderRadius: '8px',
-                fontSize: '12px',
-                lineHeight: '1.45',
-                background: 'var(--secondary, #f6f8fb)',
-                border: '1px solid var(--border, #d7e0ea)',
-                color: 'var(--muted-foreground, #5b6470)',
-              }}
-            >
+            <p role="status" style={STATUS_BANNER_STYLE}>
               {t(dshStatus)}
             </p>
           )}
           {!isReady && isUsingDshHarnessModel(session) && (
-            <p
-              role="status"
-              style={{
-                margin: '4px 15px 0',
-                padding: '6px 10px',
-                borderRadius: '8px',
-                fontSize: '12px',
-                lineHeight: '1.45',
-                background: 'var(--secondary, #f6f8fb)',
-                border: '1px solid var(--border, #d7e0ea)',
-                color: 'var(--muted-foreground, #5b6470)',
-              }}
-            >
+            <p role="status" style={STATUS_BANNER_STYLE}>
               {t(
                 'Once submitted, Stop cancels the current shared harness session, including work from other clients. Close the window to stop watching only.',
               )}
@@ -1275,197 +822,6 @@ function ConversationCard(props) {
       )}
     </div>
   )
-}
-
-// Floating approval/question card (D-5): the floating window grows organs
-// for L3 engines — the loudest element on the surface while pending.
-function DshDecisionCard({ decision, onRespond, onCancelQuestion }) {
-  const { t } = useTranslation()
-  const [selected, setSelected] = useState({})
-  const [custom, setCustom] = useState({})
-  const amberBorder = '#d97706'
-  const amberButton = '#b45309'
-
-  if (decision.kind === 'approval') {
-    return (
-      <div
-        style={{
-          border: `1px solid ${amberBorder}`,
-          borderRadius: '8px',
-          padding: '10px 12px',
-          margin: '8px 0',
-          background: 'var(--card, #fff)',
-          color: 'var(--foreground, #1f2937)',
-        }}
-      >
-        <div style={{ fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>
-          <span style={{ color: amberBorder }}>⚠</span> {t('The agent is waiting for you')} ·{' '}
-          {decision.toolName}
-        </div>
-        <pre
-          style={{
-            margin: '0 0 8px',
-            padding: '8px',
-            maxHeight: '160px',
-            overflow: 'auto',
-            fontSize: '12px',
-            whiteSpace: 'pre-wrap',
-            background: 'var(--secondary, #f5f5f5)',
-            borderRadius: '6px',
-          }}
-        >
-          {decision.args || '(arguments not captured)'}
-        </pre>
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <button
-            type="button"
-            style={{
-              fontSize: '13px',
-              padding: '5px 12px',
-              borderRadius: '6px',
-              border: 'none',
-              background: amberButton,
-              color: '#fff',
-              cursor: 'pointer',
-            }}
-            onClick={() => onRespond(decision, 'allowed-once')}
-          >
-            {t('Allow once')}
-          </button>
-          <button
-            type="button"
-            style={{
-              fontSize: '13px',
-              padding: '5px 12px',
-              borderRadius: '6px',
-              border: '1px solid var(--border, #ddd)',
-              background: 'transparent',
-              color: 'var(--foreground, inherit)',
-              cursor: 'pointer',
-            }}
-            onClick={() => onRespond(decision, 'rejected')}
-          >
-            {t('Reject')}
-          </button>
-          <a
-            href={cockpitHrefForSession(Browser.runtime.getURL('dsh.html'), decision.sessionId)}
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{ fontSize: '12px', alignSelf: 'center', marginLeft: 'auto' }}
-          >
-            {t('Open DeepSeek Harness')}
-          </a>
-        </div>
-      </div>
-    )
-  }
-
-  const submit = () => {
-    onRespond(decision, buildQuestionAnswers(decision.questions, selected, custom))
-  }
-
-  return (
-    <div
-      style={{
-        border: `1px solid ${amberBorder}`,
-        borderRadius: '8px',
-        padding: '10px 12px',
-        margin: '8px 0',
-        background: 'var(--card, #fff)',
-        color: 'var(--foreground, #1f2937)',
-      }}
-    >
-      <div style={{ fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>
-        <span style={{ color: amberBorder }}>?</span> {t('The agent is asking')}
-      </div>
-      {(decision.questions || []).map((question) => (
-        <div key={question.id} style={{ marginBottom: '6px' }}>
-          {question.header && (
-            <p style={{ fontSize: '12px', margin: '0 0 2px' }}>{question.header}</p>
-          )}
-          <p style={{ fontSize: '13px', margin: '0 0 4px' }}>{question.question}</p>
-          {question.options && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-              {question.options.map((option) => {
-                const picked = (selected[question.id] || []).includes(option.label)
-                return (
-                  <label key={option.label} style={{ fontSize: '13px', cursor: 'pointer' }}>
-                    <input
-                      type={question.multiSelect ? 'checkbox' : 'radio'}
-                      name={`fw-q-${decision.rpcId}-${question.id}`}
-                      checked={picked}
-                      onChange={() =>
-                        setSelected((prev) => {
-                          const current = prev[question.id] || []
-                          if (question.multiSelect) {
-                            return {
-                              ...prev,
-                              [question.id]: picked
-                                ? current.filter((label) => label !== option.label)
-                                : [...current, option.label],
-                            }
-                          }
-                          return { ...prev, [question.id]: [option.label] }
-                        })
-                      }
-                    />{' '}
-                    {option.label}
-                  </label>
-                )
-              })}
-            </div>
-          )}
-          {!question.options && (
-            <textarea
-              rows={2}
-              style={{ width: '100%', fontSize: '13px', boxSizing: 'border-box' }}
-              placeholder={t('Type your answer…')}
-              value={custom[question.id] || ''}
-              onChange={(e) => setCustom((prev) => ({ ...prev, [question.id]: e.target.value }))}
-            />
-          )}
-        </div>
-      ))}
-      <div style={{ display: 'flex', gap: '8px' }}>
-        <button
-          type="button"
-          style={{
-            fontSize: '13px',
-            padding: '5px 12px',
-            borderRadius: '6px',
-            border: 'none',
-            background: amberButton,
-            color: '#fff',
-            cursor: 'pointer',
-          }}
-          onClick={submit}
-        >
-          {t('Submit')}
-        </button>
-        <button
-          type="button"
-          style={{
-            fontSize: '13px',
-            padding: '5px 12px',
-            borderRadius: '6px',
-            border: '1px solid var(--border, #ddd)',
-            background: 'transparent',
-            color: 'var(--foreground, inherit)',
-            cursor: 'pointer',
-          }}
-          onClick={() => onCancelQuestion(decision)}
-        >
-          {t('Dismiss')}
-        </button>
-      </div>
-    </div>
-  )
-}
-
-DshDecisionCard.propTypes = {
-  decision: PropTypes.object.isRequired,
-  onRespond: PropTypes.func.isRequired,
-  onCancelQuestion: PropTypes.func.isRequired,
 }
 
 ConversationCard.propTypes = {

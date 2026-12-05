@@ -131,12 +131,16 @@ describe('grok thread snapshots', () => {
       new URL('../src/components/ConversationCard/index.jsx', import.meta.url),
       'utf8',
     )
+    const headerSrc = readFileSync(
+      new URL('../src/components/ConversationCard/CardHeader.jsx', import.meta.url),
+      'utf8',
+    )
     expect(src).toContain('restoreGrokWebSessionOnto')
     expect(src).toContain('isUsingGrokWebModel')
     expect(src).toMatch(
       /isUsingGrokWebModel\(session\)[\s\S]{0,180}conversationId && session\.previousResponseID/,
     )
     expect(src).toMatch(/if \(!session\.conversationId \|\| !session\.previousResponseID\) return/)
-    expect(src).toMatch(/grokWebConversationUrl\(session\.conversationId\)/)
+    expect(headerSrc).toMatch(/grokWebConversationUrl\(session\.conversationId\)/)
   })
 })

@@ -1,0 +1,168 @@
+/*
+ * ChatGPTBox Content Script Styles
+ * IMPORTANT: This file is injected into all web pages.
+ * DO NOT include Tailwind preflight or global body styles here.
+ * All styles must be scoped to .chatgptbox-* classes.
+ */
+
+/* ============================================
+   Container Scoping - Reset and define variables
+   IMPORTANT: all:initial must come BEFORE CSS variable definitions
+   ============================================ */
+
+.chatgptbox-container,
+#chatgptbox-container,
+.chatgptbox-selection-window,
+.chatgptbox-toolbar-container,
+.chatgptbox-toolbar-container-not-queryable {
+  /* Reset all inherited styles first */
+  all: initial;
+  display: block;
+
+  /* Direction A light-first defaults — Define CSS variables AFTER all:initial */
+  --background: #eef3f8;
+  --foreground: #1c2024;
+  --card: #ffffff;
+  --card-foreground: #1c2024;
+  --popover: #ffffff;
+  --popover-foreground: #1c2024;
+  --primary: #0071e3;
+  --primary-foreground: #ffffff;
+  --secondary: #f6f8fb;
+  --secondary-foreground: #2e343b;
+  --muted: #e6edf5;
+  --muted-foreground: #5b6470;
+  --accent: #e6f2ff;
+  --accent-foreground: #0058b0;
+  --destructive: #ce2c31;
+  --destructive-foreground: #ffffff;
+  --border: #d7e0ea;
+  --input: #ffffff;
+  --ring: #0071e3;
+  --radius: 12px;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 12px 28px rgba(15, 23, 42, 0.12);
+  --shadow-xl: 0 20px 44px rgba(15, 23, 42, 0.16);
+
+  /* Code theme (default: GitHub Light) */
+  --code-bg: #f6f8fa;
+  --code-text: #24292f;
+  --code-keyword: #cf222e;
+  --code-string: #0a3069;
+  --code-comment: #6e7781;
+  --code-function: #8250df;
+
+  /* Base styles */
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB',
+    'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.55;
+  box-sizing: border-box;
+  direction: ltr;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  color: var(--foreground);
+}
+
+[data-theme='dark'] .chatgptbox-container,
+[data-theme='dark'] #chatgptbox-container,
+[data-theme='dark'] .chatgptbox-selection-window,
+[data-theme='dark'] .chatgptbox-toolbar-container,
+[data-theme='dark'] .chatgptbox-toolbar-container-not-queryable,
+.chatgptbox-container[data-theme='dark'],
+#chatgptbox-container[data-theme='dark'],
+.chatgptbox-selection-window[data-theme='dark'],
+.chatgptbox-toolbar-container[data-theme='dark'],
+.chatgptbox-toolbar-container-not-queryable[data-theme='dark'] {
+  --background: #111315;
+  --foreground: #eef2f6;
+  --card: #181a1f;
+  --card-foreground: #eef2f6;
+  --popover: #1e2128;
+  --popover-foreground: #eef2f6;
+  --primary: #3b9eff;
+  --primary-foreground: #09131f;
+  --secondary: #22252b;
+  --secondary-foreground: #d8dee6;
+  --muted: #22252b;
+  --muted-foreground: #9aa3b2;
+  --accent: #172a40;
+  --accent-foreground: #8cc4ff;
+  --destructive: #e5484d;
+  --destructive-foreground: #ffffff;
+  --border: #2c313a;
+  --input: #1e2128;
+  --ring: #3b9eff;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.42);
+  --shadow-lg: 0 12px 28px rgba(0, 0, 0, 0.52);
+  --shadow-xl: 0 20px 44px rgba(0, 0, 0, 0.62);
+
+  /* Code theme (default: GitHub Dark) */
+  --code-bg: #0d1117;
+  --code-text: #c9d1d9;
+  --code-keyword: #ff7b72;
+  --code-string: #a5d6ff;
+  --code-comment: #8b949e;
+  --code-function: #d2a8ff;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme='auto'] .chatgptbox-container,
+  [data-theme='auto'] #chatgptbox-container,
+  [data-theme='auto'] .chatgptbox-selection-window,
+  [data-theme='auto'] .chatgptbox-toolbar-container,
+  [data-theme='auto'] .chatgptbox-toolbar-container-not-queryable,
+  .chatgptbox-container[data-theme='auto'],
+  #chatgptbox-container[data-theme='auto'],
+  .chatgptbox-selection-window[data-theme='auto'],
+  .chatgptbox-toolbar-container[data-theme='auto'],
+  .chatgptbox-toolbar-container-not-queryable[data-theme='auto'] {
+    --background: #111315;
+    --foreground: #eef2f6;
+    --card: #181a1f;
+    --card-foreground: #eef2f6;
+    --popover: #1e2128;
+    --popover-foreground: #eef2f6;
+    --primary: #3b9eff;
+    --primary-foreground: #09131f;
+    --secondary: #22252b;
+    --secondary-foreground: #d8dee6;
+    --muted: #22252b;
+    --muted-foreground: #9aa3b2;
+    --accent: #172a40;
+    --accent-foreground: #8cc4ff;
+    --destructive: #e5484d;
+    --destructive-foreground: #ffffff;
+    --border: #2c313a;
+    --input: #1e2128;
+    --ring: #3b9eff;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32);
+    --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.42);
+    --shadow-lg: 0 12px 28px rgba(0, 0, 0, 0.52);
+    --shadow-xl: 0 20px 44px rgba(0, 0, 0, 0.62);
+
+    /* Code theme (default: GitHub Dark) */
+    --code-bg: #0d1117;
+    --code-text: #c9d1d9;
+    --code-keyword: #ff7b72;
+    --code-string: #a5d6ff;
+    --code-comment: #8b949e;
+    --code-function: #d2a8ff;
+  }
+}
+
+.chatgptbox-container *,
+#chatgptbox-container *,
+.chatgptbox-selection-window *,
+.chatgptbox-toolbar-container *,
+.chatgptbox-toolbar-container-not-queryable * {
+  box-sizing: border-box;
+}
+
+.chatgptbox-selection-window,
+.chatgptbox-toolbar-container,
+.chatgptbox-toolbar-container-not-queryable {
+  z-index: 2147483647;
+}

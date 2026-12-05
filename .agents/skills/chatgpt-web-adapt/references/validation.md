@@ -6,15 +6,15 @@
 
 | 问题                   | 优先检查                                                                                                                                                   |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 账号模型、默认、强度   | `src/config/limits.mjs`、`src/config/models.mjs`、`src/config/migrations.mjs`、`src/services/clients/chatgpt-web/catalog.mjs`、`thinking.mjs`              |
+| 账号模型、默认、强度   | `src/config/limits.mjs`、`src/config/chatgpt-web-models.mjs`、`src/config/migrations.mjs`、`src/services/clients/chatgpt-web/catalog.mjs`、`thinking.mjs` |
 | UI 默认与请求转发      | `src/popup/components/ChatgptWebSettingsSection.jsx`、`src/content-script/chatgpt-proxy-entry.mjs`、`src/background/providers/chatgpt-web.mjs`、`src/background/chatgpt-proxy-service.mjs` |
-| common run 与原生消息身份 | `src/engines/adapters.mjs`、`src/engines/runtime.mjs`；`tests/engine-adapters.test.mjs` 检查 UUID、append、原 run 不重发及精确恢复 |
-| 请求与原生运行时       | `src/services/clients/chatgpt-web/client.mjs`、`request-wire.mjs`、`page-integrity.mjs`、`page-transport.mjs`、`src/background/chatgpt-page-integrity.mjs` |
+| common run 与原生消息身份 | `src/engines/adapters.mjs`、`src/engines/execution-sink.mjs`、`src/engines/runtime.mjs`；`tests/engine-adapters.test.mjs` 检查 UUID、append、原 run 不重发及精确恢复 |
+| 请求与原生运行时       | `src/services/clients/chatgpt-web/client.mjs`、`client-{debug,model-policy,websocket,poll-resume}.mjs`、`request-wire.mjs`、`page-integrity.mjs`、`page-transport.mjs`、`src/background/chatgpt-page-integrity.mjs` |
 | 职责识别、版本映射     | `runtime-inspection.mjs`、`runtime-capabilities.mjs`（上述客户端目录）、`resources/chatgpt-web/integrity/runtime-contracts.json`                           |
 | 首流、续传、终态       | `resume-delta.mjs`、`stream-handoff.mjs`、`conversation-state.mjs`、`turn-status.mjs`、`response-diagnostics.mjs`（上述客户端目录）                        |
 | 列表、标题、详情缓存   | `conversation-cache.mjs`、`conversation-hydrate.mjs`、`conversation-hydrate-policy.mjs`、`conversation-sync-policy.mjs`（上述客户端目录）                  |
 | 原生可视化和渲染       | `src/services/clients/chatgpt-web/genui*.mjs`、`src/components/MarkdownRender/`（两种构建均检查）                                                           |
-| 网关、桥接、发送账本   | `scripts/api-server.mjs`、`scripts/lib/chatgpt-write-operations.mjs`、`src/pages/ApiServer/`                                                               |
+| 网关、桥接、发送账本   | `scripts/api-server.mjs`、`scripts/lib/gateway-*.mjs`、`scripts/lib/chatgpt-write-operations.mjs`、`src/pages/ApiServer/`                                  |
 | Drafts 列表、Get、Send | `docs/drafts/scripts/action-1-list-conversations.js`、`action-2-open-checked-conversation.js`、`action-3-send-waiting-reply.js`                            |
 | 构建和安装             | `build.mjs`、`scripts/build-extension.mjs`                                                                                                                 |
 

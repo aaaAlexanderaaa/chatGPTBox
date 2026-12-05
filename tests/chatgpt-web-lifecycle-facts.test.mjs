@@ -529,11 +529,11 @@ describe('lifecycle claims — current behavior', () => {
 
 describe('lifecycle claims — source facts', () => {
   const clientSource = fs.readFileSync(
-    new URL('../src/services/clients/chatgpt-web/client.mjs', import.meta.url),
+    new URL('../src/services/clients/chatgpt-web/client-poll-resume.mjs', import.meta.url),
     'utf8',
   )
-  const gatewaySource = fs.readFileSync(
-    new URL('../scripts/api-server.mjs', import.meta.url),
+  const chatgptRoutesSource = fs.readFileSync(
+    new URL('../scripts/lib/gateway-chatgpt-routes.mjs', import.meta.url),
     'utf8',
   )
 
@@ -551,9 +551,9 @@ describe('lifecycle claims — source facts', () => {
   })
 
   it('rejects an empty ChatGPT create query before opening an idempotency record', () => {
-    const start = gatewaySource.indexOf('async function handleChatgptConversationCreate')
-    const end = gatewaySource.indexOf('async function handleChatgptConversationGet')
-    const handler = gatewaySource.slice(start, end)
+    const start = chatgptRoutesSource.indexOf('async function handleChatgptConversationCreate')
+    const end = chatgptRoutesSource.indexOf('async function handleChatgptConversationGet')
+    const handler = chatgptRoutesSource.slice(start, end)
     expect(handler.indexOf('query is required')).toBeGreaterThan(-1)
     expect(handler.indexOf('query is required')).toBeLessThan(
       handler.indexOf('beginWriteOperation'),
@@ -562,9 +562,8 @@ describe('lifecycle claims — source facts', () => {
   })
 
   it('rejects an empty ChatGPT follow-up query before opening an idempotency record', () => {
-    const start = gatewaySource.indexOf('async function handleChatgptConversationMessage')
-    const end = gatewaySource.indexOf('async function handleGrokConversationList')
-    const handler = gatewaySource.slice(start, end)
+    const start = chatgptRoutesSource.indexOf('async function handleChatgptConversationMessage')
+    const handler = chatgptRoutesSource.slice(start)
     expect(handler.indexOf('query is required')).toBeGreaterThan(-1)
     expect(handler.indexOf('query is required')).toBeLessThan(
       handler.indexOf('beginWriteOperation'),

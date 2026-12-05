@@ -92,9 +92,9 @@ beforeEach(async () => {
   })
   Browser.runtime.getPlatformInfo = vi.fn(async () => ({ os: 'controlled' }))
   review = vi.spyOn(service, 'review').mockResolvedValue({ ok: true, ready: true, hold: false })
-  run = vi.spyOn(service, 'run').mockImplementation(async ({ session, port }) => {
-    port.postMessage({ accepted: true, started: true, session })
-    port.postMessage({
+  run = vi.spyOn(service, 'run').mockImplementation(async ({ session, channel }) => {
+    channel.emit({ accepted: true, started: true, session })
+    channel.emit({
       done: true,
       outcome: 'completed',
       answer: '<p>Controlled final answer</p>',

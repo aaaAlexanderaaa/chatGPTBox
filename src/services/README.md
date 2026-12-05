@@ -36,16 +36,18 @@ client-side logic (auth, websocket lifecycle, request signing):
 |---------------------------|-----------------------------|
 | `clients/chatgpt-web/`    | `apis/chatgpt-web.mjs`      |
 | `clients/grok-web/`       | `apis/grok-web.mjs`         |
-| `clients/gemini-web/`     | `background/gemini-web-service.mjs` via `apis/gemini-web.mjs` |
+| `clients/gemini-web/`     | `background/gemini-web-service.mjs` (and split `gemini-web-{journal,tabs,history,maintenance}.mjs`) |
 
 The rule of thumb: if it can be expressed as plain HTTP/SSE, put it in `apis/`.
 If it needs websockets, complex state, or a hand-rolled protocol, extract a
 client and have the apis/ file consume it. `apis/chatgpt-web.mjs` follows this
 pattern: it is a thin re-export adapter, while the websocket transport,
 conversation state, caching, and history-transfer logic lives in
-`clients/chatgpt-web/` (`client.mjs`, `conversation-api.mjs`,
-`conversation-cache.mjs`, `conversation-state.mjs`, `websocket-state.mjs`,
-`thread-state.mjs`, `history-transfer.mjs`, `thinking.mjs`).
+`clients/chatgpt-web/` (`client.mjs`, `client-debug.mjs`,
+`client-model-policy.mjs`, `client-websocket.mjs`, `client-poll-resume.mjs`,
+`conversation-api.mjs`, `conversation-cache.mjs`, `conversation-state.mjs`,
+`websocket-state.mjs`, `thread-state.mjs`, `history-transfer.mjs`,
+`thinking.mjs`).
 
 Gemini Web's MAIN operation is serialized into its dedicated native document;
 the background service owns submission, account/tab bindings and the durable

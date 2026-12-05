@@ -7,7 +7,8 @@ import {
 
 const GROK_COOKIE_URL = 'https://grok.com/'
 
-export async function generateAnswersWithGrokWebApi({ port, session, config }, deps = {}) {
+export async function generateAnswersWithGrokWebApi({ channel, port, session, config }, deps = {}) {
+  const sink = channel || port
   if (config.grokWebSignedIn !== true) {
     const getCookies = deps.getCookies || (() => Browser.cookies.getAll({ url: GROK_COOKIE_URL }))
     const cookies = await getCookies().catch(() => [])
@@ -18,7 +19,7 @@ export async function generateAnswersWithGrokWebApi({ port, session, config }, d
     }
   }
 
-  const release = acquireGrokWebSessionLock(session, port)
+  const release = acquireGrokWebSessionLock(session, sink)
   if (release === null) return
 
   const send = deps.sendGrokProxyRequest || sendGrokProxyRequest
@@ -27,8 +28,10 @@ export async function generateAnswersWithGrokWebApi({ port, session, config }, d
     if (!tab?.id) {
       throw new Error('Unable to open a dedicated Grok proxy tab')
     }
-    await send(tab.id, session, port, deps)
+    await send(tab.id, session, sink, deps)
   } finally {
     release()
   }
 }
+
+export const runGrokWebTransport = generateAnswersWithGrokWebApi

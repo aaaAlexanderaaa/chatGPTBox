@@ -2,7 +2,10 @@ import {
   CHATGPT_WEB_DEFAULT_MODEL_SLUG,
   CHATGPT_WEB_DEFAULT_THINKING_EFFORT,
 } from '../config/limits.mjs'
-import { chatgptWebChatModelKeys, chatgptWebWorkModelKeys, Models } from '../config/models.mjs'
+import {
+  CHATGPT_WEB_CHAT_SLUGS,
+  CHATGPT_WEB_MODEL_LABELS,
+} from '../config/chatgpt-web-models.mjs'
 import {
   nativeChatgptConfig,
   normalizeNativeModelLockEffort,
@@ -20,19 +23,7 @@ import { isNativeChatgptPage, isNativeChatgptUrl } from './editor.mjs'
 export const MODEL_LOCK_URL_ATTEMPT_KEY = 'chatgptbox:native-model-lock-url-attempt'
 export const MODEL_LOCK_URL_ATTEMPT_TTL_MS = 15000
 
-const KNOWN_MODEL_LABEL_BY_SLUG = (() => {
-  const map = new Map()
-  for (const key of [...chatgptWebChatModelKeys, ...chatgptWebWorkModelKeys]) {
-    const entry = Models[key]
-    if (!entry?.value) continue
-    const cleaned = String(entry.desc || '')
-      .replace(/^ChatGPT \(Web,\s*/i, '')
-      .replace(/\)$/, '')
-      .trim()
-    if (cleaned) map.set(entry.value.toLowerCase(), cleaned)
-  }
-  return map
-})()
+const KNOWN_MODEL_LABEL_BY_SLUG = CHATGPT_WEB_MODEL_LABELS
 
 export function isNewChatgptChatUrl(value) {
   let url
@@ -167,9 +158,7 @@ export function listSelectableChatgptModels(config = {}, catalogMeta = null) {
   const accountModels = Array.isArray(config?.chatgptWebAccountModels)
     ? config.chatgptWebAccountModels.map(normalizeNativeModelLockSlug).filter(Boolean)
     : []
-  const fallbackChatSlugs = chatgptWebChatModelKeys
-    .map((key) => normalizeNativeModelLockSlug(Models[key]?.value))
-    .filter(Boolean)
+  const fallbackChatSlugs = CHATGPT_WEB_CHAT_SLUGS.map(normalizeNativeModelLockSlug).filter(Boolean)
   const effective = resolveEffectiveModelLock(config, catalogMeta)
   const ordered = []
   const seen = new Set()

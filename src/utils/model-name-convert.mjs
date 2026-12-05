@@ -1,51 +1,42 @@
-import { AlwaysCustomGroups, ModelGroups, Models } from '../config/models.mjs'
+import { LEGACY_CHATGPT_WEB_KEY_TO_SLUG } from '../config/chatgpt-web-models.mjs'
+import { GROK_WEB_SLUGS } from '../config/grok-web.mjs'
 import { getSelectionString, parseEngineSelection } from '../config/engine-selection.mjs'
+
+const ALWAYS_CUSTOM_GROUPS = new Set([
+  'ollamaApiModelKeys',
+  'customApiModelKeys',
+  'azureOpenAiApiModelKeys',
+])
 
 export function modelNameToDesc(modelName, t, extraCustomModelName = '') {
   if (!t) t = (x) => x
   const parsed = parseEngineSelection(modelName)
   if (parsed) return modelName
-  if (modelName in Models) {
-    const desc = t(Models[modelName].desc)
-    if (modelName === 'customModel' && extraCustomModelName)
-      return `${desc} (${extraCustomModelName})`
-    return desc
+  if (modelName === 'customModel' && extraCustomModelName) {
+    return `${t('Custom Model')} (${extraCustomModelName})`
   }
-
-  let desc = modelName
-  if (isCustomModelName(modelName)) {
-    const presetPart = modelNameToPresetPart(modelName)
-    const customPart = modelNameToCustomPart(modelName)
-    if (presetPart in Models) {
-      desc = `${t(Models[presetPart].desc)} (${customPart})`
-    } else if (presetPart in ModelGroups) {
-      desc = `${t(ModelGroups[presetPart].desc)} (${customPart})`
-    }
-  }
-  return desc
+  return modelName || ''
 }
 
 export function modelNameToPresetPart(modelName) {
   if (isCustomModelName(modelName)) {
     return modelName.split('-')[0]
-  } else {
-    return modelName
   }
+  return modelName
 }
 
 export function modelNameToCustomPart(modelName) {
   if (isCustomModelName(modelName)) {
     return modelName.substring(modelName.indexOf('-') + 1)
-  } else {
-    return modelName
   }
+  return modelName
 }
 
 export function modelNameToValue(modelName) {
   const parsed = parseEngineSelection(modelName)
   if (parsed) return parsed.modelId
-  if (modelName in Models) return Models[modelName].value
-
+  if (LEGACY_CHATGPT_WEB_KEY_TO_SLUG[modelName]) return LEGACY_CHATGPT_WEB_KEY_TO_SLUG[modelName]
+  if (GROK_WEB_SLUGS[modelName]) return GROK_WEB_SLUGS[modelName]
   return modelNameToCustomPart(modelName)
 }
 
@@ -57,143 +48,27 @@ export function isCustomModelName(modelName) {
   return modelName ? modelName.includes('-') : false
 }
 
-export function modelNameToApiMode(modelName) {
-  const presetPart = modelNameToPresetPart(modelName)
-  const found = getModelNameGroup(presetPart)
-  if (found) {
-    const [groupName] = found
-    const isCustom = isCustomModelName(modelName)
-    let customName = ''
-    if (isCustom) customName = modelNameToCustomPart(modelName)
-    return {
-      groupName,
-      itemName: presetPart,
-      isCustom,
-      displayName: '',
-      customName,
-      customUrl: '',
-      apiKey: '',
-      active: true,
-    }
-  }
-}
-
 export function apiModeToModelName(apiMode) {
-  if (AlwaysCustomGroups.includes(apiMode.groupName))
-    return apiMode.groupName + '-' + apiMode.customName
-
+  if (!apiMode || typeof apiMode !== 'object') return ''
+  if (typeof apiMode.engineSelection === 'string' && apiMode.engineSelection) {
+    return apiMode.engineSelection
+  }
+  if (ALWAYS_CUSTOM_GROUPS.has(apiMode.groupName)) {
+    return `${apiMode.groupName}-${apiMode.customName}`
+  }
   if (apiMode.isCustom) {
-    if (apiMode.itemName === 'custom') return apiMode.groupName + '-' + apiMode.customName
-    return apiMode.itemName + '-' + apiMode.customName
+    if (apiMode.itemName === 'custom') return `${apiMode.groupName}-${apiMode.customName}`
+    return `${apiMode.itemName}-${apiMode.customName}`
   }
-
-  return apiMode.itemName
-}
-
-export function getApiModesFromConfig(config, onlyActive) {
-  const stringApiModes = config.customApiModes
-    .map((apiMode) => {
-      if (onlyActive) {
-        if (apiMode.active) return apiModeToModelName(apiMode)
-      } else return apiModeToModelName(apiMode)
-      return false
-    })
-    .filter((apiMode) => apiMode)
-  const originalApiModes = (config.activeApiModes || [])
-    .map((modelName) => {
-      // 'customModel' is always active
-      if (stringApiModes.includes(modelName) || modelName === 'customModel') {
-        return
-      }
-      if (modelName === 'azureOpenAi') modelName += '-' + config.azureDeploymentName
-      if (modelName === 'ollama' || modelName === 'ollamaModel')
-        modelName += '-' + (config.ollamaModelName || config.ollamaModel)
-      return modelNameToApiMode(modelName)
-    })
-    .filter((apiMode) => apiMode)
-  return [
-    ...originalApiModes,
-    ...config.customApiModes.filter((apiMode) => (onlyActive ? apiMode.active : true)),
-  ]
-}
-
-export function getApiModesStringArrayFromConfig(config, onlyActive) {
-  return getApiModesFromConfig(config, onlyActive).map(apiModeToModelName)
-}
-
-function normalizeApiModeForCompare(apiMode) {
-  if (!apiMode || typeof apiMode !== 'object') return null
-  const normalizeString = (value) => (typeof value === 'string' ? value.trim() : '')
-  return {
-    groupName: normalizeString(apiMode.groupName),
-    itemName: normalizeString(apiMode.itemName),
-    isCustom: apiMode.isCustom === true,
-    customName: normalizeString(apiMode.customName),
-    customUrl: normalizeString(apiMode.customUrl),
-    apiKey: normalizeString(apiMode.apiKey),
-  }
-}
-
-export function isApiModeSelected(apiMode, configOrSession) {
-  if (configOrSession.apiMode) {
-    const selected = normalizeApiModeForCompare(configOrSession.apiMode)
-    const candidate = normalizeApiModeForCompare(apiMode)
-    if (!selected || !candidate) return false
-    return JSON.stringify(selected) === JSON.stringify(candidate)
-  }
-  return configOrSession.modelName === apiModeToModelName(apiMode)
-}
-
-// also match custom modelName, e.g. when modelName is bingFree4, configOrSession model is bingFree4-fast, it returns true
-export function isUsingModelName(modelName, configOrSession) {
-  let configOrSessionModelName = configOrSession.apiMode
-    ? apiModeToModelName(configOrSession.apiMode)
-    : configOrSession.modelName
-  if (modelName === configOrSessionModelName) {
-    return true
-  }
-
-  if (isCustomModelName(configOrSessionModelName)) {
-    const presetPart = modelNameToPresetPart(configOrSessionModelName)
-    if (presetPart in Models) configOrSessionModelName = presetPart
-    else if (presetPart in ModelGroups) configOrSessionModelName = ModelGroups[presetPart].value[0]
-  }
-  return configOrSessionModelName === modelName
-}
-
-export function getModelNameGroup(modelName) {
-  const presetPart = modelNameToPresetPart(modelName)
-  return (
-    Object.entries(ModelGroups).find(([k]) => presetPart === k) ||
-    Object.entries(ModelGroups).find(([, g]) => g.value.includes(presetPart))
-  )
-}
-
-export function getApiModeGroup(apiMode) {
-  return getModelNameGroup(apiModeToModelName(apiMode))
-}
-
-export function isInApiModeGroup(apiModeGroup, configOrSession) {
-  let foundGroup
-  if (configOrSession.apiMode) foundGroup = getApiModeGroup(configOrSession.apiMode)
-  else foundGroup = getModelNameGroup(configOrSession.modelName)
-
-  if (!foundGroup) return false
-  const [, { value: groupValue }] = foundGroup
-  return groupValue === apiModeGroup
+  return apiMode.itemName || ''
 }
 
 export function isUsingReasoningModel(configOrSession) {
   const modelValue = getModelValue(configOrSession)
   if (!modelValue || typeof modelValue !== 'string') return false
 
-  // Normalize model value to handle potential whitespace
   const normalizedModelValue = modelValue.trim().toLowerCase()
 
-  // Match o1, o3, or o4 models with optional standard OpenAI suffixes
-  // Uses word boundaries to prevent false positives like o10, o30, o40
-  // Allows: o1, o1-preview, o1-mini, o3, o3-mini, o4, o4-mini, etc.
-  // Prevents: o10, o30, o40, o1x, o3x, o4x, and other invalid patterns
   if (
     /^o[134](?:$|-(?:preview|mini|turbo|instruct|nano|small|medium|large))$/.test(
       normalizedModelValue,
@@ -202,9 +77,6 @@ export function isUsingReasoningModel(configOrSession) {
     return true
   }
 
-  // Match gpt-5* pattern but exclude gpt-5-chat-* variants
-  // Allows: gpt-5, gpt-5-mini, gpt-5-nano, gpt-5-preview, gpt-5-turbo
-  // Prevents: gpt-5-chat-latest, gpt-5-chat, etc.
   if (normalizedModelValue.startsWith('gpt-5') && !normalizedModelValue.startsWith('gpt-5-chat')) {
     return true
   }

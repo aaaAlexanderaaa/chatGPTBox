@@ -1,0 +1,380 @@
+/* ============================================
+   Chat Container
+   ============================================ */
+
+.chatgptbox-container,
+#chatgptbox-container {
+  width: 100%;
+  flex-basis: 0;
+  flex-grow: 1;
+  margin-bottom: 20px;
+}
+
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .gpt-inner {
+  height: 100%;
+  display: flex;
+  position: relative;
+  flex-direction: column;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  background: var(--card);
+  margin: 0;
+  box-shadow: var(--shadow-lg);
+}
+
+/* ============================================
+   Header
+   ============================================ */
+
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .gpt-header {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  position: relative;
+  z-index: 20;
+  padding: 8px 12px;
+  min-height: 48px;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+}
+
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .gpt-header
+  p {
+  font-weight: 600;
+  margin: 0;
+  color: var(--foreground);
+}
+
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .gpt-header
+  .draggable {
+  align-self: stretch;
+  cursor: move;
+}
+
+/* ============================================
+   Utility Controls
+   ============================================ */
+
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .gpt-util-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+}
+
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .gpt-util-group
+  select.normal-button {
+  height: 32px;
+  min-width: 140px;
+  max-width: 200px;
+}
+
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .gpt-util-group
+  img {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .gpt-util-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  border-radius: 0.5rem;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+  background: transparent;
+  border: none;
+}
+
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .gpt-util-icon:focus-visible,
+html.chatgptbox-extension-page .gpt-util-icon:focus-visible,
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .manual-btn:focus-visible,
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .manual-btn
+  button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .gpt-util-icon:hover {
+  color: var(--foreground);
+  background: var(--secondary);
+}
+
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .gpt-util-icon
+  svg {
+  width: 16px;
+  height: 16px;
+}
+
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .normal-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  background: var(--input);
+  color: var(--foreground);
+  border-radius: 0.5rem;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .normal-button:hover {
+  background: var(--secondary);
+  border-color: var(--border);
+}
+
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .normal-button:focus {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--primary);
+}
+
+/* Extension pages (IndependentPanel.html) also use these shared classes outside ChatGPTBox containers */
+html.chatgptbox-extension-page .gpt-util-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  border-radius: 0.5rem;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+  background: transparent;
+  border: none;
+}
+
+html.chatgptbox-extension-page .gpt-util-icon:hover {
+  color: var(--foreground);
+  background: var(--secondary);
+}
+
+html.chatgptbox-extension-page .gpt-util-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+html.chatgptbox-extension-page .normal-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  background: var(--input);
+  color: var(--foreground);
+  border-radius: 0.5rem;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+html.chatgptbox-extension-page .normal-button:hover {
+  background: var(--secondary);
+  border-color: var(--border);
+}
+
+html.chatgptbox-extension-page .normal-button:focus {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--primary);
+}
+
+/* ============================================
+   Message Area
+   ============================================ */
+
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .markdown-body {
+  background: var(--card);
+  color: var(--foreground);
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 16px 16px 8px;
+  position: relative;
+  z-index: 1;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+/* Scrollbar */
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .markdown-body::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .markdown-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .markdown-body::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 3px;
+}
+
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .markdown-body::-webkit-scrollbar-thumb:hover {
+  background: var(--muted-foreground);
+}

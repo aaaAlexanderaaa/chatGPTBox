@@ -19,7 +19,6 @@ import {
   DEFAULT_MAX_CONVERSATION_CONTEXT_LENGTH,
   DEFAULT_MAX_RESPONSE_TOKEN_LENGTH,
 } from './limits.mjs'
-import { DefaultActiveModelKeysByGroup, DefaultEnabledProviderGroups, Models } from './models.mjs'
 import { isChatgptWebThinkingEffort } from '../services/clients/chatgpt-web/thinking.mjs'
 import { migrateArrayField, normalizeStoredModelSelection } from './migrations.mjs'
 import { getModuleConfigDefaults } from '../modules/index.mjs'
@@ -80,7 +79,7 @@ export const defaultConfig = {
    */
   codeThemeLight: 'github-light',
   codeThemeDark: 'github-dark',
-  /** @type {keyof Models}*/
+  /** @type {string} */
   modelName: CHATGPT_WEB_DEFAULT_MODEL_KEY,
   apiMode: null,
 
@@ -163,7 +162,6 @@ export const defaultConfig = {
   inputQuery: '',
   appendQuery: '',
   prependQuery: '',
-  enabledProviders: { ...DefaultEnabledProviderGroups },
   providerSchemaVersion: PROVIDER_SCHEMA_VERSION,
   l1Providers: createDefaultL1Providers(),
   geminiWebReady: false,
@@ -186,14 +184,6 @@ export const defaultConfig = {
 
   alwaysCreateNewConversationWindow: false,
   independentPanelSidebarCollapsed: false,
-  // The handling of activeApiModes and customApiModes is somewhat complex.
-  // It does not directly convert activeApiModes into customApiModes, which is for compatibility considerations.
-  // It allows the content of activeApiModes to change with version updates when the user has not customized ApiModes.
-  // If it were directly written into customApiModes, the value would become fixed, even if the user has not made any customizations.
-  activeApiModes: [
-    ...DefaultActiveModelKeysByGroup.chatgptWebModelKeys,
-    ...DefaultActiveModelKeysByGroup.chatgptApiModelKeys,
-  ],
   customApiModes: [
     {
       groupName: '',
@@ -256,7 +246,6 @@ export const defaultConfig = {
   // unchangeable
 
   userLanguage: getNavigatorLanguage(),
-  apiModes: Object.keys(Models),
   chatgptArkoseReqParams: 'cgb=vhwi',
   selectionTools: [
     'explain',
@@ -387,24 +376,6 @@ export async function getUserConfig() {
     Object.assign(migrationPatch, numericFix)
   }
 
-  // Legacy v1 provider-group / apiMode compatibility only runs during upgrade.
-  if (storedProviderSchemaVersion !== PROVIDER_SCHEMA_VERSION) {
-    const storedEnabledProviders =
-      config.enabledProviders && typeof config.enabledProviders === 'object'
-        ? config.enabledProviders
-        : {}
-    const enabledProviders = { ...DefaultEnabledProviderGroups, ...storedEnabledProviders }
-    const enabledNeedsFix =
-      !config.enabledProviders ||
-      Object.keys(DefaultEnabledProviderGroups).some(
-        (key) => storedEnabledProviders[key] === undefined,
-      )
-    config.enabledProviders = enabledProviders
-    if (enabledNeedsFix) {
-      migrationPatch.enabledProviders = enabledProviders
-    }
-  }
-
   // Only treat an explicit boolean `true` as enabled.
   config.showDeprecatedModels = config.showDeprecatedModels === true
   config.debugChatgptWebRequests = config.debugChatgptWebRequests === true
@@ -505,14 +476,6 @@ export async function getUserConfig() {
           isCustom: false,
         }
         migrationPatch.apiMode = config.apiMode
-      }
-    }
-
-    if (Array.isArray(config.activeApiModes)) {
-      const migratedActiveApiModes = config.activeApiModes.map(normalizeStoredModelSelection)
-      if (JSON.stringify(migratedActiveApiModes) !== JSON.stringify(config.activeApiModes)) {
-        config.activeApiModes = migratedActiveApiModes
-        migrationPatch.activeApiModes = config.activeApiModes
       }
     }
 

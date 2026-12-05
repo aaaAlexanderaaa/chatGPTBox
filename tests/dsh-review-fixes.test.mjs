@@ -362,6 +362,8 @@ describe('no cockpit product copy', () => {
       'src/popup/ChatPanel.jsx',
       'src/modules/dsh/ui/SettingsCard.jsx',
       'src/components/ConversationCard/index.jsx',
+      'src/components/ConversationCard/CardHeader.jsx',
+      'src/components/ConversationCard/DshDecisionCard.jsx',
     ]) {
       const src = readFileSync(path.resolve(process.cwd(), rel), 'utf8')
       for (const copy of userVisibleCopyFromSource(src)) {

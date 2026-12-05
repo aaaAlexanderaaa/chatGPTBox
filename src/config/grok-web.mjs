@@ -1,8 +1,3 @@
-import { modelNameToValue } from '../utils/model-name-convert.mjs'
-import { grokWebModelKeys, Models } from './models.mjs'
-
-export { grokWebModelKeys } from './models.mjs'
-
 export const GROK_WEB_SLUGS = Object.freeze({
   grokWebFast: 'grok-chat-fast',
   grokWebAuto: 'grok-chat-auto',
@@ -10,8 +5,10 @@ export const GROK_WEB_SLUGS = Object.freeze({
   grokWebHeavy: 'grok-chat-heavy',
 })
 
+export const grokWebModelKeys = Object.freeze(Object.keys(GROK_WEB_SLUGS))
+
 const slugToKey = Object.fromEntries(
-  grokWebModelKeys.map((key) => [Models[key].value, key]),
+  grokWebModelKeys.map((key) => [GROK_WEB_SLUGS[key], key]),
 )
 
 const TIER_SLUGS = Object.freeze({
@@ -52,12 +49,19 @@ export function pickDefaultGrokWebKey(tier) {
   return DEFAULT_KEY_BY_TIER.basic
 }
 
+export function pickDefaultGrokWebSlug(tier) {
+  return GROK_WEB_SLUGS[pickDefaultGrokWebKey(tier)] || GROK_WEB_SLUGS.grokWebFast
+}
+
 export function isGrokChatSlug(slug) {
   return slug in slugToKey
 }
 
 export function resolveGrokChatSlug(modelName) {
-  const slug = modelNameToValue(modelName)
+  const raw = typeof modelName === 'string' ? modelName.trim() : ''
+  const slug = raw.startsWith('grokweb/')
+    ? raw.slice('grokweb/'.length)
+    : GROK_WEB_SLUGS[raw] || raw
   return isGrokChatSlug(slug) ? slug : GROK_WEB_SLUGS.grokWebFast
 }
 
@@ -105,6 +109,6 @@ export function grokWebApiModesForAccount({
   }
 
   return grokWebModelKeys
-    .filter((key) => slugs.includes(Models[key].value))
+    .filter((key) => slugs.includes(GROK_WEB_SLUGS[key]))
     .map(makeApiMode)
 }

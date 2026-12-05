@@ -1,30 +1,14 @@
-// Barrel re-export of the config module surface. Individual submodules:
-//   constants.mjs  — enumerations
-//   limits.mjs     — numeric DEFAULT_/MIN_/MAX_ bounds
-//   models.mjs     — *ModelKeys, ModelGroups, Models table, accessors
-//   predicates.mjs — isUsing*Model predicate functions
-//   storage.mjs    — defaultConfig, getUserConfig, setUserConfig, tokens
-//   migrations.mjs — legacy-shape tables + migrateArrayField
-//
-// New code should import from the specific submodule (e.g. '../config/storage').
-// This barrel exists as a compatibility shim for the many existing imports that
-// still use '../config'.
+// Barrel re-export of live config submodules.
+// New code should import directly from the specific submodule (e.g. '../config/storage.mjs').
 
-// From chatgpt-web thinking (re-export kept for backward compat).
 export {
   CHATGPT_WEB_EXTRA_THINKING_EFFORT_MODEL_SLUGS,
   CHATGPT_WEB_THINKING_EFFORTS,
   isChatgptWebWorkModelSlug,
 } from '../services/clients/chatgpt-web/thinking.mjs'
 
-// constants.mjs
-export {
-  ModelStatus,
-  ThemeMode,
-  TriggerMode,
-} from './constants.mjs'
+export { ModelStatus, ThemeMode, TriggerMode } from './constants.mjs'
 
-// limits.mjs
 export {
   CHATGPT_WEB_DEBUG_LOG_KEY,
   CHATGPT_WEB_DEFAULT_MODEL_KEY,
@@ -49,72 +33,28 @@ export {
   MIN_CHATGPT_WEB_CONVERSATION_POLL_TIMEOUT_SECONDS,
 } from './limits.mjs'
 
-// models.mjs
 export {
-  aimlApiModelKeys,
-  AlwaysCustomGroups,
-  azureOpenAiApiModelKeys,
-  chatglmApiModelKeys,
-  chatgptApiModelKeys,
-  chatgptWebChatModelKeys,
-  chatgptWebLegacyModelKeys,
-  chatgptWebModelKeys,
-  chatgptWebWorkModelKeys,
-  claudeApiModelKeys,
-  CustomApiKeyGroups,
-  customApiModelKeys,
-  CustomUrlGroups,
-  deepSeekApiModelKeys,
-  DefaultActiveModelKeysByGroup,
-  DefaultEnabledProviderGroups,
-  DeprecatedModelKeys,
-  getModelMeta,
-  getModelProviderGroup,
-  getModelStatus,
-  gptApiModelKeys,
-  grokWebModelKeys,
-  isModelDeprecated,
-  ModelGroups,
-  Models,
-  moonshotApiModelKeys,
-  moonshotWebModelKeys,
-  ollamaApiModelKeys,
-  openRouterApiModelKeys,
-} from './models.mjs'
+  CHATGPT_WEB_CHAT_MODELS,
+  CHATGPT_WEB_WORK_MODELS,
+  CHATGPT_WEB_CHAT_SLUGS,
+  CHATGPT_WEB_WORK_SLUGS,
+  CHATGPT_WEB_MODEL_LABELS,
+  LEGACY_CHATGPT_WEB_KEY_TO_SLUG,
+} from './chatgpt-web-models.mjs'
 
-// grok-web.mjs
 export {
   GROK_WEB_SLUGS,
+  grokWebModelKeys,
   grokSlugToModeId,
   grokSlugToModelKey,
   grokWebConversationUrl,
   grokWebApiModesForAccount,
   isGrokChatSlug,
   pickDefaultGrokWebKey,
+  pickDefaultGrokWebSlug,
   slugsForGrokWebTier,
 } from './grok-web.mjs'
 
-// predicates.mjs
-export {
-  isUsingAimlApiModel,
-  isUsingAzureOpenAiApiModel,
-  isUsingChatGLMApiModel,
-  isUsingChatgptApiModel,
-  isUsingChatgptWebModel,
-  isUsingClaudeApiModel,
-  isUsingCustomModel,
-  isUsingDshHarnessModel,
-  isUsingDeepSeekApiModel,
-  isUsingGptCompletionApiModel,
-  isUsingGrokWebModel,
-  isUsingMoonshotApiModel,
-  isUsingMoonshotWebModel,
-  isUsingOllamaApiModel,
-  isUsingOpenAiApiModel,
-  isUsingOpenRouterApiModel,
-} from './predicates.mjs'
-
-// storage.mjs
 export {
   clearOldAccessToken,
   defaultConfig,

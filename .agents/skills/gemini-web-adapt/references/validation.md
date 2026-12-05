@@ -8,10 +8,10 @@
 | 编译与静态 profile | `src/services/clients/gemini-web/native-profiles.mjs`（模型常量在 `src/config/gemini-web.mjs`） |
 | MAIN 输入、准备、action、history 与输出 | `src/services/clients/gemini-web/native-runtime.mjs` |
 | 自动结构锚点发现与公开脚本检查 | `structural-contract.mjs`、`automatic-contract.mjs`、`runtime-inspection.mjs`（同目录）；`tests/gemini-structural-contract.test.mjs` |
-| 专用 tab、三个独立名额、逐请求 hold、同会话排他与只读恢复 | `src/background/gemini-web-service.mjs`；`tests/gemini-web-service.test.mjs` |
-| provider / 统一引擎投影 | `src/background/providers/gemini-web.mjs`、`src/engines/adapters.mjs`、`runtime.mjs` |
+| 专用 tab、三个独立名额、逐请求 hold、同会话排他与只读恢复 | `src/background/gemini-web-service.mjs`、`gemini-web-{journal,tabs,history,maintenance}.mjs`；`tests/gemini-web-service.test.mjs` |
+| provider / 统一引擎投影 | `src/background/providers/gemini-web.mjs`、`src/engines/adapters.mjs`、`src/engines/execution-sink.mjs`、`runtime.mjs` |
 | 模型就绪与界面 | `src/config/engine-selection.mjs`、`src/popup/components/GeminiWebTab.jsx`、`src/options/SettingsCenter.jsx` |
-| HTTP、MCP 等待与恢复 | `scripts/api-server.mjs`、`scripts/lib/engine-gateway.mjs`、`scripts/mcp-server.mjs` |
+| HTTP、MCP 等待与恢复 | `scripts/api-server.mjs`、`scripts/lib/gateway-*.mjs`、`scripts/lib/engine-gateway.mjs`、`scripts/mcp-server.mjs` |
 | Drafts | `scripts/drafts/gemini.js.txt`、`scripts/drafts/engine-routing.js.txt`、`scripts/sync-drafts-engines.mjs` |
 | 各入口的受控回归 | `tests/engine-runtime.test.mjs`；用 `git ls-files tests` 找 `gemini`、`engine`、`drafts`、`mcp` 对应文件 |
 

@@ -1,7 +1,7 @@
 import Browser from 'webextension-polyfill'
 import { i18nReady } from '../_locales/i18n.mjs'
 import { getUserConfig, setAccessToken } from '../config/storage.mjs'
-import { isUsingChatgptWebModel } from '../config/predicates.mjs'
+import { isUsingChatgptWebEngine } from '../config/engine-selection.mjs'
 import { getChatGptAccessToken, handlePortError } from '../services/wrappers.mjs'
 import { generateAnswersWithChatgptWebApi } from '../services/apis/chatgpt-web.mjs'
 import { refreshChatGptWebModelList } from '../services/model-lists.mjs'
@@ -26,7 +26,7 @@ async function handleChatgptProxyRequest(session, requestId) {
   try {
     await i18nReady
     const accessToken = await ensureChatgptAccessToken()
-    if (isUsingChatgptWebModel(session)) {
+    if (isUsingChatgptWebEngine(session)) {
       providerEntered = true
       await generateAnswersWithChatgptWebApi(port, session.question, session, accessToken)
     }

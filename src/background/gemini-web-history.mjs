@@ -1,0 +1,236 @@
+import { EngineError } from '../engines/contract.mjs'
+import { isGeminiPage, nativeError, notSent } from './gemini-web-journal.mjs'
+
+export function createGeminiHistoryReader({
+  browser,
+  journal,
+  tabRuntime,
+  enabled,
+  now,
+  delay,
+  uuid,
+  activeRuns,
+  flags,
+}) {
+  async function readImpl(action, query = {}) {
+    await enabled()
+    const state = await journal.stateAction((value) => value)
+    if (!state.accountFingerprint)
+      throw notSent('Check the Gemini account in Settings before reading history.')
+
+    async function createReadTab() {
+      const ownerId = uuid()
+      const tab = await browser.tabs.create({
+        url: `https://gemini.google.com/app#chatgptbox-gemini-read-${ownerId}`,
+        active: false,
+      })
+      if (!Number.isInteger(tab?.id))
+        throw notSent('A dedicated Gemini history tab could not be created.')
+      tabRuntime.freshlyCreatedTabs.add(tab.id)
+      const created = {
+        tabId: tab.id,
+        ownerId,
+        binding: 'readonly-history',
+        accountSalt: state.accountSalt,
+        accountFingerprint: state.accountFingerprint,
+      }
+      await journal.mutate((value) => {
+        value.readTab = created
+      })
+      const deadline = now() + 60000
+      while ((await browser.tabs.get(tab.id)).status !== 'complete') {
+        if (now() >= deadline) throw notSent('Gemini history page did not finish loading.')
+        await delay(300)
+      }
+      return created
+    }
+
+    let entry
+    let reusedReadTab = false
+    // A bounded read tab never navigates or refreshes a writer's document.
+    for (const candidate of [state.readTab].filter(Boolean)) {
+      const tab = await browser.tabs.get(candidate.tabId).catch(() => null)
+      if (tab && isGeminiPage(tab.url)) {
+        entry = { ...candidate, documentId: undefined }
+        reusedReadTab = true
+        break
+      }
+    }
+    if (!entry) entry = await createReadTab()
+    let result = await tabRuntime.invokeHydrated(entry, action, query)
+    // An unsupported document cannot prove it is still idle. Leave it open
+    // for the user and move history reads to a fresh tab once.
+    if (
+      reusedReadTab &&
+      state.readTab?.documentId &&
+      !result.ok &&
+      result.code === 'GEMINI_RUNTIME_UNSUPPORTED' &&
+      result.dispatched === false &&
+      result.accountBlocked !== true
+    ) {
+      await journal.mutate((value) => {
+        if (value.readTab?.tabId === entry.tabId) delete value.readTab
+      })
+      entry = await createReadTab()
+      result = await tabRuntime.invokeHydrated(entry, action, query)
+    }
+    if (result.accountBlocked) await journal.pauseAccount(nativeError(result))
+    if (!result.ok)
+      throw new EngineError(
+        result.code === 'GEMINI_HISTORY_INVALID'
+          ? 'INVALID_REQUEST'
+          : /UNSUPPORTED/.test(result.code || '')
+          ? 'OPERATION_NOT_IMPLEMENTED'
+          : 'ENGINE_NOT_READY',
+        result.message,
+      )
+    await journal.mutate((value) => {
+      if (value.readTab?.ownerId === entry.ownerId && value.readTab.tabId === entry.tabId)
+        value.readTab.documentId = entry.documentId
+    })
+    const { accountFingerprint: _privateAccount, ok: _ok, ...data } = result
+    void _privateAccount
+    void _ok
+    return {
+      ...data,
+      source: 'native-history',
+      checkedAt: now(),
+      completeness: data.nextCursor ? 'partial' : 'complete',
+    }
+  }
+
+  async function exclusiveRead(action) {
+    if (flags.maintenance || flags.reading)
+      throw new EngineError(
+        'ENGINE_BUSY',
+        'Wait for the active Gemini history or settings check before another read.',
+      )
+    flags.reading = true
+    try {
+      return await action()
+    } finally {
+      flags.reading = false
+    }
+  }
+
+  async function listConversations(query = {}) {
+    return exclusiveRead(async () => {
+      if (query.conversationId)
+        return readImpl('history.list', { conversationId: query.conversationId, limit: 1 })
+      let cursor = { pinned: true, token: '' }
+      if (query.cursor) {
+        if (typeof query.cursor !== 'string' || query.cursor.length > 20000)
+          throw notSent('Invalid Gemini history cursor.')
+        try {
+          cursor = JSON.parse(query.cursor)
+        } catch {
+          throw notSent('Invalid Gemini history cursor.')
+        }
+        if (typeof cursor.pinned !== 'boolean' || typeof cursor.token !== 'string')
+          throw notSent('Invalid Gemini history cursor.')
+      }
+      let page = await readImpl('history.list', {
+        pinned: cursor.pinned,
+        cursor: cursor.token,
+        limit: query.limit,
+      })
+      if (cursor.pinned && !page.items.length && !page.nextCursor) {
+        cursor = { pinned: false, token: '' }
+        page = await readImpl('history.list', { pinned: false, limit: query.limit })
+      }
+      const nextCursor = page.nextCursor
+        ? JSON.stringify({ pinned: cursor.pinned, token: page.nextCursor })
+        : cursor.pinned
+        ? JSON.stringify({ pinned: false, token: '' })
+        : null
+      return { ...page, nextCursor, completeness: nextCursor ? 'partial' : 'complete', total: null }
+    })
+  }
+
+  const readConversation = (query) => exclusiveRead(() => readImpl('history.read', query))
+
+  async function recover(reference, context = {}) {
+    return exclusiveRead(async () => {
+      const ids = reference.session || reference
+      const produced = ids.geminiWebOutputIdentity
+      if (activeRuns.has(ids.geminiWebRequestId)) return { outcome: 'unknown' }
+      if (
+        !produced?.requestId ||
+        produced.requestId !== ids.geminiWebRequestId ||
+        produced.conversationId !== ids.conversationId ||
+        !produced.serverTurnId ||
+        produced.serverTurnId !== ids.geminiWebServerTurnId ||
+        produced.responseId !== (ids.geminiWebResponseId || null) ||
+        (context.runId && produced.runId !== context.runId)
+      )
+        return { outcome: 'unknown' }
+      let cursor, message
+      for (let page = 0; page < 12; page++) {
+        const detail = await readImpl('history.read', {
+          conversationId: ids.conversationId,
+          limit: 100,
+          cursor,
+        })
+        message = detail.messages.find(
+          (item) =>
+            item.role === 'assistant' &&
+            item.nativeTurnId === ids.geminiWebServerTurnId &&
+            (!ids.geminiWebResponseId || item.nativeResponseId === ids.geminiWebResponseId),
+        )
+        if (message || !detail.nextCursor) break
+        cursor = detail.nextCursor
+      }
+      if (!message?.completed || !message.content) return { outcome: 'unknown' }
+      await journal.mutate((state) => {
+        const hold = state.holds[ids.geminiWebRequestId]
+        if (
+          hold &&
+          hold.serverTurnId === ids.geminiWebServerTurnId &&
+          (!hold.runId || hold.runId === produced.runId) &&
+          (!hold.conversationId || hold.conversationId === produced.conversationId) &&
+          (!hold.ownerId || hold.ownerId === ids.geminiWebOwnerId) &&
+          (!hold.documentId || hold.documentId === ids.geminiWebDocumentId) &&
+          (!hold.responseId || hold.responseId === message.nativeResponseId)
+        ) {
+          delete state.holds[ids.geminiWebRequestId]
+          const entry = state.tabs.find(
+            (item) =>
+              item.tabId === ids.geminiWebTabId &&
+              item.ownerId === ids.geminiWebOwnerId &&
+              item.documentId === ids.geminiWebDocumentId,
+          )
+          if (entry && !tabRuntime.reservedWriter(state, entry.tabId))
+            Object.assign(entry, {
+              completed: true,
+              conversationId: produced.conversationId,
+              serverTurnId: produced.serverTurnId,
+              responseId: produced.responseId,
+              completedAt: now(),
+            })
+        }
+      })
+      return {
+        outcome: 'completed',
+        finalOutput: {
+          version: 1,
+          format: 'safe-html',
+          content: message.content,
+          metadata: {
+            evidence: 'exact-native-history-turn',
+            conversationId: ids.conversationId,
+            serverTurnId: ids.geminiWebServerTurnId,
+            responseId: produced.responseId,
+            responseTimestamp: message.responseTimestamp || null,
+            messageId: produced.runId,
+          },
+        },
+      }
+    })
+  }
+
+  return {
+    listConversations,
+    readConversation,
+    recover,
+  }
+}

@@ -55,7 +55,7 @@ it.each(['authentication', 'provider'])(
         if (phase === 'authentication') throw failure
         return 'synthetic-token'
       },
-      isUsingChatgptWebModel: () => true,
+      isUsingChatgptWebEngine: () => true,
       generateAnswersWithChatgptWebApi: async () => {
         throw failure
       },
@@ -77,7 +77,7 @@ it('does not probe the disabled ChatGPT engine on extension install/startup', as
   const fetch = vi.fn()
   const context = vm.createContext({
     getUserConfig: async () => ({ chatgptWebEnabled: false }),
-    isUsingChatgptWebModel: () => true,
+    isUsingChatgptWebEngine: () => true,
     fetch,
     console,
   })

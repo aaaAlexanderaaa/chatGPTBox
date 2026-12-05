@@ -6,6 +6,7 @@
 // ensureGrokProxyTab.
 
 import Browser from 'webextension-polyfill'
+import { normalizeExecutionSink } from '../engines/execution-sink.mjs'
 import { GrokProxyControlAction, RuntimeMessage } from '../protocol/messages.mjs'
 import { isGrokWebPrePostControlError } from '../services/clients/grok-web/pre-post-errors.mjs'
 import { createPendingProxyCancellation, isUiPortStopRequested } from '../services/wrappers.mjs'
@@ -26,10 +27,11 @@ let activeGrokWebWrite = null
 
 export function acquireGrokWebSessionLock(session, port) {
   const sessionId = typeof session?.sessionId === 'string' ? session.sessionId : ''
+  const sink = normalizeExecutionSink(port)
 
   if (activeGrokWebWrite) {
     try {
-      port?.postMessage?.({ error: 'Grok Web request already in progress' })
+      sink.emit({ error: 'Grok Web request already in progress' })
     } catch {
       /* ignore */
     }
@@ -304,23 +306,26 @@ export function handleGrokProxyResponsePort(port) {
     return true
   }
   const { uiPort, resolve, reject } = entry
+  const sink = normalizeExecutionSink(uiPort)
   let settled = entry.settled === true
 
-  const uiStopListener = (msg) => {
-    if (settled || !msg?.stop) return
+  const unsubscribeCancel = sink.onCancel(() => {
+    if (settled) return
     try {
       port.postMessage({ stop: true })
     } catch {
       /* ignore */
     }
-  }
-  uiPort.onMessage?.addListener?.(uiStopListener)
+  })
+
+  let unsubscribeDisconnect = () => {}
 
   const settle = (callback, value) => {
     if (settled) return
     settled = true
     try {
-      uiPort.onMessage?.removeListener?.(uiStopListener)
+      unsubscribeCancel()
+      unsubscribeDisconnect()
     } catch {
       /* ignore */
     }
@@ -329,9 +334,9 @@ export function handleGrokProxyResponsePort(port) {
 
   port.onMessage.addListener((msg) => {
     if (settled) return
-    if (!uiPort._isClosed) {
+    if (!sink.isClosed()) {
       try {
-        uiPort.postMessage(msg)
+        sink.emit(msg)
       } catch {
         /* ignore */
       }
@@ -346,14 +351,14 @@ export function handleGrokProxyResponsePort(port) {
     }
   })
   port.onDisconnect.addListener(() => {
-    if (uiPort._isClosed) {
+    if (sink.isClosed()) {
       settle(resolve)
       return
     }
     settle(reject, new Error('Grok proxy tab disconnected before response completed'))
   })
-  uiPort.onDisconnect?.addListener?.(() => {
-    uiPort._isClosed = true
+  unsubscribeDisconnect = sink.onDisconnect(() => {
+    sink.markClosed()
     try {
       port.postMessage({ stop: true })
     } catch {

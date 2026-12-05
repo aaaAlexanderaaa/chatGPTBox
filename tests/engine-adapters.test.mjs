@@ -307,3 +307,62 @@ describe('native engine UI selection', () => {
     expect(sessions[1].messageId).not.toBe(sessions[0].messageId)
   })
 })
+
+describe('Structured native ExecutionChannel', () => {
+  it('runs native transports directly with emit/onCancel/isCancelled without FakePort', async () => {
+    let cancelCallback = null
+    let cancelled = false
+    const seen = []
+    const [adapter] = createNativeEngineAdapters({
+      transports: {
+        chatgptweb: async ({ session, channel, port }) => {
+          seen.push({ hasPort: port !== undefined, hasEmit: typeof channel.emit === 'function' })
+          let stopFired = false
+          const unsub = channel.onCancel(() => {
+            stopFired = true
+          })
+          channel.emit({ accepted: true, session: { ...session, conversationId: 'conv-ch' } })
+          channel.emit({ answer: 'Working…' })
+          cancelCallback?.()
+          expect(stopFired).toBe(true)
+          expect(channel.isCancelled()).toBe(true)
+          unsub()
+          channel.emit({
+            done: true,
+            outcome: 'completed',
+            finalContent: 'Channel answer',
+            session: { ...session, conversationId: 'conv-ch' },
+          })
+        },
+      },
+    })
+    const events = []
+    const result = await adapter.generate(
+      {
+        engineId: 'chatgptweb',
+        operation: Op.Generate,
+        modelId: 'gpt-6-thinking',
+        input: { prompt: 'Test direct channel' },
+      },
+      {
+        runId: `run-${crypto.randomUUID()}`,
+        config: { disableWebModeHistory: true },
+        report: async (event) => events.push(event),
+        onCancel: (fn) => {
+          cancelCallback = () => {
+            cancelled = true
+            fn()
+          }
+          return () => {
+            cancelCallback = null
+          }
+        },
+        isCancelled: () => cancelled,
+      },
+    )
+    expect(seen).toEqual([{ hasPort: false, hasEmit: true }])
+    expect(result.outcome).toBe('completed')
+    expect(result.finalOutput.content).toBe('Channel answer')
+    expect(events.some((e) => e.type === 'accepted')).toBe(true)
+  })
+})

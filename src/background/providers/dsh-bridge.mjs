@@ -19,7 +19,7 @@ import { v4 as uuid } from 'uuid'
 // gateway lives in the dsh module; core reaches it only through the
 // modules/background-services.mjs aggregation point.
 
-import { isUsingDshHarnessModel } from '../../config/predicates.mjs'
+import { isUsingDshEngine } from '../../config/engine-selection.mjs'
 import { getDshGateway } from '../../modules/background-services.mjs'
 import { pushRecord, setAbortController } from '../../services/apis/shared.mjs'
 
@@ -164,7 +164,7 @@ export function shouldFinishFromLedger(blocks, baseline) {
 
 export default {
   route: 'dsh-bridge',
-  match: (session) => isUsingDshHarnessModel(session),
+  match: (session) => isUsingDshEngine(session),
   async run({ port, session, config }) {
     if (config.dshModuleEnabled !== true) {
       port.postMessage({

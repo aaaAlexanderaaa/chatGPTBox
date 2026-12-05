@@ -1,85 +1,45 @@
 import { createProviderBridgeFixture } from './helpers/engine-provider-fixture.mjs'
-import {
-  EngineError,
-  serializeEngineError,
-  compilePromptTranscript,
-} from '../src/engines/contract.mjs'
 /* eslint-env node */
 import { describe, expect, it, vi } from 'vitest'
-import fs from 'node:fs'
-import vm from 'node:vm'
-import { normalizeGatewayImageMessages } from '../scripts/lib/image-attachments.mjs'
-import {
-  formatOutputContent,
-  readHeaderFormat,
-  readQueryFormat,
-  resolveOutputFormat,
-} from '../scripts/lib/output-format.mjs'
-import { normalizeChatgptProjectId } from '../src/services/clients/chatgpt-web/image-content.mjs'
-import {
-  GEMINI_WEB_MODEL,
-  GEMINI_WEB_SELECTION,
-  isGeminiWebModel,
-} from '../src/config/gemini-web.mjs'
+import { createGatewayCompletionHandlers } from '../scripts/lib/gateway-completions.mjs'
+import { GEMINI_WEB_MODEL, GEMINI_WEB_SELECTION } from '../src/config/gemini-web.mjs'
 
-const gateway = fs.readFileSync(new URL('../scripts/api-server.mjs', import.meta.url), 'utf8')
-const between = (source, start, end) =>
-  source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)))
 const response = () => ({ writeHead: vi.fn(), end: vi.fn(), setHeader: vi.fn(), on: vi.fn() })
 
 function completionHandler() {
-  const pendingRequests = new Map(),
-    send = vi.fn((request) => {
-      const pending = pendingRequests.get(request.id)
-      pending.onChunk('<p>Verified final answer</p>')
-      pending.resolve()
-    })
-  const context = {
-    readBody: async (req) => JSON.stringify(req.body),
-    EngineError,
-    serializeEngineError,
-    compilePromptTranscript,
-    sendJson: (res, status, body) => {
-      res.writeHead(status, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify(body))
+  const pendingRequests = new Map()
+  const send = vi.fn((request) => {
+    const pending = pendingRequests.get(request.id)
+    pending.onChunk('<p>Verified final answer</p>')
+    pending.resolve()
+  })
+  const beginWriteOperation = vi.fn(() => ({ kind: 'new', record: { operationId: 'operation' } }))
+  const { handleChatCompletions } = createGatewayCompletionHandlers({
+    bridge: {
+      pendingRequests,
+      getRequestTimeoutMs: () => 60000,
+      isBridgeConnected: () => true,
+      getBridgeType: () => 'websocket',
+      sendToBridge: send,
+      sendControlRequestToBridge: vi.fn(),
     },
-    DEFAULT_MODEL: 'gpt-6-thinking',
-    DEFAULT_THINKING_EFFORT: 'extended',
-    GEMINI_WEB_MODEL,
-    GEMINI_WEB_SELECTION,
-    isGeminiWebModel,
-    normalizeChatgptProjectId,
-    normalizeGatewayImageMessages,
-    formatOutputContent,
-    readHeaderFormat,
-    readQueryFormat,
-    resolveOutputFormat,
-    makeCompletionId: () => 'completion',
-    getRequestTimeoutMs: () => 60000,
-    SUPPORTED_THINKING_EFFORTS: new Set(['min', 'standard', 'extended', 'xhigh', 'max']),
-    isBridgeConnected: () => true,
+    writeOps: {
+      beginWriteOperation,
+      respondForExistingOperation: () => false,
+      markOperationAmbiguous: vi.fn(),
+      makeAmbiguousDispatchError: vi.fn(),
+      finishCompletionFailure: vi.fn(),
+    },
+    operationLedger: { complete: vi.fn() },
     stats: { totalRequests: 0, totalErrors: 0 },
     log() {},
-    beginWriteOperation: vi.fn(() => ({ record: { operationId: 'operation' } })),
-    respondForExistingOperation: () => false,
-    sendToBridge: send,
-    pendingRequests,
-    crypto: { randomUUID: () => 'request' },
-    setTimeout,
-    clearTimeout,
-    operationLedger: { complete: vi.fn() },
-  }
+    readBody: async (req) => JSON.stringify(req.body),
+    defaultModel: 'gpt-6-thinking',
+    defaultThinkingEffort: 'extended',
+  })
   return {
-    handler: (body, res) =>
-      vm.runInNewContext(
-        `${between(
-          gateway,
-          'async function handleChatCompletions',
-          'async function handleModels(res)',
-        )}\nhandleChatCompletions`,
-        context,
-      )({ headers: {}, body }, res),
-    context,
+    handler: (body, res) => handleChatCompletions({ headers: {}, body }, res),
+    context: { beginWriteOperation },
     send,
   }
 }
@@ -227,30 +187,24 @@ describe('Gemini gateway boundary', () => {
         ? [{ id: 'geminiweb', route: 'gemini-web', enabled }]
         : { items: [{ id: GEMINI_WEB_MODEL }], source: 'page-check', availability: 'unknown' },
     )
-    const handler = vm.runInNewContext(
-      `${between(
-        gateway,
-        'async function handleModels(res)',
-        'function handleStatus',
-      )}\nhandleModels`,
-      {
+    const { handleModels } = createGatewayCompletionHandlers({
+      bridge: {
+        pendingRequests: new Map(),
         sendControlRequestToBridge: send,
-        serializeEngineError,
-        sendJson: (res, status, body) => {
-          res.writeHead(status)
-          res.end(JSON.stringify(body))
-        },
-        log() {},
       },
-    )
+      writeOps: {},
+      operationLedger: {},
+      stats: { totalRequests: 0, totalErrors: 0 },
+      log() {},
+    })
     const first = response()
-    await handler(first)
+    await handleModels(first)
     expect(JSON.parse(first.end.mock.calls[0][0]).data).toContainEqual(
       expect.objectContaining({ id: GEMINI_WEB_MODEL, owned_by: 'gemini-web' }),
     )
     enabled = false
     const second = response()
-    await handler(second)
+    await handleModels(second)
     expect(
       JSON.parse(second.end.mock.calls[0][0]).data.some((item) => item.id === GEMINI_WEB_MODEL),
     ).toBe(false)

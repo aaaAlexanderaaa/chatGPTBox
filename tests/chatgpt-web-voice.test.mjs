@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { Models } from '../src/config/models.mjs'
+import {
+  CHATGPT_WEB_MODEL_LABELS,
+  LEGACY_CHATGPT_WEB_KEY_TO_SLUG,
+} from '../src/config/chatgpt-web-models.mjs'
 import {
   CHATGPT_WEB_REALTIME_PREFIX,
   CHATGPT_WEB_VOICE_MODE_WINGMAN,
@@ -10,8 +13,9 @@ import {
 
 describe('chatgpt-web voice fragments', () => {
   it('does not invent a gpt-live-1 conversation slug', () => {
-    expect(Models.chatgptWebLive1).toBeUndefined()
-    expect(Object.values(Models).some((model) => model.value === 'gpt-live-1')).toBe(false)
+    expect(LEGACY_CHATGPT_WEB_KEY_TO_SLUG.chatgptWebLive1).toBeUndefined()
+    expect(CHATGPT_WEB_MODEL_LABELS.has('gpt-live-1')).toBe(false)
+    expect(Object.values(LEGACY_CHATGPT_WEB_KEY_TO_SLUG).includes('gpt-live-1')).toBe(false)
   })
 
   it('matches the concatenated realtime paths in the current bundles', () => {

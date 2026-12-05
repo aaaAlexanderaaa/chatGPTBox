@@ -20,14 +20,14 @@ local harness remain separate systems.
 | --- | --- | --- |
 | Page entry and context | [Content script](src/content-script/index.jsx), [browser assistant](src/browser-assistant/) | Page/selection/input capture, function invocation, annotations and guarded input replacement |
 | Origin-scoped site entries | [ChatGPT proxy entry](src/content-script/chatgpt-proxy-entry.mjs), [ChatGPT native UI](src/native-chatgpt/site-entry.mjs), [Grok proxy entry](src/content-script/grok-proxy-entry.mjs) | Loaded only on `https://chatgpt.com/*` and `https://grok.com/*` for proxy transport and ChatGPT on-page enhancements |
-| Shared conversation UI | [Components](src/components/), [conversation runtime](src/hooks/useConversationRuntime.mjs), [chart bundle](src/components/MarkdownRender/genui-charts-entry.mjs) | Conversation presentation, extension-page chart rendering (`genui-charts.js`), and `CONVERSATION_CHAT_PORT` messaging |
-| Browser background | [Background entry](src/background/index.mjs), [message router](src/background/message-router.mjs), [sender trust](src/background/sender-trust.mjs), [dynamic script activator](src/background/dynamic-script-activator.mjs), [providers](src/background/providers/registry.mjs) | Lifecycle wiring, single-router runtime messages (admin messages restricted to extension pages), provider routing, MV3 opt-in early script registration, proxy-tab services |
+| Shared conversation UI | [Components](src/components/), [ConversationCard](src/components/ConversationCard/index.jsx), [conversation runtime](src/hooks/useConversationRuntime.mjs), [layered content styles](src/content-script/styles-new.css), [chart bundle](src/components/MarkdownRender/genui-charts-entry.mjs) | Conversation presentation (`CardHeader`, `ModelPicker`, `DshDecisionCard`), layered CSS (`src/content-script/styles/*.css`), extension-page chart rendering (`genui-charts.js`), and `CONVERSATION_CHAT_PORT` messaging |
+| Browser background | [Background entry](src/background/index.mjs), [message router](src/background/message-router.mjs), [sender trust](src/background/sender-trust.mjs), [dynamic script activator](src/background/dynamic-script-activator.mjs), [providers](src/background/providers/registry.mjs) | Lifecycle wiring, single-router runtime messages (admin messages restricted to extension pages), acyclic provider routing, MV3 opt-in early script registration, proxy-tab and Gemini background services (`gemini-web-{service,journal,tabs,history,maintenance}.mjs`) |
 | Provider transport | [Services](src/services/README.md) | API request adaptation and web-provider protocol/state handling |
-| Configuration | [Config storage](src/config/storage.mjs), [import/export](src/config/import-export.mjs), [engine resolution](src/config/engine-selection.mjs) | Defaults, single-write migrations, stored settings, validated backup import, engine selection |
+| Configuration | [Config storage](src/config/storage.mjs), [import/export](src/config/import-export.mjs), [engine resolution](src/config/engine-selection.mjs), [ChatGPT Web models](src/config/chatgpt-web-models.mjs), [Grok Web models](src/config/grok-web.mjs) | Defaults, single-write migrations, stored settings, validated backup import, engine selection, and web model catalogs |
 | Browser functions | [Function catalog](src/browser-assistant/catalog.mjs), [functions](src/browser-assistant/functions.mjs) | Shared function identity, presets, legacy-tool projection, validation, portable import/export |
 | Optional engine modules | [Module registry](src/modules/index.mjs), [public module API](src/modules/api.mjs) | DeepSeek Harness module boundary (ChatGPT Web and Grok Web settings live directly under `src/popup/components/`) |
 | Settings and popup | [Settings center](src/options/SettingsCenter.jsx), [popup](src/popup/) | Full configuration and quick controls |
-| Local API gateway | [Server](scripts/api-server.mjs), [bridge page](src/pages/ApiServer/App.jsx) | Authenticated local HTTP clients connected to the extension over WebSocket |
+| Local API gateway | [Server](scripts/api-server.mjs), [gateway modules](scripts/lib/gateway-completions.mjs), [bridge page](src/pages/ApiServer/App.jsx) | Authenticated local HTTP clients connected to the extension over WebSocket, decomposed into focused `scripts/lib/gateway-*.mjs` modules (HTTP utils, bridge session, write operations, completions, ChatGPT routes, Grok routes) |
 | Local MCP server | [Server](scripts/mcp-server.mjs) | Authenticated MCP (`ask_chatgpt`, `ask_engine`, `get_engine_run`), using the local API gateway |
 | Drafts client | [Sources](scripts/drafts/), [shared settings](scripts/drafts/settings.shared.txt), [generator](scripts/sync-drafts-engines.mjs), [local updater](scripts/update-drafts.mjs), [guide/packages](docs/drafts/README.md) | Common actions and shared preferences, readable notes with trailing document state, fixed provider bindings and isolated legacy adapters; optional small launchers load versioned code from Drafts' script library |
 
@@ -113,15 +113,21 @@ history and run semantics. [contract](src/engines/contract.mjs),
 [runtime](src/engines/runtime.mjs) owns admission, run identity, observation,
 resource effects and terminal reduction; the serialized
 [store](src/engines/store.mjs) owns durable claims, bindings and leases.
-[Native adapters](src/engines/adapters.mjs) retain provider protocols and evidence.
+[Native adapters](src/engines/adapters.mjs) invoke native web transports
+directly (`chatgpt-proxy-service`, `grok-proxy-service`, `gemini-web-service`)
+over the structured [execution sink](src/engines/execution-sink.mjs)
+(`ExecutionChannel`) rather than adapting back through extension Port mocks.
 
 [browser-runtime](src/engines/browser-runtime.mjs) authenticates extension senders
 and projects the existing UI Port. [Legacy controls](src/engines/legacy-controls.mjs)
 and [completion compatibility](src/engines/compat-completions.mjs) translate old
-interfaces into those operations. The registry selects registered web engines
-before its retained API/DSH providers. Native proxy response Ports are excluded
-from generic UI dispatch. Existing exported native-service helpers are retained
-for internal compatibility; production public controls use the common owner.
+interfaces into those operations. Provider routing is strictly acyclic:
+[registry](src/background/providers/registry.mjs) dispatches through
+[web-engine-bridge](src/background/providers/web-engine-bridge.mjs) into
+`browser-runtime` and `adapters`, without `adapters` importing back from
+`background/providers/`. Native proxy response Ports are excluded from generic
+UI dispatch. Existing exported native-service helpers are retained for internal
+compatibility; production public controls use the common owner.
 
 HTTP clients enter [the gateway](scripts/api-server.mjs), then
 [ApiServer.html](src/pages/ApiServer/App.jsx), then the same background runtime.

@@ -1,10 +1,13 @@
 import { generateAnswersWithGptCompletionApi } from '../../services/apis/openai-api.mjs'
-import { isUsingGptCompletionApiModel } from '../../config/predicates.mjs'
-import { resolveL1Credentials, stripTrailingV1 } from '../../config/engine-selection.mjs'
+import {
+  isUsingL1Format,
+  resolveL1Credentials,
+  stripTrailingV1,
+} from '../../config/engine-selection.mjs'
 
 export default {
   route: 'gpt-completion-api',
-  match: (session, config) => isUsingGptCompletionApiModel(session, config),
+  match: (session, config) => isUsingL1Format(session, 'completions', config),
   async run({ port, session, config }) {
     const l1 = resolveL1Credentials(session, config)
     await generateAnswersWithGptCompletionApi(

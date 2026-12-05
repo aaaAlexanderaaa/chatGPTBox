@@ -2,7 +2,8 @@
 // L1 rows live in `l1Providers`. L2/L3 are fixed product engines.
 
 import { CHATGPT_WEB_DEFAULT_MODEL_SLUG } from './limits.mjs'
-import { Models } from './models.mjs'
+import { LEGACY_CHATGPT_WEB_KEY_TO_SLUG } from './chatgpt-web-models.mjs'
+import { GROK_WEB_SLUGS } from './grok-web.mjs'
 import { GEMINI_WEB_MODEL } from './gemini-web.mjs'
 
 export const PROVIDER_SCHEMA_VERSION = 2
@@ -86,10 +87,11 @@ function canonicalizeEngineSelection(value) {
   if (typeof value !== 'string' || !value) return value
   if (parseEngineSelection(value)) return value
   if (value === 'dshHarnessAgent') return DSH_ENGINE_SELECTION
-  const meta = Models[value]
-  if (meta && typeof meta.value === 'string' && meta.value) {
-    if (value.startsWith('chatgptWeb')) return formatEngineSelection(L2_CHATGPT_WEB, meta.value)
-    if (value.startsWith('grokWeb')) return formatEngineSelection(L2_GROK_WEB, meta.value)
+  if (value.startsWith('chatgptWeb') && LEGACY_CHATGPT_WEB_KEY_TO_SLUG[value]) {
+    return formatEngineSelection(L2_CHATGPT_WEB, LEGACY_CHATGPT_WEB_KEY_TO_SLUG[value])
+  }
+  if (GROK_WEB_SLUGS[value]) {
+    return formatEngineSelection(L2_GROK_WEB, GROK_WEB_SLUGS[value])
   }
   return value
 }
@@ -202,6 +204,10 @@ export function isUsingChatgptWebEngine(configOrSession) {
 
 export function isUsingGrokWebEngine(configOrSession) {
   return resolveEngine(configOrSession).kind === 'grok-web'
+}
+
+export function isUsingGeminiWebEngine(configOrSession) {
+  return resolveEngine(configOrSession).kind === 'gemini-web'
 }
 
 export function isUsingDshEngine(configOrSession) {

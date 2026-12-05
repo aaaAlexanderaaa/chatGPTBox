@@ -1,0 +1,790 @@
+/* ============================================
+   Chat Bubbles - Utility classes for Tailwind-like styling
+   ============================================ */
+
+/* Flexbox utilities (scoped to ChatGPTBox UI only) */
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .flex {
+  display: flex;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .flex-1 {
+  flex: 1 1 0%;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .flex-col {
+  flex-direction: column;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .flex-shrink-0 {
+  flex-shrink: 0;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .items-center {
+  align-items: center;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .justify-end {
+  justify-content: flex-end;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .justify-center {
+  justify-content: center;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .justify-between {
+  justify-content: space-between;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .gap-1 {
+  gap: 0.25rem;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .gap-2 {
+  gap: 0.5rem;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .gap-3 {
+  gap: 0.75rem;
+}
+
+/* Spacing */
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .p-1 {
+  padding: 0.25rem;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .p-2 {
+  padding: 0.5rem;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .p-3 {
+  padding: 0.75rem;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .p-4 {
+  padding: 1rem;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .px-3 {
+  padding-left: 0.75rem;
+  padding-right: 0.75rem;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .px-4 {
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .py-2 {
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .py-3 {
+  padding-top: 0.75rem;
+  padding-bottom: 0.75rem;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .mb-1 {
+  margin-bottom: 0.25rem;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .mb-4 {
+  margin-bottom: 1rem;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .mt-1 {
+  margin-top: 0.25rem;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .mt-2 {
+  margin-top: 0.5rem;
+}
+
+/* Sizing */
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .w-4 {
+  width: 1rem;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .w-8 {
+  width: 2rem;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .w-10 {
+  width: 2.5rem;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .h-4 {
+  height: 1rem;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .h-8 {
+  height: 2rem;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .h-10 {
+  height: 2.5rem;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .min-w-0 {
+  min-width: 0;
+}
+
+/* Border radius */
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .rounded-md {
+  border-radius: 0.375rem;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .rounded-lg {
+  border-radius: 0.5rem;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .rounded-xl {
+  border-radius: 0.75rem;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .rounded-2xl {
+  border-radius: 1rem;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .rounded-br-sm {
+  border-bottom-right-radius: 0.125rem;
+}
+
+/* Colors and backgrounds */
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .bg-primary {
+  background-color: var(--primary);
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .bg-secondary {
+  background-color: var(--secondary);
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .bg-card {
+  background-color: var(--card);
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .bg-destructive {
+  background-color: var(--destructive);
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .text-foreground {
+  color: var(--foreground);
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .text-primary {
+  color: var(--primary);
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .text-primary-foreground {
+  color: var(--primary-foreground);
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .text-muted-foreground {
+  color: var(--muted-foreground);
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .text-destructive {
+  color: var(--destructive);
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .border-border {
+  border-color: var(--border);
+}
+
+/* Opacity backgrounds - manual implementation */
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .bg-primary-10 {
+  background-color: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .bg-primary-20 {
+  background-color: color-mix(in srgb, var(--primary) 20%, transparent);
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .bg-secondary-50 {
+  background-color: color-mix(in srgb, var(--secondary) 50%, transparent);
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .bg-destructive-5 {
+  background-color: color-mix(in srgb, var(--destructive) 5%, transparent);
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .bg-destructive-10 {
+  background-color: color-mix(in srgb, var(--destructive) 10%, transparent);
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .border-primary-20 {
+  border-color: color-mix(in srgb, var(--primary) 20%, transparent);
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .border-destructive-10 {
+  border-color: color-mix(in srgb, var(--destructive) 10%, transparent);
+}
+
+/* Typography */
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .text-xs {
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .text-sm {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .font-medium {
+  font-weight: 500;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Transitions */
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .transition-all {
+  transition: all 0.15s ease;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .transition-colors {
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .transition-opacity {
+  transition: opacity 0.15s ease;
+}
+
+/* Opacity */
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .opacity-0 {
+  opacity: 0;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .opacity-100 {
+  opacity: 1;
+}
+
+/* Misc */
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .relative {
+  position: relative;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .absolute {
+  position: absolute;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .overflow-hidden {
+  overflow: hidden;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .border {
+  border-width: 1px;
+  border-style: solid;
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .shadow-sm {
+  box-shadow: var(--shadow-sm);
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .shadow-md {
+  box-shadow: var(--shadow-md);
+}
+
+/* Max width */
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .max-w-none {
+  max-width: none;
+}
+
+/* Prose styling for markdown */
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .prose {
+  color: var(--foreground);
+}
+:where(
+    .chatgptbox-container,
+    #chatgptbox-container,
+    .chatgptbox-selection-window,
+    .chatgptbox-toolbar-container,
+    .chatgptbox-toolbar-container-not-queryable
+  )
+  .prose-sm {
+  font-size: 0.875rem;
+}
+
+/* Question bubble */
+.chatgptbox-question {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 1rem;
+}
+
+.chatgptbox-question > div {
+  max-width: 85%;
+  border-radius: 1rem 1rem 0.25rem 1rem;
+  padding: 12px 16px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.chatgptbox-question p {
+  color: inherit;
+  margin: 0;
+}
+
+/* Answer bubble */
+.chatgptbox-answer {
+  display: flex;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.chatgptbox-answer p {
+  color: var(--foreground);
+  margin: 0 0 12px 0;
+}
+
+.chatgptbox-answer p:last-child {
+  margin-bottom: 0;
+}
+
+/* Error message */
+.chatgptbox-error {
+  display: flex;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.chatgptbox-error p {
+  color: var(--destructive);
+  margin: 0;
+}
+
+.chatgptbox-question:last-child,
+.chatgptbox-answer:last-child,
+.chatgptbox-error:last-child {
+  margin-bottom: 0.5rem;
+}

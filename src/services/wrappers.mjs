@@ -196,18 +196,19 @@ function createProviderAdmissionPort(port, initialSession) {
 
 export function isUiPortStopRequested(uiPort) {
   if (!uiPort) return false
+  if (typeof uiPort.isCancelled === 'function') return uiPort.isCancelled() === true
   return uiPort.__stopRequested === true || uiPort.__uiPort?.__stopRequested === true
 }
 
 /**
- * Listen for `{stop:true}` on a UI port as soon as a proxy request is queued,
- * not only after the content-script response port connects.
+ * Listen for cancellation on a UI port or ExecutionChannel as soon as a proxy
+ * request is queued, not only after the content-script response port connects.
  */
 export function createPendingProxyCancellation(uiPort) {
   let cancelled = false
   const cancelListeners = new Set()
-  const onMessage = (msg) => {
-    if (cancelled || !msg?.stop) return
+  const trigger = () => {
+    if (cancelled) return
     cancelled = true
     for (const listener of cancelListeners) {
       try {
@@ -217,7 +218,22 @@ export function createPendingProxyCancellation(uiPort) {
       }
     }
   }
-  uiPort?.onMessage?.addListener?.(onMessage)
+  let unsubscribe = null
+  if (typeof uiPort?.onCancel === 'function') {
+    unsubscribe = uiPort.onCancel(trigger)
+  } else {
+    const onMessage = (msg) => {
+      if (msg?.stop) trigger()
+    }
+    uiPort?.onMessage?.addListener?.(onMessage)
+    unsubscribe = () => {
+      try {
+        uiPort?.onMessage?.removeListener?.(onMessage)
+      } catch {
+        /* ignore */
+      }
+    }
+  }
   return {
     get cancelled() {
       return cancelled
@@ -227,7 +243,7 @@ export function createPendingProxyCancellation(uiPort) {
     },
     dispose() {
       try {
-        uiPort?.onMessage?.removeListener?.(onMessage)
+        unsubscribe?.()
       } catch {
         /* ignore */
       }

@@ -17,7 +17,7 @@
 
 import Browser from 'webextension-polyfill'
 import { defaultConfig, getUserConfig, setAccessToken, setUserConfig } from '../config/storage.mjs'
-import { isUsingChatgptWebModel } from '../config/predicates.mjs'
+import { isUsingChatgptWebEngine } from '../config/engine-selection.mjs'
 import { pickDefaultChatgptWebKey } from '../config/account-models.mjs'
 import { refreshChatGptWebModelList } from '../services/model-lists.mjs'
 import '../_locales/i18n'
@@ -95,7 +95,7 @@ async function ensureChatgptWebFirstRun() {
   try {
     const config = await getUserConfig()
     if (config.chatgptWebEnabled === false) return
-    if (!isUsingChatgptWebModel(config) && !config.accessToken) return
+    if (!isUsingChatgptWebEngine(config) && !config.accessToken) return
 
     let accessToken = config.accessToken
     if (!accessToken) {
@@ -109,7 +109,7 @@ async function ensureChatgptWebFirstRun() {
     const models = await refreshChatGptWebModelList({ accessToken })
     const patch = { chatgptWebAccountModels: models }
 
-    if (isUsingChatgptWebModel(config) && !config.apiMode) {
+    if (isUsingChatgptWebEngine(config) && !config.apiMode) {
       const preferred = pickDefaultChatgptWebKey({
         currentKey: config.modelName,
         availableSlugs: models,

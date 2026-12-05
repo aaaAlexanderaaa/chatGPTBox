@@ -1,7 +1,6 @@
 import Browser from 'webextension-polyfill'
 import { pushRecord } from '../services/apis/shared.mjs'
-import { Models } from '../config/models.mjs'
-import { isGrokChatSlug, pickDefaultGrokWebKey, resolveGrokChatSlug } from '../config/grok-web.mjs'
+import { isGrokChatSlug, pickDefaultGrokWebSlug, resolveGrokChatSlug } from '../config/grok-web.mjs'
 import { getUserConfig, setUserConfig } from '../config/storage.mjs'
 import { GrokProxyControlAction, RuntimeMessage } from '../protocol/messages.mjs'
 import { createGrokChatWriter } from '../services/clients/grok-web/chat.mjs'
@@ -164,8 +163,7 @@ async function resolveGrokModelSlug(payload = {}, getConfig = getUserConfig) {
     return raw
   }
   const config = await getConfig()
-  const key = pickDefaultGrokWebKey(config.grokWebAccountTier)
-  return Models[key]?.value ?? 'grok-chat-fast'
+  return pickDefaultGrokWebSlug(config.grokWebAccountTier)
 }
 
 /**

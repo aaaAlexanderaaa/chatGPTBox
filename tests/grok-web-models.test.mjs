@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  GROK_WEB_SLUGS,
   grokSlugToModeId,
   grokSlugToModelKey,
   grokWebApiModesForAccount,
@@ -7,17 +8,18 @@ import {
   grokWebModelKeys,
   isGrokChatSlug,
   pickDefaultGrokWebKey,
+  pickDefaultGrokWebSlug,
   resolveGrokChatSlug,
   slugsForGrokWebTier,
 } from '../src/config/grok-web.mjs'
-import { Models } from '../src/config/models.mjs'
 
 describe('grok web catalog', () => {
   it('maps keys to grok2api public slugs', () => {
-    expect(Models.grokWebFast.value).toBe('grok-chat-fast')
-    expect(Models.grokWebAuto.value).toBe('grok-chat-auto')
-    expect(Models.grokWebExpert.value).toBe('grok-chat-expert')
-    expect(Models.grokWebHeavy.value).toBe('grok-chat-heavy')
+    expect(GROK_WEB_SLUGS.grokWebFast).toBe('grok-chat-fast')
+    expect(GROK_WEB_SLUGS.grokWebAuto).toBe('grok-chat-auto')
+    expect(GROK_WEB_SLUGS.grokWebExpert).toBe('grok-chat-expert')
+    expect(GROK_WEB_SLUGS.grokWebHeavy).toBe('grok-chat-heavy')
+    expect(pickDefaultGrokWebSlug('super')).toBe('grok-chat-expert')
     expect(grokWebModelKeys).toEqual([
       'grokWebFast',
       'grokWebAuto',

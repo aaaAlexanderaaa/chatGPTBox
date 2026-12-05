@@ -15,7 +15,8 @@
 import Browser from 'webextension-polyfill'
 import { t } from 'i18next'
 import { CHATGPT_WEB_DEBUG_LOG_KEY } from '../config/limits.mjs'
-import { getUserConfig, setUserConfig } from '../config/storage.mjs'
+import { defaultConfig, getUserConfig, setUserConfig } from '../config/storage.mjs'
+import { normalizeExecutionSink } from '../engines/execution-sink.mjs'
 import { refreshChatGptWebModelList } from '../services/model-lists.mjs'
 import { createChatgptWebTurnRecovery } from '../services/clients/chatgpt-web/turn-recovery.mjs'
 import {
@@ -82,7 +83,7 @@ export async function appendChatgptWebDebugLog(config, stage, payload = {}) {
 // --- session lock ----------------------------------------------------------
 
 function sameUiPort(a, b) {
-  const id = (port) => port?.__uiPort || port
+  const id = (port) => port?.raw?.__uiPort || port?.raw || port?.__uiPort || port
   return id(a) === id(b)
 }
 
@@ -521,25 +522,28 @@ export function handleProxyResponsePort(port) {
     return true
   }
   const { uiPort, resolve, reject } = entry
+  const sink = normalizeExecutionSink(uiPort)
   let settled = entry.settled === true
 
   // The abort controller for this request lives in the ChatGPT tab, on this
-  // port. Relay the UI's stop request so the proxy route is cancellable.
-  const uiStopListener = (msg) => {
-    if (settled || !msg?.stop) return
+  // port. Relay cancellation so the proxy route is cancellable.
+  const unsubscribeCancel = sink.onCancel(() => {
+    if (settled) return
     try {
       port.postMessage({ stop: true })
     } catch (e) {
       console.debug('[background] Failed to forward stop to proxy tab:', e?.message)
     }
-  }
-  uiPort.onMessage.addListener(uiStopListener)
+  })
+
+  let unsubscribeDisconnect = () => {}
 
   const settle = (callback, value) => {
     if (settled) return
     settled = true
     try {
-      uiPort.onMessage.removeListener(uiStopListener)
+      unsubscribeCancel()
+      unsubscribeDisconnect()
     } catch {
       /* ignore */
     }
@@ -548,9 +552,9 @@ export function handleProxyResponsePort(port) {
 
   port.onMessage.addListener((msg) => {
     if (settled) return
-    if (!uiPort._isClosed) {
+    if (!sink.isClosed()) {
       try {
-        uiPort.postMessage(msg)
+        sink.emit(msg)
       } catch (e) {
         console.debug('[background] Failed to forward proxy response:', e?.message)
       }
@@ -565,14 +569,14 @@ export function handleProxyResponsePort(port) {
     }
   })
   port.onDisconnect.addListener(() => {
-    if (uiPort._isClosed) {
+    if (sink.isClosed()) {
       settle(resolve)
       return
     }
     settle(reject, new Error('ChatGPT proxy tab disconnected before response completed'))
   })
-  uiPort.onDisconnect.addListener(() => {
-    uiPort._isClosed = true
+  unsubscribeDisconnect = sink.onDisconnect(() => {
+    sink.markClosed()
     settle(resolve)
     try {
       port.disconnect()
@@ -581,6 +585,61 @@ export function handleProxyResponsePort(port) {
     }
   })
   return true
+}
+
+export async function runChatgptWebTransport({ session, channel, port, config }) {
+  const sink = channel || port
+  const releaseChatgptWebSessionLock = acquireChatgptWebSessionLock(session, sink, config)
+  if (releaseChatgptWebSessionLock === null) return
+  let forwarded = false
+  try {
+    let tabId
+    let proxyTab
+    if (config.chatgptTabId) {
+      const tab = await Browser.tabs.get(config.chatgptTabId).catch(() => {})
+      if (tab && isDedicatedChatgptProxyTabUrl(tab.url)) {
+        tabId = tab.id
+        proxyTab = tab
+      } else {
+        await setUserConfig({ chatgptTabId: 0 })
+      }
+    }
+
+    if (!tabId) {
+      const ensured = await ensureChatgptProxyTab()
+      if (ensured?.id) {
+        tabId = ensured.id
+        proxyTab = ensured
+      }
+    }
+
+    if (tabId) {
+      void appendChatgptWebDebugLog(config, 'chatgpt-web-proxy-forced', {
+        tabId,
+        tabUrl: proxyTab?.url || null,
+        route: 'chatgpt-web',
+        model: session.chatgptWebModelSlugOverride || getModelValue(session) || null,
+        selectedModel: getModelValue(session) || null,
+        endpointUrl: config.customChatGptWebApiUrl || defaultConfig.customChatGptWebApiUrl,
+      })
+      forwarded = true
+      await sendChatgptProxyRequest(tabId, session, sink)
+      return
+    }
+
+    throw new Error(
+      t('Please login at https://chatgpt.com first') +
+        '\n\n' +
+        t(
+          'ChatGPT Web requests in this extension are sent through a dedicated background chatgpt.com proxy tab so they work reliably in Brave and similar browsers.',
+        ),
+    )
+  } catch (error) {
+    if (!forwarded) error.chatgptWebNotDispatched = true
+    throw error
+  } finally {
+    releaseChatgptWebSessionLock()
+  }
 }
 
 // Re-exported for diagnostics: summarizeApiMode lives in the background entry
