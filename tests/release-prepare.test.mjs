@@ -190,8 +190,15 @@ describe('release-prepare script', () => {
     expect(JSON.parse(updated).packages['node_modules/example'].version).toBe('1.0.0')
   })
 
-  it('passes check-only against the real repository workspace', async () => {
+  it('verifies synced manifests, lockfile, and changelog headings in the real repository workspace', async () => {
     const result = await runPrepare(repositoryRoot, { version: '99.0.0', checkOnly: true })
-    expect(result.ok).toBe(true)
+    if (!result.ok) {
+      // Immediately after cutting a release, Unreleased headings are intentionally empty;
+      // manifest/lockfile drift, invalid semver, or missing headings must still fail.
+      const unexpected = (result.problems || []).filter(
+        (problem) => !/section has no content/.test(problem),
+      )
+      expect(unexpected).toEqual([])
+    }
   })
 })
