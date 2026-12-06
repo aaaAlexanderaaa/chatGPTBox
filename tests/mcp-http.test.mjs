@@ -299,7 +299,7 @@ describe('MCP HTTP conversation flow', () => {
       operation: 'generation.start',
       input: {
         prompt:
-          'Research something\n\n请直接以纯 Markdown 文本回答，不要使用可视化卡片或交互组件；如有参考链接，请附上链接。请不要创建需要下载的文件或图片。',
+          'Research something\n\n请直接以文本回答；如有参考链接，请附上链接。请不要创建需要下载的文件或图片。',
       },
       extensions: { chatgptweb: { historyDisabled: false } },
     })

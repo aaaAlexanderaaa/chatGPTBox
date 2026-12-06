@@ -16,8 +16,10 @@ import {
   isNewChatgptChatUrl,
   listSelectableChatgptModels,
   matchesEffort,
+  matchesModelFamilyLabel,
   matchesModelLabel,
   parseObservedEffort,
+  parseReasoningEffortAttribute,
   resolveEffectiveModelLock,
 } from '../src/native-chatgpt/model-lock-policy.mjs'
 
@@ -181,5 +183,28 @@ describe('native ChatGPT model-lock config and policy', () => {
     expect(sanitized.chatgptNativeModelLockSource).toBe('follow')
     expect(sanitized.chatgptNativeModelLockSlug).toBe('gpt-6-thinking')
     expect(sanitized.chatgptNativeModelLockEffort).toBe('')
+  })
+
+  it('matches 2026 unified picker base families and reasoning-effort attributes strictly', () => {
+    expect(matchesModelFamilyLabel('GPT-6', 'gpt-6-thinking')).toBe(true)
+    expect(matchesModelFamilyLabel('GPT-6', 'gpt-6-instant')).toBe(true)
+    expect(matchesModelFamilyLabel('GPT-6', 'gpt-6-pro')).toBe(true)
+    expect(matchesModelFamilyLabel('GPT-6', 'gpt-6')).toBe(true)
+    expect(matchesModelFamilyLabel('GPT-6', 'gpt-6-2-thinking')).toBe(false)
+    expect(matchesModelFamilyLabel('GPT-6', 'gpt-6-mini')).toBe(false)
+    expect(matchesModelFamilyLabel('GPT-6', 'gpt-6-astra-wm')).toBe(false)
+    expect(matchesModelFamilyLabel('GPT-6.2', 'gpt-6-2-thinking')).toBe(true)
+    expect(matchesModelFamilyLabel('GPT-6.2', 'gpt-6-thinking')).toBe(false)
+    expect(matchesModelFamilyLabel('Latest', 'auto')).toBe(true)
+    expect(matchesModelLabel('Latest', 'auto')).toBe('exact')
+    expect(matchesModelLabel('Latest', 'gpt-6-thinking')).toBe('none')
+
+    expect(parseReasoningEffortAttribute('none')).toEqual({ effort: null, isInstant: true })
+    expect(parseReasoningEffortAttribute('medium')).toEqual({
+      effort: 'standard',
+      isInstant: false,
+    })
+    expect(parseReasoningEffortAttribute('high')).toEqual({ effort: 'extended', isInstant: false })
+    expect(parseReasoningEffortAttribute('max')).toEqual({ effort: 'max', isInstant: false })
   })
 })

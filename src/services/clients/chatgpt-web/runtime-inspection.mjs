@@ -105,7 +105,10 @@ export async function inspectChatgptWebRuntimeInPage(
           ].map((match) => match[1])
         }
         const requestRole =
-          /\bRequest\s*:/.test(source) && source.includes('getChatGptRequestProfile')
+          /\bRequest\s*:/.test(source) &&
+          (source.includes('getChatGptRequestProfile') ||
+            source.includes('codex_webview') ||
+            (source.includes('chatgpt-native') && source.includes('chatgpt-browser')))
         const authRole =
           ['loadBrowserChatGptAuth', 'getBrowserChatGptAuthSnapshot'].every((name) =>
             source.includes(name),
@@ -150,7 +153,7 @@ export async function inspectChatgptWebRuntimeInPage(
           }
           modules.push({
             id,
-            source: source.length <= 150000 ? source : '',
+            source: source.length <= 250000 ? source : '',
             functions,
             requestMethods,
           })

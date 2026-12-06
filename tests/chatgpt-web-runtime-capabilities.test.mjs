@@ -235,6 +235,90 @@ describe('ChatGPT capability discovery', () => {
     })
   })
 
+  it('discovers a runtime when the request profile export name is minified', async () => {
+    const data = browserFixture()
+    const requestModule = data.modules.find((module) => module.id === 'request')
+    requestModule.source = `function(module, exports, load) {
+      load('wrapper');
+      function k(accountId) {
+        const headers = getBrowserHeaders();
+        return schema.parse({
+          kind: isNativeWindow() ? 'chatgpt-native' : 'chatgpt-browser',
+          language: headers[languageHeader], deviceId: headers['oai-did'], accountId,
+        });
+      }
+      load.d(exports, { Request: () => ({}), d: () => k });
+    }`
+    requestModule.functions = { d: browserProfile }
+
+    // Rejects when request module lacks both codex_webview and a valid profile function
+    const invalidRequest = structuredClone(data)
+    invalidRequest.modules.find((module) => module.id === 'request').functions = {
+      d: 'function k() { return { kind: "other" }; }',
+    }
+    expect(resolveChatgptWebRuntimeCapabilities([invalidRequest])).toBeNull()
+
+    const sources = Object.fromEntries(data.modules.map((module) => [module.id, module.source]))
+    sources.wrapper = `function(module, exports, load) { load('relocated'); }`
+    sources.account = `function(module, exports, load) {
+      Object.assign(exports, {loadBrowserChatGptAuth(){}, getBrowserChatGptAuthSnapshot(){},
+        getBrowserChatGptAuthGeneration(){}, isBrowserWorkspaceSwitchPending(){}});
+    }`
+    sources.verification = `function(module, exports, load) {
+      const names = ['OpenAI-Sentinel-Chat-Requirements-Token', 'OpenAI-Sentinel-Proof-Token', 'OpenAI-Sentinel-Turnstile-Token'];
+    }`
+    sources.tracking = `function(module, exports, load) {
+      const records = new WeakMap();
+      ${tracked}
+      exports.trace = tracked;
+    }`
+    const compile = (source) => Function(`return (${source})`)()
+    const factories = Object.fromEntries(
+      Object.entries(sources)
+        .filter(([, source]) => source)
+        .map(([id, source]) => [id, compile(source)]),
+    )
+    const exports = Object.fromEntries(
+      data.modules.map((module) => [
+        module.id,
+        Object.fromEntries(
+          Object.entries(module.functions).map(([key, source]) => [key, compile(source)]),
+        ),
+      ]),
+    )
+    exports.request.Request = Object.fromEntries(
+      Object.entries(data.modules[0].requestMethods).map(([key, source]) => [key, compile(source)]),
+    )
+    const require = Object.assign((id) => exports[id], { m: factories })
+    const page = {}
+    page.top = page
+    vi.stubGlobal('window', page)
+    vi.stubGlobal('location', { origin: 'https://chatgpt.com' })
+    vi.stubGlobal('document', {
+      scripts: [{ src: 'https://chatgpt.com/cdn/assets/633146.minified-profile.js' }],
+      querySelectorAll: () => [],
+    })
+    vi.stubGlobal('performance', { getEntriesByType: () => [] })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('export { require as __webpack_require__ }')),
+    )
+    const inspected = await inspectChatgptWebRuntimeInPage(
+      [{ filename: '633146.older-build.js' }],
+      async () => ({ __webpack_require__: require }),
+    )
+    expect(resolveChatgptWebRuntimeCapabilities(inspected)).toMatchObject({
+      filename: '633146.minified-profile.js',
+      requestModule: 'request',
+      authModule: 'account',
+      authContext: 'generation',
+      integrityModule: 'verification',
+      fetchModule: 'relocated',
+      fetchExport: 'send',
+      capabilityCheck: { preflight: true },
+    })
+  })
+
   it('discovers an unknown runtime once, verifies it in MAIN and caches the public mapping', async () => {
     const sender = {
       id: Browser.runtime.id,

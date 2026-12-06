@@ -203,6 +203,42 @@ describe('ChatGPT native page transport with auth generation', () => {
     },
   )
 
+  it('uses the reviewed 633146.53d63a0252.js relocated auth and fetch exports with identity, cancellation and no-retry controls', async () => {
+    const decemberContract = CHATGPT_WEB_INTEGRITY_RUNTIMES.find(
+      (entry) => entry.filename === '633146.53d63a0252.js',
+    )
+    expect(decemberContract).toBeDefined()
+    useGenerationRuntime()
+    modules.Kwur = modules.Kwu
+    modules.jny9 = modules.Qd
+    modules.lXEa = modules.lXE
+    modules.Zclu = {
+      d: modules.wl.c,
+      e: vi.fn(() => {
+        throw new Error('Unrelated project action')
+      }),
+      f: vi.fn(() => {
+        throw new Error('Unrelated error classifier')
+      }),
+    }
+    await connect(decemberContract)
+    await send()
+    expect(modules.Zclu.d).toHaveBeenCalledTimes(1)
+    expect(modules.Zclu.d).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        expectedIdentity: { accountId: 'account', userId: 'user' },
+        retry: 'never',
+        signal: expect.any(AbortSignal),
+      }),
+      undefined,
+      expect.any(Function),
+      'stream',
+    )
+    expect(modules.Zclu.e).not.toHaveBeenCalled()
+    expect(modules.Zclu.f).not.toHaveBeenCalled()
+  })
+
   it('pins a salted account identity across separate engine requests without exporting credentials', async () => {
     useGenerationRuntime()
     const context = await connect(generationContract, 'preload', CHATGPT_WEB_INTEGRITY_RUNTIMES, {

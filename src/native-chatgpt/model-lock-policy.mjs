@@ -249,6 +249,10 @@ export function matchesModelLabel(observedText, targetSlug, catalogMeta = null) 
   const observed = normalizeSearchText(observedText)
   if (!normalizedSlug || !observed) return 'none'
 
+  if (normalizedSlug === 'auto' || normalizedSlug === 'latest') {
+    return observed === 'latest' || observed === 'auto' ? 'exact' : 'none'
+  }
+
   if (observed === normalizedSlug || observed.includes(normalizedSlug)) return 'exact'
 
   const targetIdentity = parseModelIdentity(normalizedSlug)
@@ -291,6 +295,65 @@ export function matchesModelLabel(observedText, targetSlug, catalogMeta = null) 
   if (formatted && observed === formatted) return 'exact'
 
   return 'none'
+}
+
+export function matchesModelFamilyLabel(observedText, targetSlug) {
+  const normalizedSlug = normalizeNativeModelLockSlug(targetSlug)
+  const observed = normalizeSearchText(observedText)
+  if (!normalizedSlug || !observed) return false
+  if (normalizedSlug === 'auto' || normalizedSlug === 'latest') {
+    return observed === 'latest' || observed === 'auto'
+  }
+  const targetIdentity = parseModelIdentity(normalizedSlug)
+  const observedIdentity = parseModelIdentity(observed)
+  if (!targetIdentity || !observedIdentity) return false
+  if (
+    targetIdentity.major !== observedIdentity.major ||
+    targetIdentity.minor !== observedIdentity.minor
+  ) {
+    return false
+  }
+  if (observedIdentity.lane === targetIdentity.lane) {
+    if (
+      targetIdentity.lane === 'work' &&
+      targetIdentity.workSubmodel &&
+      observedIdentity.workSubmodel &&
+      targetIdentity.workSubmodel !== observedIdentity.workSubmodel
+    ) {
+      return false
+    }
+    return true
+  }
+  // ChatGPT's unified composer picker lists base model families ("GPT-6", "GPT-6.2", "GPT-5.6")
+  // and delegates Instant / Thinking / Pro lanes to the Power slider inside the same popover.
+  const unifiedChatLanes = new Set(['auto', 'thinking', 'instant', 'pro'])
+  return observedIdentity.lane === 'auto' && unifiedChatLanes.has(targetIdentity.lane)
+}
+
+export function parseReasoningEffortAttribute(attrValue) {
+  const normalized = String(attrValue || '').trim().toLowerCase()
+  switch (normalized) {
+    case 'none':
+    case 'instant':
+      return { effort: null, isInstant: true }
+    case 'min':
+    case 'low':
+    case 'light':
+      return { effort: 'min', isInstant: false }
+    case 'standard':
+    case 'medium':
+      return { effort: 'standard', isInstant: false }
+    case 'extended':
+    case 'high':
+      return { effort: 'extended', isInstant: false }
+    case 'xhigh':
+      return { effort: 'xhigh', isInstant: false }
+    case 'max':
+    case 'heavy':
+      return { effort: 'max', isInstant: false }
+    default:
+      return { effort: null, isInstant: false }
+  }
 }
 
 const EFFORT_MATCHERS = [

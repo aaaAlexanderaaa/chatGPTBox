@@ -113,7 +113,7 @@ export function resolveChatgptWebRuntimeCapabilities(inspections = []) {
           module.requestMethods?.getRequestTarget &&
           module.requestMethods?.safePost &&
           (module.source.includes('codex_webview') ||
-            browserRequestProfile(module.functions?.getChatGptRequestProfile)),
+            Object.values(module.functions || {}).some(browserRequestProfile)),
       )
       const auths = modules.flatMap((module) => {
         const keys = ['loadBrowserChatGptAuth', 'getBrowserChatGptAuthSnapshot']

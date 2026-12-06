@@ -387,3 +387,565 @@ describe('native ChatGPT model-lock driver & controller', () => {
     })
   })
 })
+
+function createUnified2026Fixture({
+  url = 'https://chatgpt.com/',
+  initialFamily = 'Latest',
+  initialStop = 1,
+  withPointerDots = false,
+  sameModelSnapBack = false,
+} = {}) {
+  const familySpecs = {
+    Latest: {
+      prefix: '',
+      stops: [
+        { label: 'Instant', effort: 'none' },
+        { label: 'Medium', effort: 'medium' },
+        { label: 'High', effort: 'high' },
+        { label: 'Extra High', effort: 'max' },
+        { label: 'Pro', effort: 'medium', headerLabel: '6Pro' },
+      ],
+    },
+    'GPT-6.2': {
+      prefix: '6.2',
+      stops: [
+        { label: 'Instant', effort: 'none' },
+        { label: 'Medium', effort: 'medium' },
+        { label: 'High', effort: 'high' },
+        { label: 'Extra High', effort: 'max' },
+      ],
+    },
+    'GPT-6': {
+      prefix: '6',
+      stops: [
+        { label: 'Instant', effort: 'none' },
+        { label: 'Medium', effort: 'medium' },
+        { label: 'High', effort: 'high' },
+        { label: 'Extra High', effort: 'max' },
+        { label: 'Pro', effort: 'medium', headerLabel: '6Pro' },
+      ],
+    },
+    'GPT-5.6': {
+      prefix: '5.6',
+      subtitle: 'Leaving on December 23',
+      stops: [
+        { label: 'Instant', effort: 'none' },
+        { label: 'Medium', effort: 'medium' },
+        { label: 'High', effort: 'high' },
+        { label: 'Extra High', effort: 'max' },
+        { label: 'Pro', effort: 'medium', headerLabel: '5.6Pro' },
+      ],
+    },
+  }
+
+  const dom = new JSDOM(
+    `<!doctype html><html><body>
+      <div role="menu" id="--native-popover-empty-decoy"></div>
+      <div popover="auto" id="closed-sidebar-popover">
+        <div role="menu" id="--native-popover-sidebar-decoy">
+          <div role="menuitem">Organize sidebar</div>
+          <div role="menuitemradio">By project</div>
+          <div role="menuitemradio">In one list</div>
+        </div>
+      </div>
+      <main>
+        <form>
+          <div data-composer-body>
+            <div data-composer-input>
+              <div class="ProseMirror" data-composer-markdown role="textbox" aria-multiline="true" contenteditable="true"></div>
+            </div>
+          </div>
+          <div class="composer-footer">
+            <button type="button" id="unified-trigger" aria-label="Select ChatGPT model"
+              aria-haspopup="menu" aria-expanded="false" data-state="closed"
+              data-composer-navigation-target="reasoning" data-selected-reasoning-effort="medium">
+              <span>Medium</span>
+            </button>
+          </div>
+        </form>
+      </main>
+    </body></html>`,
+    { url, pretendToBeVisual: true },
+  )
+
+  const doc = dom.window.document
+  const trigger = doc.getElementById('unified-trigger')
+  let family = initialFamily
+  let stopIndex = initialStop
+  let committedStopIndex = initialStop
+  let menuOpenedAtStop = initialStop
+  let menuEl = null
+  let view = 'simple'
+  let menuOpens = 0
+  let advancedOpens = 0
+
+  const currentSpec = () => familySpecs[family]
+  const currentStop = () => currentSpec().stops[Math.min(stopIndex, currentSpec().stops.length - 1)]
+
+  const syncTrigger = () => {
+    const spec = currentSpec()
+    const stop = currentStop()
+    trigger.setAttribute('data-selected-reasoning-effort', stop.effort)
+    if (menuEl) {
+      trigger.textContent = 'Thinking effort'
+    } else {
+      trigger.textContent = spec.prefix ? `${spec.prefix} ${stop.label}` : stop.label
+    }
+  }
+
+  const renderMenu = () => {
+    if (!menuEl) return
+    const spec = currentSpec()
+    const stop = currentStop()
+    const total = spec.stops.length
+    const headerLabel =
+      stop.headerLabel || (spec.prefix ? `${spec.prefix}${stop.label}` : stop.label)
+    menuEl.innerHTML = ''
+    const group = doc.createElement('div')
+    group.setAttribute('role', 'group')
+    group.setAttribute('data-model-picker-view', view)
+
+    const simplePane = doc.createElement('div')
+    simplePane.setAttribute('aria-hidden', String(view !== 'simple'))
+    const toggle = doc.createElement('div')
+    toggle.setAttribute('role', 'menuitem')
+    toggle.setAttribute('aria-label', 'Select model')
+    toggle.setAttribute('data-model-picker-view-toggle', 'true')
+    toggle.textContent = headerLabel
+    toggle.addEventListener('click', () => {
+      view = 'advanced'
+      advancedOpens += 1
+      renderMenu()
+    })
+
+    const status = doc.createElement('span')
+    status.setAttribute('role', 'status')
+    status.textContent = `${stop.label}, ${stopIndex + 1} of ${total}.`
+
+    const sliderRow = doc.createElement('div')
+    sliderRow.setAttribute('role', 'menuitem')
+    sliderRow.setAttribute('aria-label', 'Power')
+    sliderRow.setAttribute('data-reasoning-slider', 'true')
+    sliderRow.setAttribute('tabindex', '-1')
+    sliderRow.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowRight' && stopIndex < total - 1) {
+        stopIndex += 1
+        // Mirror ChatGPT's 2026 `aF` row handler: commits when dispatched directly on sliderRow
+        // (`event.target === event.currentTarget`), while inner `[role="slider"]` stays deferred.
+        if (event.target === sliderRow) committedStopIndex = stopIndex
+        syncTrigger()
+        renderMenu()
+      } else if (event.key === 'ArrowLeft' && stopIndex > 0) {
+        stopIndex -= 1
+        if (event.target === sliderRow) committedStopIndex = stopIndex
+        syncTrigger()
+        renderMenu()
+      } else if (event.key === 'Enter') {
+        closeMenu()
+      }
+    })
+
+    const sliderWrap = doc.createElement('div')
+    sliderWrap.setAttribute('data-model-picker-power-slider', '')
+    const track = doc.createElement('span')
+    const slider = doc.createElement('span')
+    slider.setAttribute('role', 'slider')
+    slider.setAttribute('aria-valuemin', '0')
+    slider.setAttribute('aria-valuemax', String(total - 1))
+    slider.setAttribute('aria-valuenow', String(stopIndex))
+    track.append(slider)
+    if (withPointerDots) {
+      if (typeof dom.window.PointerEvent !== 'function') {
+        dom.window.PointerEvent = class PointerEvent extends dom.window.MouseEvent {
+          constructor(type, props = {}) {
+            super(type, props)
+            this.pointerType = props.pointerType || 'mouse'
+            this.isPrimary = Boolean(props.isPrimary)
+          }
+        }
+      }
+      for (let i = 0; i < total; i += 1) {
+        const dot = doc.createElement('span')
+        dot.setAttribute('data-selected', String(i === stopIndex))
+        const left = 100 + i * 40
+        dot.getBoundingClientRect = () => ({
+          left,
+          top: 200,
+          width: 12,
+          height: 12,
+          right: left + 12,
+          bottom: 212,
+          x: left,
+          y: 200,
+        })
+        track.append(dot)
+      }
+      track.addEventListener('pointerdown', (event) => {
+        // Simulate real Chromium behavior where synthetic PointerEvents lack pointer capture:
+        // pointerdown previews stopIndex, but without capture it does NOT update committedStopIndex.
+        const idx = Math.round((event.clientX - 106) / 40)
+        if (idx >= 0 && idx < total) {
+          stopIndex = idx
+          syncTrigger()
+          renderMenu()
+        }
+      })
+      slider.addEventListener('keydown', (event) => {
+        // Mirror real deferred-preview short-circuit when keys hit inner `[role="slider"]` instead of `sliderRow`:
+        // it previews stopIndex but does not update committedStopIndex.
+        if (event.key === 'ArrowRight' && stopIndex < total - 1) {
+          event.preventDefault()
+          stopIndex += 1
+          syncTrigger()
+          renderMenu()
+        } else if (event.key === 'ArrowLeft' && stopIndex > 0) {
+          event.preventDefault()
+          stopIndex -= 1
+          syncTrigger()
+          renderMenu()
+        }
+      })
+    }
+    sliderWrap.append(track)
+    sliderRow.append(sliderWrap)
+    simplePane.append(toggle, status, sliderRow)
+
+    const listPane = doc.createElement('div')
+    listPane.setAttribute('aria-hidden', String(view !== 'advanced'))
+    const list = doc.createElement('div')
+    list.setAttribute('data-model-picker-list', 'true')
+    for (const [name, entry] of Object.entries(familySpecs)) {
+      const item = doc.createElement('div')
+      item.setAttribute('role', 'menuitemradio')
+      item.setAttribute('aria-checked', String(name === family))
+      const row = doc.createElement('div')
+      row.setAttribute('data-menu-row-content', 'true')
+      const span = doc.createElement('span')
+      span.className = 'truncate'
+      span.textContent = name
+      row.append(span)
+      if (entry.subtitle) {
+        const sub = doc.createElement('span')
+        sub.textContent = entry.subtitle
+        row.append(sub)
+      }
+      item.append(row)
+      item.addEventListener('click', () => {
+        family = name
+        stopIndex = Math.min(stopIndex, familySpecs[family].stops.length - 1)
+        committedStopIndex = stopIndex
+        view = 'simple'
+        syncTrigger()
+        renderMenu()
+      })
+      list.append(item)
+    }
+    listPane.append(list)
+    group.append(simplePane, listPane)
+    menuEl.append(group)
+  }
+
+  const closeMenu = ({ cancel = false } = {}) => {
+    if (!menuEl) return
+    // Mirror ChatGPT's 2026 `aF`: Escape cancels (`onCancelPower` -> initial stop), while
+    // `Enter` closes via `onSelectComplete` keeping `committedStopIndex`.
+    // When `sameModelSnapBack` is enabled, mirror ChatGPT's real deferred-commit bug where
+    // changing effort within the same thinking lane (stops 1..3 -> stops 1..3) snaps back
+    // unless the user crossed the Instant lane boundary (stop 0).
+    const isThinkingStop = (idx) => idx >= 1 && idx <= 3
+    if (cancel) {
+      stopIndex = menuOpenedAtStop
+      committedStopIndex = menuOpenedAtStop
+    } else if (
+      sameModelSnapBack &&
+      isThinkingStop(menuOpenedAtStop) &&
+      isThinkingStop(committedStopIndex)
+    ) {
+      stopIndex = menuOpenedAtStop
+      committedStopIndex = menuOpenedAtStop
+    } else {
+      stopIndex = committedStopIndex
+    }
+    menuEl.remove()
+    menuEl = null
+    view = 'simple'
+    trigger.setAttribute('aria-expanded', 'false')
+    trigger.removeAttribute('aria-controls')
+    syncTrigger()
+  }
+
+  doc.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeMenu({ cancel: true })
+  })
+
+  trigger.addEventListener('click', () => {
+    if (menuEl) {
+      closeMenu()
+      return
+    }
+    menuOpens += 1
+    menuOpenedAtStop = committedStopIndex
+    view = 'simple'
+    menuEl = doc.createElement('div')
+    menuEl.id = 'unified-popover-menu'
+    menuEl.setAttribute('role', 'menu')
+    menuEl.setAttribute('data-radix-menu-content', '')
+    menuEl.setAttribute('data-state', 'open')
+    trigger.setAttribute('aria-expanded', 'true')
+    trigger.setAttribute('aria-controls', menuEl.id)
+    doc.body.append(menuEl)
+    syncTrigger()
+    renderMenu()
+  })
+
+  syncTrigger()
+  return {
+    dom,
+    doc,
+    trigger,
+    getState: () => ({
+      family,
+      stopIndex,
+      stopLabel: currentStop().label,
+      effortAttr: currentStop().effort,
+      triggerText: trigger.textContent,
+      menuOpen: Boolean(menuEl),
+      menuOpens,
+      advancedOpens,
+    }),
+  }
+}
+
+describe('native ChatGPT 2026 unified composer picker driver', () => {
+  it('locks Latest Medium to GPT-6 Thinking Extra High (stop 3, never Pro stop 4) in one menu pass', async () => {
+    const fixture = createUnified2026Fixture({ initialFamily: 'Latest', initialStop: 1 })
+    cleanups.push(() => fixture.dom.window.close())
+
+    const controller = installNativeModelLock({
+      doc: fixture.doc,
+      config: {
+        chatgptNativeModelLockEnabled: true,
+        chatgptNativeModelLockSource: 'follow',
+        modelName: 'chatgptweb/gpt-6-thinking',
+        chatgptWebThinkingEffort: 'xhigh',
+      },
+    })
+    cleanups.push(() => controller.dispose())
+
+    await vi.waitFor(() => {
+      const s = fixture.getState()
+      expect(s.family).toBe('GPT-6')
+      expect(s.stopIndex).toBe(3)
+      expect(s.stopLabel).toBe('Extra High')
+      expect(s.effortAttr).toBe('max')
+      expect(s.menuOpen).toBe(false)
+      expect(fixture.doc.querySelector('[data-chatgptbox-model-lock-trigger]').dataset.status).toBe(
+        'locked',
+      )
+    })
+
+    expect(fixture.getState().menuOpens).toBe(1)
+  })
+
+  it('adjusts only the Power slider when GPT-6 is already selected at Medium', async () => {
+    const fixture = createUnified2026Fixture({ initialFamily: 'GPT-6', initialStop: 1 })
+    cleanups.push(() => fixture.dom.window.close())
+
+    const controller = installNativeModelLock({
+      doc: fixture.doc,
+      config: {
+        chatgptNativeModelLockEnabled: true,
+        chatgptNativeModelLockSource: 'follow',
+        modelName: 'chatgptweb/gpt-6-thinking',
+        chatgptWebThinkingEffort: 'xhigh',
+      },
+    })
+    cleanups.push(() => controller.dispose())
+
+    await vi.waitFor(() => {
+      const s = fixture.getState()
+      expect(s.family).toBe('GPT-6')
+      expect(s.stopIndex).toBe(3)
+      expect(s.stopLabel).toBe('Extra High')
+      expect(s.menuOpen).toBe(false)
+      expect(fixture.doc.querySelector('[data-chatgptbox-model-lock-trigger]').dataset.status).toBe(
+        'locked',
+      )
+    })
+
+    expect(fixture.getState().advancedOpens).toBe(0)
+  })
+
+  it('supports GPT-6 Instant (stop 0), GPT-6 Pro (stop 4), and GPT-6.2 High, and fails closed on missing Light stop', async () => {
+    const instantFixture = createUnified2026Fixture({ initialFamily: 'Latest', initialStop: 1 })
+    cleanups.push(() => instantFixture.dom.window.close())
+    const cInstant = installNativeModelLock({
+      doc: instantFixture.doc,
+      config: {
+        chatgptNativeModelLockEnabled: true,
+        chatgptNativeModelLockSource: 'custom',
+        chatgptNativeModelLockSlug: 'gpt-6-instant',
+      },
+    })
+    cleanups.push(() => cInstant.dispose())
+    await vi.waitFor(() => {
+      expect(instantFixture.getState()).toMatchObject({
+        family: 'GPT-6',
+        stopIndex: 0,
+        stopLabel: 'Instant',
+      })
+      expect(
+        instantFixture.doc.querySelector('[data-chatgptbox-model-lock-trigger]').dataset.status,
+      ).toBe('locked')
+    })
+
+    const proFixture = createUnified2026Fixture({ initialFamily: 'Latest', initialStop: 1 })
+    cleanups.push(() => proFixture.dom.window.close())
+    const cPro = installNativeModelLock({
+      doc: proFixture.doc,
+      config: {
+        chatgptNativeModelLockEnabled: true,
+        chatgptNativeModelLockSource: 'custom',
+        chatgptNativeModelLockSlug: 'gpt-6-pro',
+      },
+    })
+    cleanups.push(() => cPro.dispose())
+    await vi.waitFor(() => {
+      expect(proFixture.getState()).toMatchObject({
+        family: 'GPT-6',
+        stopIndex: 4,
+        stopLabel: 'Pro',
+      })
+      expect(
+        proFixture.doc.querySelector('[data-chatgptbox-model-lock-trigger]').dataset.status,
+      ).toBe('locked')
+    })
+
+    // Requesting unavailable `min` (Light) on GPT-6.2 must not silently accept Instant or Medium.
+    const missingEffortFixture = createUnified2026Fixture({
+      initialFamily: 'GPT-6.2',
+      initialStop: 1,
+    })
+    cleanups.push(() => missingEffortFixture.dom.window.close())
+    const cMissing = installNativeModelLock({
+      doc: missingEffortFixture.doc,
+      config: {
+        chatgptNativeModelLockEnabled: true,
+        chatgptNativeModelLockSource: 'custom',
+        chatgptNativeModelLockSlug: 'gpt-6-2-thinking',
+        chatgptNativeModelLockEffort: 'min',
+      },
+    })
+    cleanups.push(() => cMissing.dispose())
+    await vi.waitFor(() => {
+      const s = missingEffortFixture.getState()
+      expect(s.menuOpens).toBeGreaterThanOrEqual(1)
+      expect(s.menuOpen).toBe(false)
+      expect(s.stopIndex).toBe(1)
+    })
+    expect(
+      missingEffortFixture.doc.querySelector('[data-chatgptbox-model-lock-trigger]').dataset.status,
+    ).not.toBe('locked')
+  })
+
+  it('pauses on trusted user click of unified picker and re-locks on Re-lock', async () => {
+    const fixture = createUnified2026Fixture({ initialFamily: 'GPT-6', initialStop: 3 })
+    cleanups.push(() => fixture.dom.window.close())
+
+    const bindings = vi.spyOn(fixture.doc, 'addEventListener')
+    const controller = installNativeModelLock({
+      doc: fixture.doc,
+      config: {
+        chatgptNativeModelLockEnabled: true,
+        chatgptNativeModelLockSource: 'follow',
+        modelName: 'chatgptweb/gpt-6-thinking',
+        chatgptWebThinkingEffort: 'xhigh',
+      },
+    })
+    cleanups.push(() => controller.dispose())
+
+    await vi.waitFor(() => {
+      expect(fixture.doc.querySelector('[data-chatgptbox-model-lock-trigger]').dataset.status).toBe(
+        'locked',
+      )
+    })
+
+    for (const [, handler] of bindings.mock.calls.filter(([t]) => t === 'pointerdown')) {
+      handler({ isTrusted: true, target: fixture.trigger })
+    }
+    const pill = fixture.doc.querySelector('[data-chatgptbox-model-lock-trigger]')
+    const relock = fixture.doc.querySelector('[data-chatgptbox-model-lock-relock]')
+    expect(pill.dataset.status).toBe('manual-override')
+    expect(relock.hidden).toBe(false)
+
+    relock.click()
+    await vi.waitFor(() => {
+      expect(pill.dataset.status).toBe('locked')
+      expect(relock.hidden).toBe(true)
+    })
+  })
+
+  it('commits via sliderRow Arrow keys + Enter even when synthetic PointerEvents and inner slider preview cannot commit', async () => {
+    const fixture = createUnified2026Fixture({
+      initialFamily: 'Latest',
+      initialStop: 1,
+      withPointerDots: true,
+    })
+    cleanups.push(() => fixture.dom.window.close())
+
+    const controller = installNativeModelLock({
+      doc: fixture.doc,
+      config: {
+        chatgptNativeModelLockEnabled: true,
+        chatgptNativeModelLockSource: 'follow',
+        modelName: 'chatgptweb/gpt-6-thinking',
+        chatgptWebThinkingEffort: 'xhigh',
+      },
+    })
+    cleanups.push(() => controller.dispose())
+
+    await vi.waitFor(() => {
+      expect(fixture.getState()).toMatchObject({
+        family: 'GPT-6',
+        stopIndex: 3,
+        stopLabel: 'Extra High',
+        menuOpen: false,
+      })
+      expect(fixture.doc.querySelector('[data-chatgptbox-model-lock-trigger]').dataset.status).toBe(
+        'locked',
+      )
+    })
+  })
+
+  it('detours cleanly through Instant (stop 0) when ChatGPT snaps back same-model thinking effort changes', async () => {
+    const fixture = createUnified2026Fixture({
+      initialFamily: 'GPT-6',
+      initialStop: 1,
+      sameModelSnapBack: true,
+    })
+    cleanups.push(() => fixture.dom.window.close())
+
+    const controller = installNativeModelLock({
+      doc: fixture.doc,
+      config: {
+        chatgptNativeModelLockEnabled: true,
+        chatgptNativeModelLockSource: 'follow',
+        modelName: 'chatgptweb/gpt-6-thinking',
+        chatgptWebThinkingEffort: 'xhigh',
+      },
+    })
+    cleanups.push(() => controller.dispose())
+
+    await vi.waitFor(() => {
+      expect(fixture.getState()).toMatchObject({
+        family: 'GPT-6',
+        stopIndex: 3,
+        stopLabel: 'Extra High',
+        menuOpen: false,
+      })
+      expect(fixture.doc.querySelector('[data-chatgptbox-model-lock-trigger]').dataset.status).toBe(
+        'locked',
+      )
+    })
+  })
+})

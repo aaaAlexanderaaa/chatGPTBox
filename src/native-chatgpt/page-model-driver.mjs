@@ -6,6 +6,14 @@ import {
   matchesModelLabel,
   parseObservedEffort,
 } from './model-lock-policy.mjs'
+import {
+  driveUnifiedPowerSlider,
+  findUnifiedModelPickerTrigger,
+  isUnifiedModelPickerMenu,
+  isUnifiedModelPickerTrigger,
+  observeUnifiedModelPickerState,
+  selectUnifiedModelAndEffort,
+} from './unified-model-picker.mjs'
 
 const EXTENSION_OWNED_SELECTOR =
   '[data-chatgptbox-native-dock], [data-chatgptbox-assistant], [data-chatgptbox-native-draft], [data-chatgptbox-native-paste]'
@@ -27,12 +35,32 @@ function isOwnedByExtension(element) {
   return Boolean(element?.closest?.(EXTENSION_OWNED_SELECTOR))
 }
 
+function hasRealViewportLayout(doc) {
+  const rootRect = doc?.documentElement?.getBoundingClientRect?.()
+  return Boolean(rootRect && rootRect.width > 0 && rootRect.height > 0)
+}
+
+function isClosedHtmlPopover(element) {
+  const popoverHost = element?.closest?.('[popover]')
+  if (!popoverHost) return false
+  try {
+    return !popoverHost.matches(':popover-open')
+  } catch {
+    return popoverHost.getAttribute('data-popover-open') !== 'true'
+  }
+}
+
 function isVisibleElement(element, doc) {
   if (!element || !element.isConnected) return false
   if (element.disabled || element.getAttribute('aria-disabled') === 'true') return false
   if (element.closest('[hidden], [aria-hidden="true"], [inert]')) return false
+  if (isClosedHtmlPopover(element)) return false
   const style = doc.defaultView?.getComputedStyle?.(element)
   if (style && (style.display === 'none' || style.visibility === 'hidden')) return false
+  if (hasRealViewportLayout(doc)) {
+    const rect = element.getBoundingClientRect?.()
+    if (rect && rect.width <= 0 && rect.height <= 0) return false
+  }
   return true
 }
 
@@ -92,7 +120,7 @@ export function hasExistingConversationTurns(doc) {
   )
 }
 
-export function findModelSwitcherTrigger(doc) {
+export function findModelSwitcherTrigger(doc, editor = null) {
   const directSelectors = [
     'button[data-testid="model-switcher-dropdown-button"]',
     'button[aria-label*="Model selector" i]',
@@ -115,7 +143,7 @@ export function findModelSwitcherTrigger(doc) {
     const label = extractModelLabelFromTrigger(button.getAttribute('aria-label'), button.textContent)
     if (KNOWN_MODEL_HEADER_RE.test(label)) return button
   }
-  return null
+  return findUnifiedModelPickerTrigger(doc, editor, isInteractiveElement)
 }
 
 export function findThinkingEffortTrigger(doc, editor = null) {
@@ -139,6 +167,9 @@ export function findThinkingEffortTrigger(doc, editor = null) {
     if (THINKING_PILL_HINT_RE.test(text)) return pill
   }
 
+  const unified = findUnifiedModelPickerTrigger(doc, editor, isInteractiveElement)
+  if (unified) return unified
+
   const menuButtons = form.querySelectorAll('button[aria-haspopup="menu"]')
   for (const button of menuButtons) {
     if (!isInteractiveElement(button, doc)) continue
@@ -150,16 +181,33 @@ export function findThinkingEffortTrigger(doc, editor = null) {
   return null
 }
 
-export function findOpenNativeMenus(doc) {
-  const candidates = doc.querySelectorAll('[data-testid="model-switcher-dropdown"], [role="menu"]')
+export function findOpenNativeMenus(doc, trigger = null) {
+  const candidates = []
+  const controlsId = trigger?.getAttribute?.('aria-controls')
+  if (controlsId) {
+    const controlled = doc.getElementById(controlsId)
+    if (controlled) candidates.push(controlled)
+  }
+  candidates.push(
+    ...doc.querySelectorAll(
+      '[data-testid="model-switcher-dropdown"], [role="menu"][data-radix-menu-content], [role="menu"]',
+    ),
+  )
   const menus = []
   const seen = new Set()
+  const checkBox = hasRealViewportLayout(doc)
   for (const el of candidates) {
     if (seen.has(el) || isOwnedByExtension(el)) continue
     if (!el.isConnected || el.closest('[hidden], [aria-hidden="true"]')) continue
+    if (isClosedHtmlPopover(el)) continue
     if (el.getAttribute('data-state') === 'closed') continue
+    if (el.children.length === 0 && !String(el.textContent || '').trim()) continue
     const style = doc.defaultView?.getComputedStyle?.(el)
     if (style && (style.display === 'none' || style.visibility === 'hidden')) continue
+    if (checkBox) {
+      const rect = el.getBoundingClientRect?.()
+      if (rect && rect.width <= 0 && rect.height <= 0) continue
+    }
     seen.add(el)
     menus.push(el)
   }
@@ -169,7 +217,24 @@ export function findOpenNativeMenus(doc) {
 export function observePageModelState(doc, editor = null, catalogMeta = null) {
   const loggedOut = isLoggedOutChatgptPage(doc)
   const hasTurns = hasExistingConversationTurns(doc)
-  const modelTrigger = findModelSwitcherTrigger(doc)
+  const openMenus = findOpenNativeMenus(doc)
+  const modelTrigger = findModelSwitcherTrigger(doc, editor)
+  const effortEntries = catalogMeta?.activeEffortEntries || null
+  if (modelTrigger && isUnifiedModelPickerTrigger(modelTrigger)) {
+    const unified = observeUnifiedModelPickerState(modelTrigger, openMenus, effortEntries)
+    return {
+      loggedOut,
+      hasTurns,
+      modelTrigger,
+      modelLabel: unified.modelLabel,
+      effortTrigger: modelTrigger,
+      effortLabel: unified.effortLabel,
+      observedEffort: unified.observedEffort,
+      effortAmbiguous: unified.effortAmbiguous,
+      hasOpenNativeMenu: openMenus.length > 0,
+      isUnifiedPicker: true,
+    }
+  }
   const modelLabel = modelTrigger
     ? extractModelLabelFromTrigger(modelTrigger.getAttribute('aria-label'), modelTrigger.textContent)
     : ''
@@ -179,7 +244,6 @@ export function observePageModelState(doc, editor = null, catalogMeta = null) {
         .replace(/\s+/g, ' ')
         .trim()
     : ''
-  const effortEntries = catalogMeta?.activeEffortEntries || null
   const parsedEffort = effortLabel
     ? parseObservedEffort(effortLabel, effortEntries)
     : { effort: null, ambiguous: false }
@@ -192,13 +256,14 @@ export function observePageModelState(doc, editor = null, catalogMeta = null) {
     effortLabel,
     observedEffort: parsedEffort.effort,
     effortAmbiguous: parsedEffort.ambiguous,
-    hasOpenNativeMenu: findOpenNativeMenus(doc).length > 0,
+    hasOpenNativeMenu: openMenus.length > 0,
+    isUnifiedPicker: false,
   }
 }
 
 export function isUserInteractingWithNativePicker(target, doc, editor = null) {
   if (!target || isOwnedByExtension(target)) return false
-  const modelTrigger = findModelSwitcherTrigger(doc)
+  const modelTrigger = findModelSwitcherTrigger(doc, editor)
   if (modelTrigger && (target === modelTrigger || modelTrigger.contains(target))) return true
   const effortTrigger = findThinkingEffortTrigger(doc, editor)
   if (effortTrigger && (target === effortTrigger || effortTrigger.contains(target))) return true
@@ -217,18 +282,32 @@ export function isNewChatNavigationTrigger(target) {
 }
 
 function dispatchPointerActivate(element, win) {
+  const rect = typeof element.getBoundingClientRect === 'function' ? element.getBoundingClientRect() : null
+  const coords =
+    rect && (rect.width > 0 || rect.height > 0)
+      ? { clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 }
+      : {}
   if (typeof win.PointerEvent === 'function') {
     element.dispatchEvent(
       new win.PointerEvent('pointerdown', {
         bubbles: true,
         cancelable: true,
         button: 0,
+        buttons: 1,
         pointerType: 'mouse',
+        isPrimary: true,
+        ...coords,
       }),
     )
   }
   element.dispatchEvent(
-    new win.MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }),
+    new win.MouseEvent('mousedown', {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      buttons: 1,
+      ...coords,
+    }),
   )
   if (typeof win.PointerEvent === 'function') {
     element.dispatchEvent(
@@ -236,12 +315,21 @@ function dispatchPointerActivate(element, win) {
         bubbles: true,
         cancelable: true,
         button: 0,
+        buttons: 0,
         pointerType: 'mouse',
+        isPrimary: true,
+        ...coords,
       }),
     )
   }
   element.dispatchEvent(
-    new win.MouseEvent('mouseup', { bubbles: true, cancelable: true, button: 0 }),
+    new win.MouseEvent('mouseup', {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      buttons: 0,
+      ...coords,
+    }),
   )
   element.click()
 }
@@ -250,8 +338,13 @@ async function openRadixMenu(trigger, doc, timeoutMs = 550) {
   const win = doc.defaultView
   const before = new Set(findOpenNativeMenus(doc))
   const pickNewMenu = () => {
-    const current = findOpenNativeMenus(doc)
-    return current.find((menu) => !before.has(menu)) || current[current.length - 1] || null
+    const controlsId = trigger?.getAttribute?.('aria-controls')
+    const current = findOpenNativeMenus(doc, trigger)
+    if (controlsId) {
+      const controlled = current.find((menu) => menu.id === controlsId)
+      if (controlled) return controlled
+    }
+    return current.find((menu) => !before.has(menu)) || null
   }
   dispatchPointerActivate(trigger, win)
   let menu = await waitForCondition(doc, pickNewMenu, Math.min(280, timeoutMs))
@@ -264,19 +357,45 @@ async function openRadixMenu(trigger, doc, timeoutMs = 550) {
   return menu
 }
 
-async function closeRadixMenu(trigger, doc, previousFocus = null) {
+async function closeRadixMenu(
+  trigger,
+  doc,
+  previousFocus = null,
+  { preferToggleClose = false } = {},
+) {
   const win = doc.defaultView
-  const openMenus = findOpenNativeMenus(doc)
-  if (openMenus.length > 0 || trigger?.getAttribute?.('aria-expanded') === 'true') {
+  if (
+    preferToggleClose &&
+    (findOpenNativeMenus(doc, trigger).length > 0 || trigger?.getAttribute?.('aria-expanded') === 'true')
+  ) {
+    if (typeof win.PointerEvent === 'function' && doc.body) {
+      const outside = {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        buttons: 1,
+        clientX: 0,
+        clientY: 0,
+        pointerType: 'mouse',
+        isPrimary: true,
+      }
+      doc.body.dispatchEvent(new win.PointerEvent('pointerdown', outside))
+      doc.body.dispatchEvent(new win.PointerEvent('pointerup', { ...outside, buttons: 0 }))
+      await waitForCondition(doc, () => findOpenNativeMenus(doc, trigger).length === 0, 220)
+    }
+  }
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const openMenus = findOpenNativeMenus(doc, trigger)
+    if (openMenus.length === 0 && trigger?.getAttribute?.('aria-expanded') !== 'true') break
     const target = openMenus[openMenus.length - 1] || trigger || doc.body
     target?.dispatchEvent?.(
       new win.KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }),
     )
-    await waitForCondition(doc, () => findOpenNativeMenus(doc).length === 0, 220)
-    if (findOpenNativeMenus(doc).length > 0 && trigger?.getAttribute?.('aria-expanded') === 'true') {
-      dispatchPointerActivate(trigger, win)
-      await waitForCondition(doc, () => findOpenNativeMenus(doc).length === 0, 180)
-    }
+    await waitForCondition(doc, () => findOpenNativeMenus(doc, trigger).length === 0, 220)
+  }
+  if (findOpenNativeMenus(doc, trigger).length > 0 && trigger?.getAttribute?.('aria-expanded') === 'true') {
+    dispatchPointerActivate(trigger, win)
+    await waitForCondition(doc, () => findOpenNativeMenus(doc, trigger).length === 0, 180)
   }
   if (previousFocus && previousFocus.isConnected && typeof previousFocus.focus === 'function') {
     try {
@@ -331,8 +450,13 @@ function findSubmenuTriggers(menu) {
   return triggers.slice(0, 4)
 }
 
-export async function selectNativeModel(doc, targetSlug, catalogMeta = null, { timeoutMs = 550 } = {}) {
-  const trigger = findModelSwitcherTrigger(doc)
+export async function selectNativeModel(
+  doc,
+  targetSlug,
+  catalogMeta = null,
+  { editor = null, targetEffort = null, timeoutMs = 550 } = {},
+) {
+  const trigger = findModelSwitcherTrigger(doc, editor)
   if (!trigger) return { ok: false, reason: 'model_picker_not_found' }
   const win = doc.defaultView
   const previousFocus = doc.activeElement
@@ -340,6 +464,31 @@ export async function selectNativeModel(doc, targetSlug, catalogMeta = null, { t
   if (!rootMenu) {
     await closeRadixMenu(trigger, doc, previousFocus)
     return { ok: false, reason: 'model_menu_did_not_open' }
+  }
+
+  if (isUnifiedModelPickerMenu(rootMenu)) {
+    const unifiedResult = await selectUnifiedModelAndEffort(
+      doc,
+      trigger,
+      rootMenu,
+      targetSlug,
+      {
+        targetEffort,
+        catalogMeta,
+        catalogEffortEntries: catalogMeta?.activeEffortEntries || null,
+        timeoutMs,
+      },
+      {
+        doc,
+        dispatchPointerActivate,
+        isDisabledMenuItem,
+        openRadixMenu,
+        sleep,
+        waitForCondition,
+      },
+    )
+    await closeRadixMenu(trigger, doc, previousFocus, { preferToggleClose: Boolean(unifiedResult?.ok) })
+    return unifiedResult
   }
 
   let matched = findModelItemInMenu(rootMenu, targetSlug, catalogMeta)
@@ -461,6 +610,19 @@ export async function selectNativeThinkingEffort(
   if (!menu) {
     await closeRadixMenu(trigger, doc, previousFocus)
     return { ok: false, reason: 'effort_menu_did_not_open' }
+  }
+
+  if (isUnifiedModelPickerMenu(menu)) {
+    const sliderResult = await driveUnifiedPowerSlider(
+      menu,
+      trigger,
+      targetSlug,
+      targetEffort,
+      catalogEffortEntries,
+      { doc, openRadixMenu, sleep, waitForCondition },
+    )
+    await closeRadixMenu(trigger, doc, previousFocus, { preferToggleClose: Boolean(sliderResult?.ok) })
+    return sliderResult
   }
 
   const matched = findEffortItemInMenu(menu, targetEffort, targetSlug, catalogEffortEntries)

@@ -227,10 +227,10 @@ ChatGPTBox 运行在浏览器中，也可配合本地网关和 MCP 进程使用�
 
 ### 尚未发布
 
-- 精简 Gemini Web 兼容机制为单层结构锚点校验（`structural-core`），默认模型为 **4 Neon / High**（未显式指定时跟随页面当前选择，API/MCP/引擎请求可按次指定 `low` / `medium` / `high` 思考档位），支持一键恢复、按运行释放、重新绑定账号与清理空闲标签页。
-- 恢复 ChatGPT Web 对请求追踪及诊断包装函数的识别，保留身份、取消与单次发送检查；独立 ChatGPT 代理脚本自行初始化进度和错误翻译。
+- 重写 Gemini Web 适配为零 `chrome.debugger` 的公开 DOM/ARIA 操控 + 同源 `batchexecute`（`MaZiqc` / `hNvQHb`）方案，下线 Closure AST / `structural-core` 混淆符号嗅探并彻底避免 `chrome.debugger` 触发 Google BotGuard 将正常提问降级为“语言模型”模板拒答；新增账号可用模型自动探测（`Auto`、`4 Hydrogen`、`4 Neon`、`4 Carbon`）、纯 DOM 模型与思考档位切换（`low` / `medium` / `high`）、后台新标签页短暂唤醒刷出、干净 Markdown 输出，以及一键恢复、按运行释放、重新绑定账号与清理空闲标签页。
+- 更新 ChatGPT Web 运行时发现（适配新版 `codex-webview` rspack 构建与更大模块扫描范围），并将默认模型锁定（`Lock default model on chatgpt.com`）升级支持 2026 统一模型选择器（常规档位、Thinking Power 滑块与 Instant 回退），同时保留身份、取消与单次发送检查；独立 ChatGPT 代理脚本自行初始化进度和错误翻译。
 - 修复 Gemini 账号暂停恢复，清理或重新绑定账号时保留活跃、已编辑或已变化的标签页。完成后若存储清理失败，单任务释放可清除残留占用并保留已验证结果。
-- 简化外部引擎访问为每引擎一个总开关，新增 `POST /runs/:runId/release`，使网关写入的 `Idempotency-Key` 对临时调用可选，`npm run services` 新装默认端口对齐 18080/18081，并移除闲置的 HTTP 轮询桥接代码。
+- 简化外部引擎访问为每引擎一个总开关，新增 `POST /runs/:runId/release`，使网关写入的 `Idempotency-Key` 对临时调用可选，`npm run services` 新装默认端口对齐 18080/18081，精简 `ask_chatgpt` MCP 文本回复提示，并移除闲置的 HTTP 轮询桥接代码。
 - 将 Drafts 统一为五个共享动作，支持 `:c ` / `:g ` 引擎选择、可读笔记标题、共享设置及初始化后的 `npm run drafts:update` 更新；Preview 新增离线公式、SVG 与 Mermaid 渲染。
 - 修复 Drafts 首次发送丢失收据后的恢复，保留已编辑问题和未决身份。读取与新发送使用当前网关地址；未决 ChatGPT 发送保留原目标地址，换地址后先用 Get 恢复收据，再使用 Send。
 - 减少 Drafts 与原生粘贴摩擦：缺失 `settings.json` 时使用默认配置、取消 Gemini 笔记的校验和编辑锁、7 天过期改为弹窗确认清理；原生粘贴对 20,000 字符内无命中纯文本直接插入，对带格式富文本、规则命中或不超过 200,000 字符的长文本打开粘贴审查，允许取消误报密钥并统一写入纯文本。

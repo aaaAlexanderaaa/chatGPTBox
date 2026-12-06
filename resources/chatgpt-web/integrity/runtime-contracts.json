@@ -133,5 +133,18 @@
     "integrityHeadersExport": "b",
     "fetchModule": "wl0r",
     "fetchExport": "d"
+  },
+  {
+    "filename": "633146.53d63a0252.js",
+    "kind": "rspack",
+    "profile": "codex-webview",
+    "requestModule": "Kwur",
+    "authModule": "jny9",
+    "authContext": "generation",
+    "integrityModule": "lXEa",
+    "integrityPrepareExport": "f",
+    "integrityHeadersExport": "b",
+    "fetchModule": "Zclu",
+    "fetchExport": "d"
   }
 ]

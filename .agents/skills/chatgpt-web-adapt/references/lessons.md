@@ -5,6 +5,28 @@
 37 条用户交互。原文和工具输出只用于本机分析，不随 skill 保存。
 历史中的操作许可不授权未来任务；以下版本事实需要在下一次适配时重新核实。
 
+## 2026-12-05：请求画像导出名被压缩与 auth/fetch 模块迁移
+
+MCP 连续在发送前返回 `CHATGPT_WEB_RUNTIME_UNSUPPORTED`（`dispatched: false`），本机只读 `GET /chatgpt/projects` 同等复现（503，耗时约 13.7s）。核对官网公开启动资源 `633146.53d63a0252.js` 及同批 31 份 chunk 中静态提取的 8,539 个模块后确认：
+
+- `Kwur` 位于 `405789.53dc2149b9.js`，仍导出 `Request`（转导 `kK7d.a` / `CodexRequest`，保留 `getRequestTarget` 与 `safePost`）和浏览器请求画像函数，但该画像函数导出名由 `getChatGptRequestProfile` 压缩为 `d`，导致 `runtime-inspection.mjs` 和 `runtime-capabilities.mjs` 都漏掉 `Kwur`。
+- 认证模块由 `QdUF` 迁至 `jny9`（`878089.c73a32d7bd.js`），完整保留 `loadBrowserChatGptAuth`、`getBrowserChatGptAuthSnapshot`、`getBrowserChatGptAuthGeneration` 与 `isBrowserWorkspaceSwitchPending`。
+- `lXEa`（`405789.53dc2149b9.js`）的 `f` / `b` 与 `/sentinel/chat-requirements/{prepare,finalize}` 协议不变。
+- 原生网络函数由 `wl0r.d` 并入 `Zclu.d`（`878089.c73a32d7bd.js`，模块源码约 100 KB），调用链为 `Kwur -> kK7d -> GDNt -> KthI -> Zclu`（深度 4），内部继续通过 `y3uJ.a -> maGL.c -> KZHh.c` 单次调用 `fetch`，保留 `expectedIdentity`、取消信号和 `retry: 'never'` 提前返回语义。
+
+本次修复同时覆盖自动发现与快速路径：
+
+1. [runtime-inspection.mjs](../../../../src/services/clients/chatgpt-web/runtime-inspection.mjs) 的 `requestRole` 兼容 `chatgpt-native` + `chatgpt-browser`（以及既有 `getChatGptRequestProfile` / `codex_webview`），并将单模块源码保留上限从 150 KB 放宽至 250 KB，给合并型网络模块留出余量。
+2. [runtime-capabilities.mjs](../../../../src/services/clients/chatgpt-web/runtime-capabilities.mjs) 不再写死读取 `module.functions.getChatGptRequestProfile`，改为在导出函数中通过 `browserRequestProfile` 结构校验匹配压缩后的请求画像函数。
+3. [runtime-contracts.json](../../../../resources/chatgpt-web/integrity/runtime-contracts.json) 新增 `633146.53d63a0252.js` 映射（`Kwur` / `jny9` / `lXEa` / `Zclu.d`）。
+
+8,539 个公开模块实测可唯一解析出整套映射；针对性测试（185 项）、lint、文档检查及四份生产构建包的无外部辅助 VM 序列化校验全部通过。通过 `npm run build:extension` 更新 `~/workspace/browser-extensions/chatgptbox` 并在 Brave 重载扩展、刷新代理页与重开桥接页后，只读核验 `/health`、`/engines`、`/v1/models`、`/chatgpt/projects`（864 ms）与 MCP `initialize` / `tools/list` 均返回 `200`。
+
+来源：[版本映射](../../../../resources/chatgpt-web/integrity/runtime-contracts.json)、
+[主世界扫描](../../../../src/services/clients/chatgpt-web/runtime-inspection.mjs)、
+[能力识别](../../../../src/services/clients/chatgpt-web/runtime-capabilities.mjs)、
+[能力回归](../../../../tests/chatgpt-web-runtime-capabilities.test.mjs)。
+
 ## 2026-11-18：补齐拆分诊断路由的自动能力发现与最新映射
 
 11-16 留下的精确映射在工作区又被补充了 `633146.fca4831b46.js` 与当前首页公开资产

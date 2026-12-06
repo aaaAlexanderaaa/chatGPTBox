@@ -77,10 +77,10 @@ const serverInstructions = [
   'ask_chatgpt starts a new, stateless ChatGPT Web conversation in the cloud; ask_engine starts a new, stateless conversation on an explicitly authorized engine; get_engine_run reads or recovers an existing run without creating a conversation.',
   'Remote engines are isolated from your local environment, repository, terminal, tools, and previous calls. Put all required problem context, facts, constraints, code excerpts, and prior findings directly in query (file paths or earlier-turn references do not supply contents).',
   'Treat ChatGPT as a peer researcher: keep each call focused on one clear, self-contained natural-language question, preserve the account’s existing model/thinking/memory settings, and let it decide how to investigate and answer. For complex research, design trade-offs, or independent reviews, you are encouraged to make multiple sequential or parallel calls using distinct angles, blind framings without author bias, or separate sub-questions to surface complementary insights and counter-examples (up to 4 active calls total across ask_chatgpt and ask_engine; no server-side queuing, so wait for an active slot before sending more). Do not send trivial test probes or connectivity checks.',
-  'For ask_chatgpt only, the server appends a short response instruction requesting plain Markdown text and reference links without visual cards, interactive widgets, downloadable files, or generated images. All MCP tools return Markdown text by default, converting native HTML/GenUI blocks to Markdown when present.',
+  'For ask_chatgpt only, the server appends a short text-response instruction requesting inline text and reference links without downloadable files or generated images. All MCP tools return Markdown text by default, converting native HTML/GenUI blocks to Markdown when present.',
 ].join(' ')
 const chatgptTextResponseInstruction =
-  '\n\n请直接以纯 Markdown 文本回答，不要使用可视化卡片或交互组件；如有参考链接，请附上链接。请不要创建需要下载的文件或图片。'
+  '\n\n请直接以文本回答；如有参考链接，请附上链接。请不要创建需要下载的文件或图片。'
 const turnLimitDescription =
   'Supports up to 4 concurrent calls across ask_chatgpt and ask_engine; requests above 4 fail immediately with concurrency_limit rather than queuing.'
 
