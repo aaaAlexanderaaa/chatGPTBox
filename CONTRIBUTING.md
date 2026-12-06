@@ -33,7 +33,6 @@ Use `npm ci` to install reproducibly from `package-lock.json`.
 | Production bundles | `npm run build` | Normal and reduced Chromium/Firefox archives |
 | Installed extension update | `npm run build:extension` | Builds all four archives and updates `../browser-extensions/chatgptbox` |
 | Fast Chromium install update | `npm run build:extension:fast` | Single-pass Chromium production build and install to `../browser-extensions/chatgptbox` |
-| Gemini build adaptation | `npm run gemini:adapt -- <m=_b> <m=vLefie> [--write]` | Offline AST extraction, core-invariant verification, and profile update for public `gemini.gstatic.com` bundles (`src/services/clients/gemini-web/native-profiles.mjs`) |
 | Release preparation check | `npm run release:prepare -- <version> --check-only` | Validates semver, synced manifests/lockfile, absent tag, and bilingual unreleased changelogs; see [RELEASING.md](RELEASING.md) |
 | API gateway | `npm run api-server` | Local gateway process; see [API server](docs/api-server.md) for auth and bridge setup |
 | MCP server | `npm run mcp-server` | Local MCP process; requires the API gateway |

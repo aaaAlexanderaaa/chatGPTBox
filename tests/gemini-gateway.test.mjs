@@ -164,7 +164,7 @@ describe('Gemini gateway boundary', () => {
     f.receive({ done: true, outcome: 'completed', finalContent: '<p>Complete</p>' })
     await f.done
     expect(f.wire).toEqual([
-      expect.objectContaining({ type: 'done', answer: '<p>Complete</p>', format: 'safe-html' }),
+      expect.objectContaining({ type: 'done', answer: '<p>Complete</p>', format: 'markdown' }),
     ])
   })
   it.each(['stopped', 'incomplete', 'failed'])(

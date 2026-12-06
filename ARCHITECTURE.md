@@ -68,35 +68,40 @@ tabs and per-request durable uncertain-submission holds. Three independent
 active or unresolved writes share the account; the common store atomically
 reserves capacity and excludes same-native-conversation writers. Native
 reservations and common protections are unioned by stable execution identity;
-unmatched older records stay protected. The native state owner serializes read/modify/write transactions, leaves
-generation and readonly history independent, and avoids sticky in-memory locks
-after transient storage errors. The
-[native operation](src/services/clients/gemini-web/native-runtime.mjs) runs in a
-pinned top-level MAIN document, verifies a bundled profile or document-scoped
-structural contract (`src/services/clients/gemini-web/structural-contract.mjs`)
-against the existing input/service instances, then invokes the website's input
-submission handler. Public-code inspection never executes candidate code or
-persists a newly trusted runtime.
-Native model selection, request preparation, attestation and transport remain
-with Gemini. Native turn IDs and terminal actions govern result acceptance;
-the extension does not reconstruct Google HTTP requests. The
-[Gemini contract](docs/gemini-web.md) owns limits and manual recovery. Its runtime
-is in the core, without a separate optional-module manifest or background probe.
+unmatched older records stay protected. The native state owner serializes
+read/modify/write transactions, leaves generation and readonly history
+independent, and avoids sticky in-memory locks after transient storage errors.
+Execution uses a zero-debugger public DOM/ARIA + same-origin `batchexecute`
+stack under `src/services/clients/gemini-web/`:
+[dom-driver.mjs](src/services/clients/gemini-web/dom-driver.mjs) drives public
+DOM/ARIA controls (editor, Send/Stop buttons, mode picker, thinking submenu,
+and rendered Markdown extraction) and hashes the account label in the pinned
+top-level MAIN document;
+[wire-parser.mjs](src/services/clients/gemini-web/wire-parser.mjs) parses
+same-origin `batchexecute` history (`MaZiqc` / `hNvQHb`) and clean Markdown;
+and [page-driver.mjs](src/services/clients/gemini-web/page-driver.mjs)
+orchestrates model/thinking selection, single-click submission (with a brief
+tab-visibility wake pulse if Chromium throttles a hidden tab before flushing),
+DOM stability observation, and authoritative `hNvQHb` turn/Markdown enrichment.
+Gemini Web intentionally avoids `chrome.debugger` because debugger attachment
+triggers Google BotGuard/WAA soft-refusals ("language model" canned replies).
+Request preparation, BotGuard attestation, and transport remain with Gemini.
+The [Gemini contract](docs/gemini-web.md) owns limits and manual recovery. Its
+runtime is in the core, without a separate optional-module manifest or
+background probe.
 
-The same native owner reads Gemini lists and turns through the verified website
-history service in one bounded readonly tab. It never navigates or refreshes a
-writer for a read. Native server-turn/response IDs, rather than historical client
-IDs or question text, anchor recovery and reopened continuation. A new writer
-document must revalidate account, conversation and head before the native input
-handler runs. The three-writer bound remains separate from the read tab. New work
-may retire an unchanged, hidden completed writer after fresh account, document,
-native-head, no-draft and idle checks. Held, active, foreground or changed pages
-remain untouched; native history supplies a future verified reopening.
-An explicit independent request may rebind an owned blank writer after a fresh
-account/idle/no-draft/zero-turn inspection. The background acknowledges that local
-binding before configuration and preparation, advances its writer generation,
-and repeats the native checks. It never navigates another writer or claims a
-document containing a draft, attachment or conversation.
+The same native owner reads Gemini lists and turns through same-origin
+`batchexecute` RPCs (`MaZiqc` / `hNvQHb`) in
+one bounded readonly tab. It never navigates or refreshes a writer for a read.
+Native server-turn/response IDs anchor recovery and reopened continuation. A new
+writer document must revalidate account, conversation and head before
+submission. The three-writer bound remains separate from the read tab. New work
+may retire an unchanged, hidden completed writer (with verified server turn and
+response IDs) after fresh account, document, conversation/head/turn-count,
+no-draft and idle checks. Held, active, foreground or changed pages remain
+untouched; native history supplies a future verified reopening. An explicit
+independent request may rebind an owned blank writer after a fresh
+account/idle/no-draft/zero-turn inspection.
 
 For DeepSeek Harness, the full-page UI talks to the module's background gateway.
 RPCs call the configured loopback harness `/api` endpoints. The two downstream

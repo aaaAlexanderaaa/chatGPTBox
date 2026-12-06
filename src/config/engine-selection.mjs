@@ -374,14 +374,16 @@ export function enabledDshSelections(config) {
 
 export function enabledGeminiWebSelections(config) {
   if (config?.geminiWebEnabled !== true || config?.geminiWebReady !== true) return []
-  return [
-    {
-      value: formatEngineSelection(L2_GEMINI_WEB, GEMINI_WEB_MODEL),
-      providerId: L2_GEMINI_WEB,
-      modelId: GEMINI_WEB_MODEL,
-      providerName: 'Gemini Web',
-    },
-  ]
+  const catalog = Array.isArray(config?.geminiWebAccountModels)
+    ? config.geminiWebAccountModels.filter(Boolean)
+    : []
+  const models = catalog.length > 0 ? catalog : [GEMINI_WEB_MODEL]
+  return models.map((modelId) => ({
+    value: formatEngineSelection(L2_GEMINI_WEB, modelId),
+    providerId: L2_GEMINI_WEB,
+    modelId,
+    providerName: 'Gemini Web',
+  }))
 }
 
 /**

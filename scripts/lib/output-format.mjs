@@ -1243,7 +1243,14 @@ export function projectEngineConversation(
     if (message.supported === false || typeof message.content !== 'string' || !message.content) {
       return message
     }
-    const sourceFormat = engineId === 'geminiweb' ? 'safe-html' : message.format || undefined
+    const sourceFormat =
+      message.format ||
+      (engineId === 'geminiweb' &&
+      /^\s*<(?:p|div|ul|ol|pre|blockquote|h[1-6]|table|span|strong|em|a|code)\b/i.test(
+        message.content,
+      )
+        ? 'safe-html'
+        : undefined)
     const formatted = formatOutputContent(message.content, { sourceFormat, targetFormat })
     if (!formatted.converted && (!message.format || message.format === formatted.format)) {
       return message

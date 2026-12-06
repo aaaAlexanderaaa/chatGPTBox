@@ -89,44 +89,76 @@ function setup(overrides = {}) {
         tabs.delete(id)
       },
     },
-    scripting: {
-      async executeScript(call) {
-        const op = call.args[0].action
-        calls.push({
-          op,
-          target: structuredClone(call.target),
-          held: pendingHolds(stored[GEMINI_WEB_RUNTIME_KEY]).length > 0,
-        })
-        let result
-        if (overrides.operation) result = await overrides.operation(op, call)
-        if (result === undefined) {
-          if (op === 'send' || op === 'observe')
-            result = {
-              ok: true,
-              accepted: true,
-              nativeId: 'native-turn',
-              conversationId: 'c_native',
-              url: 'https://gemini.google.com/app/native',
-              answer: '<p>Verified answer</p>',
-              completed: op === 'observe',
+    scripting: overrides.noScripting
+      ? undefined
+      : {
+          async executeScript(call) {
+            const op = call.args[0].action
+            calls.push({
+              op,
+              target: structuredClone(call.target),
+              held: pendingHolds(stored[GEMINI_WEB_RUNTIME_KEY]).length > 0,
+            })
+            let result
+            if (overrides.operation) result = await overrides.operation(op, call)
+            if (result === undefined) {
+              if (op === 'send' || op === 'observe')
+                result = {
+                  ok: true,
+                  accepted: true,
+                  nativeId: 'native-turn',
+                  conversationId: 'c_native',
+                  url: 'https://gemini.google.com/app/native',
+                  answer: '<p>Verified answer</p>',
+                  completed: op === 'observe',
+                }
+              else if (op === 'inspect') result = { ok: true, ready: true }
+              else result = { ok: true }
             }
-          else if (op === 'inspect') result = { ok: true, ready: true }
-          else result = { ok: true }
-        }
-        return [
-          {
-            frameId: 0,
-            ...(overrides.noDocumentId
-              ? {}
-              : { documentId: overrides.documentId?.(op, call) || 'document-1' }),
-            result,
+            return [
+              {
+                frameId: 0,
+                ...(overrides.noDocumentId
+                  ? {}
+                  : { documentId: overrides.documentId?.(op, call) || 'document-1' }),
+                result,
+              },
+            ]
           },
-        ]
-      },
+        },
+  }
+  const driver = {
+    async execute(entry, action, data = {}) {
+      const target = entry.documentId
+        ? { tabId: entry.tabId, documentIds: [entry.documentId] }
+        : { tabId: entry.tabId, frameIds: [0] }
+      const results = await browser.scripting.executeScript({
+        target,
+        world: 'MAIN',
+        args: [{ action, ...data, entry }],
+      })
+      if (
+        !Array.isArray(results) ||
+        results.length !== 1 ||
+        results[0].frameId !== 0 ||
+        typeof results[0].documentId !== 'string' ||
+        !results[0].documentId
+      ) {
+        throw new Error(
+          'Gemini document identity could not be verified. No automatic retry will be made.',
+        )
+      }
+      if (entry.documentId && results[0].documentId !== entry.documentId) {
+        throw new Error('The Gemini document changed. No automatic retry will be made.')
+      }
+      entry.documentId = results[0].documentId
+      return results[0].result
     },
+    async detach() {},
   }
   const deps = {
     browser,
+    driver: overrides.driver === null ? null : overrides.driver || driver,
     now: () => clock,
     uuid: () => `id-${++sequence}`,
     getConfig: async () => config,
@@ -139,7 +171,6 @@ function setup(overrides = {}) {
     ...(overrides.hydrationTimeoutMs !== undefined
       ? { hydrationTimeoutMs: overrides.hydrationTimeoutMs }
       : {}),
-    ...(overrides.resolveAutomatic ? { resolveAutomatic: overrides.resolveAutomatic } : {}),
   }
   const session = {
     sessionId: 'local',
@@ -900,150 +931,125 @@ describe('Gemini background submission owner', () => {
     expect(f.stored[GEMINI_WEB_RUNTIME_KEY].holds).toEqual({})
   })
 
-  it('resolves an unattempted runtime preflight in the pinned document before one journaled Send', async () => {
-    let inspected = 0
-    const resolverCalls = []
+  it('routes explicit 4 Carbon selection and thinking effort into configure and prepare', async () => {
+    const configured = []
+    const prepared = []
     const f = setup({
-      resolveAutomatic: async (inventory) => {
-        resolverCalls.push(inventory)
-        return { version: 'automatic', automaticProof: { nonce: 'proof' } }
-      },
       operation: async (op, call) => {
-        if (op === 'inspect-public-compilation') {
-          inspected++
-          return { ok: true, nonce: 'proof' }
+        const payload = call.args[0]
+        if (op === 'configure') {
+          configured.push({
+            modelId: payload.modelId,
+            thinkingEffort: payload.thinkingEffort,
+            requireThinking: payload.requireThinking || null,
+          })
+          return { ok: true, model: '4 Carbon', thinking: payload.thinkingEffort }
         }
-        if (
-          op === 'configure' &&
-          !call.args[0].contracts.some((contract) => contract.automaticProof)
-        )
-          return {
-            ok: false,
-            code: 'GEMINI_RUNTIME_UNSUPPORTED',
-            discoveryNeeded: true,
-            dispatched: false,
-          }
+        if (op === 'prepare') {
+          prepared.push({
+            modelId: payload.modelId,
+            thinkingEffort: payload.thinkingEffort,
+            requireThinking: payload.requireThinking || null,
+          })
+          return { ok: true }
+        }
       },
     })
     const result = port()
-    await f.service.run({ session: f.session, port: result })
-    expect(inspected).toBe(1)
-    expect(resolverCalls).toHaveLength(1)
-    expect(f.calls.find((call) => call.op === 'inspect-public-compilation')).toMatchObject({
-      target: { documentIds: ['document-1'] },
-      held: false,
+    await f.service.run({
+      session: {
+        ...structuredClone(f.session),
+        modelName: 'geminiweb/gemini-4-carbon-high',
+        geminiWebThinkingEffortOverride: 'medium',
+      },
+      port: result,
     })
+    expect(configured).toEqual([
+      { modelId: 'gemini-4-carbon-high', thinkingEffort: 'medium', requireThinking: 'medium' },
+    ])
+    expect(prepared).toEqual([
+      { modelId: 'gemini-4-carbon-high', thinkingEffort: 'medium', requireThinking: 'medium' },
+    ])
     expect(f.calls.filter((call) => call.op === 'send')).toHaveLength(1)
     expect(result.messages.at(-1)).toMatchObject({ outcome: 'completed' })
   })
 
-  it('does not dispatch when code equivalence cannot be confirmed', async () => {
+  it('does not dispatch when model selection fails during configure', async () => {
     const f = setup({
-      resolveAutomatic: async () => null,
       operation: async (op) =>
         op === 'configure'
           ? {
               ok: false,
-              code: 'GEMINI_RUNTIME_UNSUPPORTED',
-              discoveryNeeded: true,
+              code: 'GEMINI_MODEL_MISMATCH',
+              message: 'Model "4 Carbon" is not available on this Gemini account.',
               dispatched: false,
             }
-          : op === 'inspect-public-compilation'
-          ? { ok: true }
           : undefined,
     })
     const result = port()
-    await f.service.run({ session: f.session, port: result })
+    await f.service.run({
+      session: { ...structuredClone(f.session), modelName: 'geminiweb/gemini-4-carbon-high' },
+      port: result,
+    })
     expect(f.calls.some((call) => ['prepare', 'send'].includes(call.op))).toBe(false)
+    expect(f.calls.some((call) => call.op === 'close')).toBe(true)
     expect(firstHold(f)).toBeNull()
     expect(result.messages.at(-1)).toMatchObject({ dispatched: false, outcome: 'failed' })
   })
 
-  it('discovers an identifier-only runtime during history.list and history.read', async () => {
-    let resolvedCalls = 0
+  it('refuses execution before sending when browser MAIN scripting API is unavailable', async () => {
+    const f = setup({ driver: null, noScripting: true })
+    const result = port()
+    await f.service.run({ session: f.session, port: result })
+    expect(f.calls).toHaveLength(0)
+    expect(firstHold(f)).toBeNull()
+    expect(result.messages.at(-1)).toMatchObject({
+      dispatched: false,
+      outcome: 'failed',
+      error: expect.stringMatching(/scripting support/i),
+    })
+  })
+
+  it('persists detected account models from inspect and exposes them in listModels', async () => {
+    const inspectPayloads = []
     const f = setup({
-      resolveAutomatic: async (inventory) => {
-        resolvedCalls++
-        return {
-          version: inventory.nonce ? 'automatic' : 'bad',
-          automaticProof: { nonce: 'proof' },
+      operation: async (op, call) => {
+        if (op === 'inspect') {
+          inspectPayloads.push(call.args[0])
+          return {
+            ok: true,
+            ready: true,
+            model: '4 Neon',
+            thinking: 'high',
+            availableModels: ['gemini-4-neon-high', 'gemini-4-carbon-high', 'gemini-4-hydrogen'],
+            accountFingerprint: 'a'.repeat(64),
+          }
         }
       },
-      operation: async (op, call) => {
-        if (op === 'inspect-public-compilation') return { ok: true, nonce: 'proof' }
-        if (
-          (op === 'history.list' || op === 'history.read') &&
-          !call.args[0].contracts.some((contract) => contract.automaticProof)
-        )
-          return {
-            ok: false,
-            code: 'GEMINI_RUNTIME_UNSUPPORTED',
-            discoveryNeeded: true,
-            dispatched: false,
-          }
-        if (op === 'history.list')
-          return {
-            ok: true,
-            items: [{ id: 'c_abcdefgh', title: 'Auto history' }],
-            nextCursor: null,
-          }
-        if (op === 'history.read')
-          return {
-            ok: true,
-            conversationId: 'c_abcdefgh',
-            messages: [{ role: 'assistant', content: '<p>OK</p>', completed: true }],
-            headCompleted: true,
-          }
-      },
     })
-    const listed = await f.service.listConversations({ limit: 5 })
-    expect(listed.items).toEqual([{ id: 'c_abcdefgh', title: 'Auto history' }])
-    const detail = await f.service.readConversation({ conversationId: 'c_abcdefgh' })
-    expect(detail.conversationId).toBe('c_abcdefgh')
-    expect(resolvedCalls).toBe(1)
-  })
-
-  it('refuses a document change during discovery without invoking or rediscovering a Send', async () => {
-    let resolutions = 0
-    const f = setup({
-      resolveAutomatic: async () => {
-        resolutions++
-        return {}
-      },
-      documentId: (op) => (op === 'inspect-public-compilation' ? 'other-document' : 'document-1'),
-      operation: async (op) =>
-        op === 'configure'
-          ? {
-              ok: false,
-              code: 'GEMINI_RUNTIME_UNSUPPORTED',
-              discoveryNeeded: true,
-              dispatched: false,
-            }
-          : undefined,
+    f.tabs.set(99, {
+      id: 99,
+      url: 'https://gemini.google.com/app',
+      active: true,
+      status: 'complete',
     })
-    const result = port()
-    await f.service.run({ session: f.session, port: result })
-    expect(resolutions).toBe(0)
-    expect(f.calls.filter((call) => call.op === 'send')).toHaveLength(0)
-  })
-
-  it('never discovers a replacement runtime after native invocation has become uncertain', async () => {
-    let resolutions = 0
-    const f = setup({
-      resolveAutomatic: async () => {
-        resolutions++
-        return {}
-      },
-      operation: async (op) =>
-        op === 'send'
-          ? { ok: false, code: 'GEMINI_RUNTIME_UNSUPPORTED', discoveryNeeded: true }
-          : undefined,
+    const inspected = await f.service.inspect()
+    expect(inspected).toMatchObject({
+      ok: true,
+      ready: true,
+      availableModels: ['gemini-4-neon-high', 'gemini-4-carbon-high', 'gemini-4-hydrogen'],
     })
-    const result = port()
-    await f.service.run({ session: f.session, port: result })
-    expect(resolutions).toBe(0)
-    expect(f.calls.filter((call) => call.op === 'send')).toHaveLength(1)
-    expect(firstHold(f)).not.toBeNull()
+    expect(inspectPayloads[0]?.probeModels).toBe(true)
+    expect(f.config.geminiWebAccountModels).toEqual([
+      'gemini-4-neon-high',
+      'gemini-4-carbon-high',
+      'gemini-4-hydrogen',
+    ])
+    expect(await f.service.listModels()).toEqual([
+      'gemini-4-neon-high',
+      'gemini-4-carbon-high',
+      'gemini-4-hydrogen',
+    ])
   })
 
   it('reuses a verified empty owned page after a local pre-submission refusal, without navigating or replaying the old request', async () => {
@@ -1747,115 +1753,32 @@ describe('Gemini background submission owner', () => {
     expect(fTimedOut.config.geminiWebReady).toBe(false)
   })
 
-  it('discovers an identifier-only runtime when reviewing a held tab after restart', async () => {
-    let resolutions = 0
+  it('reviews a held tab after restart without opening the model picker', async () => {
+    const inspectPayloads = []
     const f = setup({
       timeoutMs: 0,
-      resolveAutomatic: async (inventory) => {
-        resolutions += 1
-        return {
-          version: inventory.nonce ? 'automatic' : 'bad',
-          automaticProof: { nonce: 'proof' },
-        }
-      },
       operation(op, call) {
-        if (op === 'inspect-public-compilation') return { ok: true, nonce: 'proof' }
-        if (op === 'review' && !call.args[0].contracts.some((contract) => contract.automaticProof))
-          return {
-            ok: false,
-            code: 'GEMINI_RUNTIME_UNSUPPORTED',
-            discoveryNeeded: true,
-            dispatched: false,
-          }
+        if (op === 'inspect') inspectPayloads.push(call.args[0])
       },
     })
     await f.service.run({ session: f.session, port: port() })
     expect(firstHold(f)).toBeTruthy()
+    inspectPayloads.length = 0
     const restarted = createGeminiWebService(f.deps)
     expect(await restarted.review()).toMatchObject({ ok: true, ready: true, hold: false })
-    expect(resolutions).toBe(1)
+    expect(inspectPayloads.every((payload) => payload.probeModels !== true)).toBe(true)
     expect(firstHold(f)).toBeNull()
   })
 
-  it('surfaces build diagnostics and leaves an unsupported old read tab open when replacing it', async () => {
-    const version = 'boq-gemini-web-uiserver.BardChatUi.en.futureBuild.2018.O'
-    const urls = [
-      `https://gemini.gstatic.com/_/mss/boq-gemini-web-uiserver/_/js/k=${version}/m=_b`,
-      `https://gemini.gstatic.com/_/mss/boq-gemini-web-uiserver/_/js/k=${version}/exm=_b/m=vLefie`,
-    ]
-    const fDiag = setup({
-      resolveAutomatic: async () => null,
-      operation: async (op) => {
-        if (op === 'inspect')
-          return {
-            ok: false,
-            code: 'GEMINI_RUNTIME_UNSUPPORTED',
-            discoveryNeeded: true,
-            dispatched: false,
-          }
-        if (op === 'inspect-public-compilation')
-          return { ok: true, nonce: 'n', version, sourceUrls: urls, scope: 'core' }
-      },
-    })
-    fDiag.tabs.set(99, {
-      id: 99,
-      url: 'https://gemini.google.com/app',
-      active: true,
-      status: 'complete',
-    })
-    const inspected = await fDiag.service.inspect()
-    expect(inspected).toMatchObject({
-      ok: false,
-      code: 'GEMINI_RUNTIME_UNSUPPORTED',
-      detectedVersion: version,
-      publicCoreUrls: urls,
-    })
-
-    // Stale readTab scenario: reused tab refuses with GEMINI_RUNTIME_UNSUPPORTED, fresh readTab succeeds.
-    const fRead = setup({
-      resolveAutomatic: async () => null,
-      operation: async (op, call) => {
-        if (op === 'inspect-public-compilation') return { ok: false }
-        if (op === 'history.list' && call.target.tabId === 50)
-          return {
-            ok: false,
-            code: 'GEMINI_RUNTIME_UNSUPPORTED',
-            discoveryNeeded: true,
-            dispatched: false,
-          }
-        if (op === 'history.list')
-          return { ok: true, items: [{ id: 'c_fresh1234', title: 'Fresh tab' }], nextCursor: null }
-      },
-    })
-    fRead.tabs.set(50, {
-      id: 50,
-      url: 'https://gemini.google.com/app#chatgptbox-gemini-read-old',
-      active: false,
-      status: 'complete',
-    })
-    fRead.stored[GEMINI_WEB_RUNTIME_KEY].readTab = {
-      tabId: 50,
-      documentId: 'previously-working-document',
-      ownerId: 'old',
-      binding: 'readonly-history',
-      accountSalt: fRead.stored[GEMINI_WEB_RUNTIME_KEY].accountSalt,
-      accountFingerprint: fRead.stored[GEMINI_WEB_RUNTIME_KEY].accountFingerprint,
-    }
-    const listed = await fRead.service.listConversations({ limit: 5 })
-    expect(listed.items).toEqual([{ id: 'c_fresh1234', title: 'Fresh tab' }])
-    expect(fRead.tabs.has(50)).toBe(true)
-    expect(fRead.stored[GEMINI_WEB_RUNTIME_KEY].readTab.tabId).not.toBe(50)
-  })
-
-  it('keeps repeated unsupported history reads bounded even after a worker restart', async () => {
+  it('keeps repeated failed history reads bounded to one read tab even after a worker restart', async () => {
     const f = setup({
       operation(op) {
         if (op === 'history.list')
           return {
             ok: false,
-            code: 'GEMINI_RUNTIME_UNSUPPORTED',
+            code: 'GEMINI_HISTORY_UNAVAILABLE',
             dispatched: false,
-            message: 'Unsupported website',
+            message: 'History unavailable',
           }
       },
     })
@@ -1864,10 +1787,9 @@ describe('Gemini background submission owner', () => {
     f.stored[GEMINI_WEB_RUNTIME_KEY].readTab = stale
     for (let attempt = 0; attempt < 3; attempt++) {
       const service = createGeminiWebService(f.deps)
-      await expect(service.listConversations()).rejects.toThrow('Unsupported website')
-      expect(f.tabs.size).toBe(2)
+      await expect(service.listConversations()).rejects.toThrow('History unavailable')
+      expect(f.tabs.size).toBe(1)
       expect(f.tabs.has(50)).toBe(true)
-      expect(f.stored[GEMINI_WEB_RUNTIME_KEY].readTab.documentId).toBeUndefined()
     }
   })
 
@@ -1936,7 +1858,7 @@ describe('Gemini background submission owner', () => {
             ok: true,
             ready: pageReady,
             model: '4 Neon',
-            thinking: 'THINKING_LEVEL_EXTENDED',
+            thinking: 'high',
             accountFingerprint: newFp,
           }
         }
@@ -1972,7 +1894,7 @@ describe('Gemini background submission owner', () => {
   })
 
   it('switches thinking level via configure on a reused tab when geminiWebThinkingEffortOverride differs', async () => {
-    let activeThinking = 'THINKING_LEVEL_EXTENDED'
+    let activeThinking = 'high'
     let turnDone = false
     const configured = []
     const f = setup({
@@ -2003,7 +1925,7 @@ describe('Gemini background submission owner', () => {
             nativeId: turnDone ? 'native-turn-2' : 'native-turn',
             conversationId: 'c_native0001',
             url: 'https://gemini.google.com/app/native0001',
-            answer: '<p>Verified answer</p>',
+            answer: 'Verified answer',
             completed: op === 'observe',
           }
         }
@@ -2034,7 +1956,7 @@ describe('Gemini background submission owner', () => {
       port: secondPort,
     })
     expect(secondPort.messages.at(-1)).toMatchObject({ outcome: 'completed' })
-    expect(configured).toEqual([null, 'THINKING_LEVEL_MEDIUM'])
+    expect(configured).toEqual([null, 'medium'])
   })
 
   it('clears persistent accountPause on same-account rebind and keeps held tabs open on account switch', async () => {
@@ -2046,7 +1968,7 @@ describe('Gemini background submission owner', () => {
             ok: true,
             ready: true,
             model: '4 Neon',
-            thinking: 'THINKING_LEVEL_EXTENDED',
+            thinking: 'high',
             accountFingerprint: fp,
           }
         }

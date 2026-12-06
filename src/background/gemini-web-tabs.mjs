@@ -1,7 +1,5 @@
 import { GEMINI_WEB_MAX_TABS } from '../config/gemini-web.mjs'
-import { GEMINI_NATIVE_CONTRACTS } from '../services/clients/gemini-web/native-profiles.mjs'
-import { runGeminiNativeOperation } from '../services/clients/gemini-web/native-runtime.mjs'
-import { inspectGeminiPublicCompilation } from '../services/clients/gemini-web/runtime-inspection.mjs'
+import { createGeminiPageDriver } from '../services/clients/gemini-web/page-driver.mjs'
 import { bindingSnapshotKey } from '../services/session-binding.mjs'
 import { holdsOf, isGeminiPage, nativeError, notSent } from './gemini-web-journal.mjs'
 
@@ -11,118 +9,39 @@ export function createGeminiTabRuntime({
   now,
   delay,
   uuid,
-  resolveAutomatic,
   activeRuns,
+  driver = null,
   hydrationTimeoutMs = 5000,
 }) {
-  // Volatile and document-scoped: restarting never grants a replay or persists
-  // an automatically learned website version as a new trusted reference.
-  const automaticContracts = new Map()
   const freshlyCreatedTabs = new Set()
+  const pageDriver = driver || createGeminiPageDriver({ browser, now, delay })
 
-  async function invoke(entry, action, data = {}, discover = true, options = {}) {
-    let automatic
+  async function invoke(entry, action, data = {}, _discover = false, options = {}) {
+    void _discover
     const dispatch = async () => {
       const tab = await browser.tabs.get(entry.tabId)
       if (!isGeminiPage(tab?.url))
         throw new Error(
           'The dedicated Gemini tab was closed or navigated away. Inspect its existing result; it will not be sent again.',
         )
-      const target = entry.documentId
-        ? { tabId: entry.tabId, documentIds: [entry.documentId] }
-        : { tabId: entry.tabId, frameIds: [0] }
-      automatic = automaticContracts.get(entry.documentId)
-      // The gate ends at the browser's dispatch boundary, not at its eventual
-      // reply. A stalled document must not block either remaining writer.
+      // The submission gate ends right before issuing the send click so a stalled
+      // document cannot block either of the remaining two writer slots.
       if (action === 'send') await journal.checkAccountPause()
       const observedPause = journal.getObservedAccountPause()
       if (action === 'send' && observedPause) throw new Error(observedPause.message)
       return {
-        pending: browser.scripting.executeScript({
-          target,
-          world: 'MAIN',
-          func: runGeminiNativeOperation,
-          args: [
-            {
-              action,
-              ownerId: entry.ownerId,
-              contracts: automatic
-                ? [...GEMINI_NATIVE_CONTRACTS, automatic]
-                : GEMINI_NATIVE_CONTRACTS,
-              accountSalt: entry.accountSalt,
-              expectedAccountFingerprint: entry.accountFingerprint,
-              ...data,
-            },
-          ],
-        }),
+        pending: pageDriver.execute(entry, action, data),
       }
     }
     const dispatched = action === 'send' ? await journal.submissionAction(dispatch) : await dispatch()
-    const results = await dispatched.pending
-    if (
-      !Array.isArray(results) ||
-      results.length !== 1 ||
-      results[0].frameId !== 0 ||
-      typeof results[0].documentId !== 'string' ||
-      !results[0].documentId
-    )
-      throw new Error(
-        'Gemini document identity could not be verified. No automatic retry will be made.',
-      )
-    if (entry.documentId && results[0].documentId !== entry.documentId)
-      throw new Error('The Gemini document changed. No automatic retry will be made.')
-    entry.documentId = results[0].documentId
-    const result = results[0].result
+    const result = await dispatched.pending
     if (!result || typeof result.ok !== 'boolean')
-      throw new Error('The Gemini native operation returned no verifiable result.')
+      throw new Error('The Gemini operation returned no verifiable result.')
     if (
       result.accountBlocked === true &&
       !(options.deferHydratingPause === true && result.hydrating === true)
     )
       journal.setObservedAccountPause({ code: result.code, message: result.message, at: now() })
-    if (result.discoveryNeeded === true && !automatic && automaticContracts.has(entry.documentId))
-      return invoke(entry, action, data, false, options)
-    if (
-      result.ok === false &&
-      result.code === 'GEMINI_RUNTIME_UNSUPPORTED' &&
-      result.discoveryNeeded === true &&
-      result.dispatched === false &&
-      discover &&
-      !automatic &&
-      ['inspect', 'configure', 'connect', 'review', 'history.list', 'history.read'].includes(action)
-    ) {
-      const inspection = await browser.scripting.executeScript({
-        target: { tabId: entry.tabId, documentIds: [entry.documentId] },
-        world: 'MAIN',
-        func: inspectGeminiPublicCompilation,
-        args: [{ action: 'inspect-public-compilation' }],
-      })
-      if (
-        !Array.isArray(inspection) ||
-        inspection.length !== 1 ||
-        inspection[0].frameId !== 0 ||
-        inspection[0].documentId !== entry.documentId
-      )
-        return result
-      const inspected = inspection[0].result
-      const contract = await resolveAutomatic(inspected)
-      if (!contract)
-        return {
-          ...result,
-          message:
-            'The Gemini compilation could not be confirmed automatically. Update the adapter before sending.',
-          ...(inspected?.ok === true
-            ? { detectedVersion: inspected.version, publicCoreUrls: inspected.sourceUrls }
-            : {}),
-        }
-      if (automaticContracts.size >= 8)
-        automaticContracts.delete(automaticContracts.keys().next().value)
-      automaticContracts.set(entry.documentId, contract)
-      // The refused preflight performed no native operation. Re-enter once
-      // with the proven mapping, in the same exact document, retaining every
-      // original account/model/instance/fingerprint and submission guard.
-      return invoke(entry, action, data, false, options)
-    }
     if (
       (result.nativeId != null &&
         (typeof result.nativeId !== 'string' || result.nativeId.length > 512)) ||
@@ -142,10 +61,10 @@ export function createGeminiTabRuntime({
           result.responseTimestamp.length > 30 ||
           !Number.isFinite(Date.parse(result.responseTimestamp)) ||
           new Date(result.responseTimestamp).toISOString() !== result.responseTimestamp)) ||
-      (result.url != null && !isGeminiPage(result.url))
+      (result.url != null && result.url !== '' && !isGeminiPage(result.url))
     )
       throw Object.assign(
-        new Error('The Gemini native result has an unsupported identity or output shape.'),
+        new Error('The Gemini result has an unsupported identity or output shape.'),
         result.accountBlocked === true ? { accountBlocked: true, code: result.code } : {},
       )
     return result
@@ -180,12 +99,17 @@ export function createGeminiTabRuntime({
     )
       return false
     const unchanged = entry.completed
-      ? entry.conversationId &&
-        entry.serverTurnId &&
-        entry.responseId &&
-        checked.conversationId === entry.conversationId &&
-        checked.serverHead === entry.serverTurnId &&
-        checked.responseHead === entry.responseId
+      ? Boolean(
+          entry.conversationId &&
+            entry.serverTurnId &&
+            entry.responseId &&
+            checked.conversationId === entry.conversationId &&
+            (!checked.serverHead || checked.serverHead === entry.serverTurnId) &&
+            (!checked.responseHead || checked.responseHead === entry.responseId) &&
+            (!Number.isInteger(entry.turnCount) ||
+              !Number.isInteger(checked.turnCount) ||
+              checked.turnCount === entry.turnCount),
+        )
       : !checked.conversationId && checked.turnCount === 0
     if (!unchanged) return false
     const current = await browser.tabs.get(entry.tabId).catch(() => null)
@@ -202,10 +126,8 @@ export function createGeminiTabRuntime({
         (entry) =>
           entry.completed && entry.conversationId && entry.serverTurnId && entry.responseId,
       )
-      .sort((left, right) => left.completedAt - right.completedAt)
+      .sort((left, right) => (left.completedAt || 0) - (right.completedAt || 0))
     for (const entry of candidates) {
-      // Only a hidden, unchanged, verified completed writer is retired. The
-      // conversation remains in native history; future append revalidates it.
       if (!(await closeVerifiedIdleTab(state, entry))) continue
       state.tabs = state.tabs.filter((item) => item.tabId !== entry.tabId)
       return
@@ -233,16 +155,15 @@ export function createGeminiTabRuntime({
         'This Gemini conversation has no verified native identity. Open it from history before continuing.',
       )
     if (!session.conversationId) {
-      // An explicit new request may reuse an owned, still-empty native document.
-      // This never navigates a writer or replays an old prompt. A fresh account,
-      // draft, activity and zero-turn check is required before changing its local
-      // binding; configure/connect/prepare still verify it again before Send.
       for (const candidate of state.tabs) {
         if (candidate.binding === binding) continue
         if (reservedWriter(state, candidate.tabId)) continue
         const tab = await browser.tabs.get(candidate.tabId).catch(() => null)
-        if (tab?.url !== `https://gemini.google.com/app#chatgptbox-gemini-${candidate.ownerId}`)
-          continue
+        const blankUrl =
+          tab?.url === `https://gemini.google.com/app#chatgptbox-gemini-${candidate.ownerId}` ||
+          tab?.url === 'https://gemini.google.com/app' ||
+          tab?.url === 'https://gemini.google.com/app/'
+        if (!blankUrl) continue
         const probe = { ...candidate, documentId: undefined }
         const status = await invoke(probe, 'inspect').catch(() => null)
         if (status?.accountBlocked) throw nativeError(status, true)
@@ -255,8 +176,6 @@ export function createGeminiTabRuntime({
         )
           continue
         candidate.binding = binding
-        // Re-run native configuration and advance the writer generation even
-        // when the blank document itself did not change.
         delete candidate.documentId
         session.geminiWebTabId = candidate.tabId
         session.geminiWebOwnerId = candidate.ownerId
@@ -276,6 +195,7 @@ export function createGeminiTabRuntime({
       active: false,
     })
     if (!Number.isInteger(tab?.id)) throw notSent('A dedicated Gemini tab could not be created.')
+    await browser.tabs.update?.(tab.id, { autoDiscardable: false }).catch?.(() => {})
     freshlyCreatedTabs.add(tab.id)
     const entry = {
       tabId: tab.id,
@@ -296,7 +216,7 @@ export function createGeminiTabRuntime({
     const deadline = now() + hydrationTimeoutMs
     for (;;) {
       const canRetry = now() < deadline && !cancelled()
-      const result = await invoke(entry, action, data, true, { deferHydratingPause: canRetry })
+      const result = await invoke(entry, action, data, false, { deferHydratingPause: canRetry })
       if (result.hydrating !== true || !canRetry) return result
       await delay(250)
       if (cancelled()) return result

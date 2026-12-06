@@ -1,13 +1,14 @@
 # 定位与验证入口
 
-路径相对仓库根目录；用 `rg` 找当前职责，不假定函数或混淆字段永久不变。
+路径相对仓库根目录；用 `rg` 找当前职责。
 
 | 需检查的边界 | 现有 owner / 代码 / 回归 |
 | --- | --- |
 | 当前产品与账号/恢复约定 | `docs/gemini-web.md`、`docs/engine-contract.md` |
-| 编译与静态 profile | `src/services/clients/gemini-web/native-profiles.mjs`（模型常量在 `src/config/gemini-web.mjs`） |
-| MAIN 输入、准备、action、history 与输出 | `src/services/clients/gemini-web/native-runtime.mjs` |
-| 自动结构锚点发现与公开脚本检查 | `structural-contract.mjs`、`automatic-contract.mjs`、`runtime-inspection.mjs`（同目录）；`tests/gemini-structural-contract.test.mjs` |
+| 模型目录、别名与思考档位映射 | `src/config/gemini-web.mjs` |
+| MAIN 公开 DOM/ARIA 操控、渲染提取与同源 `batchexecute` | `src/services/clients/gemini-web/dom-driver.mjs` |
+| 零 CDP 页面驱动、后台唤醒脉冲与 `hNvQHb` 定稿回填 | `src/services/clients/gemini-web/page-driver.mjs`；`tests/gemini-page-driver.test.mjs` |
+| `StreamGenerate` / `processSession` / `MaZiqc` / `hNvQHb` 解析 | `src/services/clients/gemini-web/wire-parser.mjs`；`tests/gemini-wire-parser.test.mjs` |
 | 专用 tab、三个独立名额、逐请求 hold、同会话排他与只读恢复 | `src/background/gemini-web-service.mjs`、`gemini-web-{journal,tabs,history,maintenance}.mjs`；`tests/gemini-web-service.test.mjs` |
 | provider / 统一引擎投影 | `src/background/providers/gemini-web.mjs`、`src/engines/adapters.mjs`、`src/engines/execution-sink.mjs`、`runtime.mjs` |
 | 模型就绪与界面 | `src/config/engine-selection.mjs`、`src/popup/components/GeminiWebTab.jsx`、`src/options/SettingsCenter.jsx` |
@@ -17,40 +18,15 @@
 
 ## 变化与应取得的证据
 
-- **新增 runtime profile**：公开源码实际调用链、原生实例及核心方法一致；
-  核对模型 setter、请求准备、attestation、Send、终态和 history，不只让 readiness 变绿。
-- **自动兼容**：`structural-contract.mjs` 对核心对（`m=_b` + `m=vLefie`/`/exm=_b/`）静态提取锚点，
-  提交锚点与可选历史锚点解耦；缺核心提交锚点、版本混杂或超限/失败资源读取仍拒绝。
-  生产包中的 MAIN 检查函数需独立验证可序列化。
-- **提交/完成**：原生 handler 一次；准备期间意外 Send 不再额外提交；
-  不能将旧同文 DOM 或父回答与新 terminal action 拼成成功。Stop/最终发布竞态只结束一次。
-- **历史/续聊**：覆盖 pinned 与普通列表、分页、刷新/重开、过期 head、缺 produced proof；
-  只读 busy/失败保留原 run，读操作不导航 writer 或释放活跃 lease。
-- **并发与恢复**：三笔独立发送同时运行，第四笔发送前拒绝；一笔 unknown 后另两笔仍可使用。
-  支持一键 review、按 run 释放、重新绑定账号（空闲时）与清理空闲 tab；损坏的本地存储自动恢复而不是永久锁死。
-  回收只能关闭隐藏、无草稿且原文档/head 未变化的已完成 writer，不碰活跃或未决页。
-- **Drafts**：先落完整 request/key 再 HTTP；丢失 202 后按原 key 找原 run；
-  pending 时 Send 只观察。Get/Load Older 保留 Waiting Reply 与生成区外备注。
-- **时间/输出**：同一响应身份上的内容与终态一致；live/history 时间来源可不同。
-  静态 HTML 不执行站点代码，未知 `nodeType` 降级为可见纯文本。
+- **DOM/ARIA 变更**：检查 `dom-driver.mjs` 中的输入框、发送/停止按钮、模式选择器和思考档位子菜单操控、以及 `message-content` 正文提取（不抓取思考/搜索状态栏），并验证生产构建后 `dom-driver.mjs` 各函数序列化仍无外部 Babel/webpack helper 依赖。
+- **提交/完成与零 CDP 边界**：严格最多点击一次 Send（`GEMINI_ALREADY_INVOKED`）；准备期间外部提交阻断本次 Send；后台未刷出时通过短时窗口内激活脉冲唤醒后切回原 tab；DOM 稳定 2.5 秒后通过 `hNvQHb` 回填权威 `serverTurnId`/`responseId`/Markdown，限流错误与静默中断快速失败且绝不重发。
+- **历史/续聊**：覆盖 pinned 与普通 `MaZiqc` 列表、分页、`hNvQHb` 详情、刷新/重开、过期 head、缺 produced proof；读操作不导航 writer 或释放活跃 lease。
+- **并发与恢复**：三笔独立发送同时运行，第四笔发送前拒绝；一笔 unknown 后另两笔仍可使用。支持一键 review、按 run 释放、重新绑定账号（空闲时）与清理空闲 tab；回收只关闭有 `serverTurnId` + `responseId` 且文档/head/轮次未变化的隐藏已完成 writer。
+- **输出格式**：默认输出干净 Markdown（移除 `[cite: ...]` 与占位图链接），`scripts/lib/output-format.mjs` 仍兼容历史 `safe-html` 记录。
 
 ## 构建和真实环境
 
-按 `CONTRIBUTING.md` 先跑相关测试，再由变化范围决定完整 suite、lint 和四包构建。
-从最终 `background.js` 提取所有序列化 Gemini MAIN 函数，确认可单独编译、
-无外部 bundler/Babel helper，并在适用的受控 fixture 执行。
+按 `CONTRIBUTING.md` 先跑相关测试，再跑完整 `npm test`、`npm run lint`、`npm run docs:check` 和四包构建（`npm run build`）。
+核对 `build/chromium/manifest.json` 与 `build/firefox/manifest.json` 均不含 `"debugger"` 权限；从最终 `build/chromium/background.js` 核验 `dom-driver.mjs` 函数可独立编译。
 
-核对浏览器扩展详情中的实际路径，再更新那个安装；Reload 后刷新受影响页面。
-只改 skill 不更新安装或重启服务。网关脚本有变化才按原参数重启现有 API/MCP，
-保留端口、token、访问授权和未决请求账本；检查 bridge 实际健康与连接。
-重新生成 Drafts 脚本后需同步更新用户 Drafts 副本（保留地址和 token）。
-
-记录实际覆盖的 runtime、模型、流程和环境（续聊、重启恢复、原生 Drafts、其他浏览器分别核实）。清理临时观察器和测试草稿，保留不确定 run、用户会话和账号保护。
-
-## 离线适配命令
-
-需要固化新编译到 `src/services/clients/gemini-web/native-profiles.mjs` 时，运行：
-
-```sh
-npm run gemini:adapt -- "<m=_b URL>" "<m=vLefie URL>" --write
-```
+核对浏览器扩展详情中的实际路径，更新该目录后在扩展管理页点击 Reload 并刷新受影响页面。使用 `npm run build:extension:fast` 可快速单通道构建并同步 Chromium 安装目录。网关脚本有变化才按原参数重启现有 API/MCP，保留端口、token、访问授权和未决请求账本。

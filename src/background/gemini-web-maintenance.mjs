@@ -11,7 +11,7 @@ export function createGeminiMaintenance({
   activeRuns,
   flags,
 }) {
-  async function inspectImpl({ rebind = false } = {}) {
+  async function inspectImpl({ rebind = false, probeModels = true } = {}) {
     await enabled()
     let state = await journal.stateAction((value) => value)
     const tabs = await browser.tabs.query({ url: 'https://gemini.google.com/app*' })
@@ -45,6 +45,7 @@ export function createGeminiMaintenance({
         accountFingerprint: rebind ? '' : state.accountFingerprint,
       },
       'inspect',
+      { probeModels },
     )
     if (result.accountBlocked) await journal.pauseAccount(nativeError(result))
     let accountChanged = false
@@ -79,7 +80,11 @@ export function createGeminiMaintenance({
       result.ready === true &&
       !latest.accountPause &&
       !journal.getObservedAccountPause()
-    await setConfig({ geminiWebReady: effectiveReady })
+    const configPatch = { geminiWebReady: effectiveReady }
+    if (effectiveReady && Array.isArray(result.availableModels) && result.availableModels.length) {
+      configPatch.geminiWebAccountModels = result.availableModels
+    }
+    await setConfig(configPatch)
     const { accountFingerprint: _privateIdentity, ...publicResult } = result
     void _privateIdentity
     return {
@@ -195,7 +200,7 @@ export function createGeminiMaintenance({
       )
       let inspectedReady = false
       if (!activeRuns.size && !singleTarget && allowAccountUnpause !== false) {
-        const checked = await inspectImpl()
+        const checked = await inspectImpl({ probeModels: false })
         if (!checked.ok || !checked.nativeReady)
           throw new Error(
             checked.message ||

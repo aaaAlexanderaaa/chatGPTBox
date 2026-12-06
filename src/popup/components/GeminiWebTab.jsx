@@ -3,25 +3,24 @@ import Browser from 'webextension-polyfill'
 import { useState } from 'preact/hooks'
 import { useTranslation } from 'react-i18next'
 import { RuntimeMessage } from '../../protocol/messages.mjs'
-import { GEMINI_WEB_SELECTION } from '../../config/gemini-web.mjs'
+import {
+  GEMINI_WEB_MODEL_CATALOG,
+  GEMINI_WEB_SELECTION,
+  normalizeGeminiAccountModels,
+} from '../../config/gemini-web.mjs'
 import { SettingSection } from './SettingComponents.jsx'
+
+function labelForGeminiModel(modelId) {
+  const entry = GEMINI_WEB_MODEL_CATALOG.find((item) => item.id === modelId)
+  return entry ? `${entry.label} (${modelId})` : modelId
+}
 
 export function GeminiWebTab({ config, updateConfig }) {
   const { t } = useTranslation()
   const [status, setStatus] = useState(null)
   const [pending, setPending] = useState(false)
-  const [copiedDiagnostic, setCopiedDiagnostic] = useState('')
-  const copyDiagnostic = async (kind, text) => {
-    try {
-      await navigator.clipboard?.writeText(text)
-      setCopiedDiagnostic(kind)
-    } catch {
-      setCopiedDiagnostic('')
-    }
-  }
   const action = async (type) => {
     setPending(true)
-    setCopiedDiagnostic('')
     try {
       const result = await Browser.runtime.sendMessage({ type })
       setStatus(result || { ok: false, message: t('Gemini could not be checked.') })
@@ -31,21 +30,53 @@ export function GeminiWebTab({ config, updateConfig }) {
       setPending(false)
     }
   }
+  const availableModels = normalizeGeminiAccountModels(
+    status?.availableModels?.length ? status.availableModels : config.geminiWebAccountModels || [],
+  )
   const buttonClass =
     'text-xs px-3 py-2 rounded-lg border border-border hover:bg-secondary disabled:opacity-50'
   return (
     <div className="space-y-4">
       <SettingSection
-        title={t('Account and model')}
-        description={t('Uses your signed-in Gemini website and follows the active model on the page.')}
+        title={t('Account and models')}
+        description={t(
+          'Uses your signed-in Gemini website directly via public page controls and native conversation history.',
+        )}
       >
         <p className="text-sm">
           {status?.model
             ? `${status.model}${status.thinking ? ` · ${status.thinking}` : ''}`
-            : t('Follows active Gemini page selection')}
+            : t('Check the Gemini page to detect your account models')}
         </p>
+        {availableModels.length > 0 && (
+          <div className="text-xs text-muted-foreground space-y-1">
+            <p>{t('Detected models')}:</p>
+            <div className="flex flex-wrap gap-1.5">
+              {availableModels.map((modelId) => {
+                const selection = `geminiweb/${modelId}`
+                const isDefault = config.modelName === selection
+                return (
+                  <button
+                    key={modelId}
+                    type="button"
+                    className={`text-xs px-2.5 py-1 rounded-md border ${
+                      isDefault
+                        ? 'border-primary bg-secondary font-medium'
+                        : 'border-border hover:bg-secondary'
+                    }`}
+                    disabled={pending || config.geminiWebReady !== true}
+                    onClick={() => updateConfig({ modelName: selection, apiMode: null })}
+                  >
+                    {labelForGeminiModel(modelId)}
+                    {isDefault ? ` · ${t('Default')}` : ''}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
         <p className="text-xs text-muted-foreground">
-          {t('Open Gemini in this browser, choose your model, and click Check Gemini page.')}
+          {t('Open Gemini in this browser, sign in, and click Check Gemini page.')}
         </p>
         <div className="flex flex-wrap gap-2">
           <button
@@ -72,7 +103,7 @@ export function GeminiWebTab({ config, updateConfig }) {
           >
             {t('Rebind current account')}
           </button>
-          {config.geminiWebReady === true && (
+          {config.geminiWebReady === true && availableModels.length === 0 && (
             <button
               type="button"
               className={buttonClass}
@@ -96,42 +127,6 @@ export function GeminiWebTab({ config, updateConfig }) {
                 {t('Current model')}: {status.model}
               </p>
             )}
-            {status.detectedVersion && !status.ready && (
-              <p className="break-all text-muted-foreground">
-                {t('Website build')}: <code>{status.detectedVersion}</code>
-              </p>
-            )}
-            {Array.isArray(status.publicCoreUrls) &&
-              status.publicCoreUrls.length > 0 &&
-              !status.ready && (
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <button
-                    type="button"
-                    className={buttonClass}
-                    onClick={() =>
-                      copyDiagnostic('urls', JSON.stringify(status.publicCoreUrls, null, 2))
-                    }
-                  >
-                    {copiedDiagnostic === 'urls' ? t('Copied') : t('Copy public bundle URLs')}
-                  </button>
-                  {status.publicCoreUrls.length === 2 && (
-                    <button
-                      type="button"
-                      className={buttonClass}
-                      onClick={() =>
-                        copyDiagnostic(
-                          'cmd',
-                          `npm run gemini:adapt -- ${status.publicCoreUrls
-                            .map((url) => JSON.stringify(url))
-                            .join(' ')} --write`,
-                        )
-                      }
-                    >
-                      {copiedDiagnostic === 'cmd' ? t('Copied') : t('Copy adapt command')}
-                    </button>
-                  )}
-                </div>
-              )}
             {status.hold && (
               <p>
                 {t(

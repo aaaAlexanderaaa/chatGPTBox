@@ -180,7 +180,7 @@ async function runWebpack(isWithoutKatex, minimal, callback) {
           exclude: [
             /node_modules/,
             /\/chatgpt-web\/(page-integrity|runtime-inspection)\.mjs$/,
-            /\/gemini-web\/(native-runtime|runtime-inspection)\.mjs$/,
+            /\/gemini-web\/dom-driver\.mjs$/,
           ],
           resolve: {
             fullySpecified: false,

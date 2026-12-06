@@ -93,10 +93,8 @@ export function nativeSessionReference(session) {
   }
 }
 
-function outputFormat(engineId, session) {
-  return engineId === 'geminiweb' || session.chatgptWebRendering?.format === 'html'
-    ? 'safe-html'
-    : 'markdown'
+function outputFormat(_engineId, session) {
+  return session.chatgptWebRendering?.format === 'html' ? 'safe-html' : 'markdown'
 }
 
 export async function runNativeTransport(transport, definition, session, context, onPacket) {
@@ -543,12 +541,15 @@ export function createNativeEngineAdapters(deps = {}) {
         })
       },
       async listModels(query, context) {
-        if (definition.id === 'geminiweb')
-          return catalog(
-            context.config.geminiWebReady === true ? [GEMINI_WEB_MODEL] : [],
-            'page-check',
-            null,
-          )
+        if (definition.id === 'geminiweb') {
+          const models =
+            context.config.geminiWebReady === true
+              ? context.config.geminiWebAccountModels?.length
+                ? context.config.geminiWebAccountModels
+                : [GEMINI_WEB_MODEL]
+              : []
+          return catalog(models, 'page-check', null)
+        }
         if (definition.id === 'grokweb')
           return catalog(
             context.config.grokWebSignedIn === true

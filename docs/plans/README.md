@@ -16,7 +16,7 @@ IDs, and task instructions apply only to their original work.
 | [Gemini concurrency](2026-11-16-gemini-concurrency.md) | Completed: three independent write slots, isolated holds and same-conversation exclusion |
 | [Drafts shared settings](2026-11-15-drafts-shared-settings.md) | Completed: More settings, shared preferences and preserved credentials/recovery |
 | [Drafts engine prefixes](2026-11-15-drafts-engine-prefix.md) | Completed: five common actions, prefix selection and retained v2/v3 recovery |
-| [Gemini automatic compatibility](2026-11-14-gemini-auto-adapt.md) | Superseded by structural-core discovery in `structural-contract.mjs` |
+| [Gemini automatic compatibility](2026-11-14-gemini-auto-adapt.md) | Superseded by the zero-debugger public DOM and batchexecute adapter in [Gemini Web](../gemini-web.md) |
 | [November 13 gap closure](2026-11-13-gap-closure.md) | Completed Gemini/Drafts delivery and YouTube transcript reuse |
 | [Unified engine runtime](2026-11-12-engine-runtime.md) | Completed: common engine operations, access and compatible API/bridge/MCP |
 | [Gemini Web adapter](2026-11-12-gemini-web.md) | Completed: initial Gemini Web adapter and verified native submission path |

@@ -5,75 +5,48 @@ description: 维护本项目的 Gemini Web 原生网页适配，在官网运行�
 
 # Gemini Web 适配
 
-让扩展、API/MCP 和 Drafts 沿 Gemini 网页自己的输入与请求链路工作，并用本次产出的原生身份确认结果。
+让扩展、API/MCP 和 Drafts 通过零 `chrome.debugger` 的公开 DOM/ARIA 控件与同源 `batchexecute`（`MaZiqc` / `hNvQHb`）沿 Gemini 网页自己的输入与请求链路工作，并用本次产出的原生服务器身份确认结果。
 这是仓库维护 skill，保存在 `.agents/skills/`；不新增扩展内 agent 或运行时技能。
 
 先读 [Gemini 契约](../../../docs/gemini-web.md)、当前代码和本次故障；
 产品范围、账号边界与恢复规则仍由该契约拥有。定位入口、生产包与安装验证见
 [验证与代码入口](references/validation.md)。遇到相似失败再查
-[已验证经验](references/lessons.md)，不把历史编译名当成新版本常量。
+[已验证经验](references/lessons.md)。
 
-## 先区分本地兼容拒绝与网站异常
+## 先区分本地适配故障与网站异常
 
-- 核对浏览器实际加载目录、运行中的编译版本、原生模型和思考档位，以及原始错误来源。
-  `This Gemini website version has not been verified` 是适配器在发送前触发的本地兼容拒绝，
-  未向网站发出请求；核对并修复本地映射后，可继续尚未使用的授权发送。
-- 网站挑战、配额、身份不符与结果不确定分别处理。兼容调查不能绕过网站检查，
-  不能换账号、模型或入口重发可能已提交的问题。先声明账号调用量和停止条件。
-- 请求链路是页面功能/对话 → provider → 共用 engine runtime → Gemini background owner
-  → 专用 Gemini 页的 MAIN 原生输入处理器 → 网站自己的 HTTP/流。
-  API 从本地网关经 `ApiServer.html` 到同一 owner；MCP 和 Drafts 是网关客户端。
+- 核对浏览器实际加载目录、当前页面 DOM/ARIA 元素（输入框、发送/停止按钮、模型选择器、思考档位子菜单、`message-content`）以及同源 `batchexecute`（`MaZiqc` / `hNvQHb`）响应。
+- 严禁在 `gemini.google.com` 挂载 `chrome.debugger`：2026-12-06 真机受控 A/B 试验已证实（挂载 CDP 0/8 全部模板拒答或中断，移除 CDP 5/5 完整输出），CDP 挂载会触发 Google BotGuard/WAA 将正常提问静默降级为“我只是一个语言模型”拒答。
+- 网站挑战、配额、账号不符与结果不确定分别处理。兼容调查不能绕过网站检查，不能换账号、模型或入口重发可能已提交的问题。先声明账号调用量和停止条件。
+- 请求链路是页面功能/对话 → provider → 共用 engine runtime → Gemini background owner → `page-driver.mjs`（`dom-driver.mjs` 执行公开 DOM/ARIA 操作与渲染提取 + `wire-parser.mjs` 解析同源 `batchexecute`）→ 网站自己的 BotGuard 与请求发送。API 从本地网关经 `ApiServer.html` 到同一 owner；MCP 和 Drafts 是网关客户端。
 
-## 原生适配的方法
+## 零 CDP 公开 DOM + 同源 batchexecute 适配方法
 
-1. 沿当前公开脚本核对真实输入组件、非 mock 会话服务、提交处理器、准备与 attestation、
-   模型/思考状态、原生 action 和响应行。版本字符串或类名只能用于定位，需与实际
-   结构锚点及字段职责一起核实。
-2. 在 `src/services/clients/gemini-web/native-profiles.mjs` 保留最近两个已检查静态
-   profile（UI 配置与模型常量留在 `src/config/gemini-web.mjs`）。未知编译按契约走只读
-   `structural-contract.mjs` 自动验证（不执行网站代码、不在线持久化信任）：对核心对
-   （`m=_b` 与 `m=vLefie`/`/exm=_b/`）做静态 AST 锚点提取，提交锚点与可选历史锚点解耦；
-   未识别的 `structuredContent` `nodeType` 降级为可见纯文本。需固化新版本时运行
-   `npm run gemini:adapt -- "<m=_b URL>" "<m=vLefie URL>" --write` 更新 `native-profiles.mjs`，
-   再用 `npm run build:extension:fast`（或发布/全检时用 `npm run build:extension`）更新本机扩展。
-   不用泛化 DOM 点击、相似函数或直接 root-service 调用替代完整输入链路。
-3. 使用同一顶层 MAIN 文档中已存在的输入实例和原生提交处理器。保留网站输入门控、
-   请求组装、内容校验和 transport；不重建 Google HTTP 请求，不搬运 cookie、token 或 attestation。
-   一次扩展 handler 调用不保证网站只发一个 HTTP 请求，原生恢复仍由网站拥有。
-4. 每次发送重验绑定账号和 document；调用方显式指定模型或思考档位时核对对应选择，
-   未指定时跟随页面当前选择（新空白 writer 默认优先尝试 High 档位）。本地模型选择符
-   不是 Google API 模型 ID，不改用户手工页。
+1. **写入侧只依赖公开 DOM/ARIA，绝不挂载 `chrome.debugger`**：
+   - 在 `src/services/clients/gemini-web/dom-driver.mjs` 中用公开语义锚点操作编辑器（`execCommand('insertText')` + 段落节点兜底）、发送/停止按钮、模型选择按钮和思考档位子菜单，所有导出函数必须完全自包含（无外部模块依赖、无 Babel helper），便于 `chrome.scripting.executeScript` 序列化执行。
+   - Chromium/Brave 会挂起从未可见的后台 tab 的 `requestAnimationFrame` 与 WebChannel/WAA 初始化；`gemini-web-tabs.mjs` 为新 tab 设置 `autoDiscardable: false`，`page-driver.mjs` 在后台发送未立即刷出请求时于窗口内短暂激活该 tab（不抢占系统窗口焦点）至请求发出后立即切回用户原 tab。
+   - 不嗅探或调用 Angular/NgRx 混淆内部字段，不重建 Google 聊天请求、不搬运 cookie 或伪造 BotGuard，也不挂载 `chrome.debugger`。
+2. **读取侧以 DOM 稳定判定 + 同源 `hNvQHb` 定稿**：
+   - `extractGeminiDomResponse` 只读取 `message-content .markdown` / `message-content` / `.model-response-text`，不回退抓取整个 `model-response`（避免把“Searching the web”或思考进度条误当正文）；同时通过 Stop / `Answer now` / 加载指示器判定生成状态，并透传页面错误条与挑战弹窗实现快速失败。
+   - 生成结束且正文稳定 2.5 秒后，`page-driver.mjs` 调用同源 `hNvQHb`（若服务端落盘略滞后则 800ms 后重试一次）回填权威 `serverTurnId`、`responseId`、`responseTimestamp` 与服务端原始 Markdown；若 `hNvQHb` 暂不可用则直接返回稳定 DOM Markdown，绝不重发。
+3. **模型与思考档位**：
+   - 支持从 `Check Gemini page` 通过纯 DOM 菜单点击自动探测账号可用模型（`4 Neon`、`4 Carbon`、`4 Hydrogen`、`Auto`）并写入 `geminiWebAccountModels`（目录定义在 `src/config/gemini-web.mjs`）。
+   - 调用方指定模型或 `thinkingEffort`（`low` / `medium` / `high`）时，通过纯 DOM 点击模式选择器和思考档位子菜单并复验结果；账号不可用时发送前拒绝，不静默降级。
+4. **历史读取**：
+   - 在独立只读 tab 中使用同源 `batchexecute` RPC（`MaZiqc` 列表、`hNvQHb` 详情，读取公开 `window.WIZ_global_data` 的 `SNlM0e` / `cfb2h` / `FdrFJe`）。
 
 ## 提交、结果与恢复的不变量
 
-- Background 是持久提交记录和 hold 的唯一 owner。持久化确认在原生准备前；
-  worker 重启、页面丢失、断流或超时不能使旧问题重新获得发送许可。
-- 在准备开始时就监听原生 Send；发现意外的用户/网站提交，阻止额外 handler 调用。
-  按当前契约保留三个独立执行名额、同一原生会话排他和独立只读通道；每笔未决请求
-  只占自己的名额。旧记录仅凭稳定身份合并计数，不把 busy 变成隐式队列。
-- 用本次 native request、server turn/response 和成功 terminal action 关联结果，
-  从同一原生行读取正文与终态，不按同文 DOM、旧父回答、用户气泡或空闲状态判定完成。
-  `started` 与 `finalContent` 各自按契约要求校验对应证据。
-- 精确恢复依赖提交后持久化的 produced-output proof。父 head 只是续聊输入，
-  不能冒充新产出；缺 proof 的旧记录或持久化前崩溃保持 unknown。
-  成功 action 后无可归属响应的等待边界由契约/代码拥有，不用无限等待或重发代替它。
-- 列表/详情使用单独只读 tab 的原生 history service，不刷新或导航 writer。
-  重开续聊需重验账号、会话和已完成 server head；不把整个旧 transcript 当作新问题恢复。
-  活跃 run 的观察不能抢占其 writer、释放 lease 或提前退休 binding。
-- 完整结果在异步 journal 清理前同步发布，Stop 与完成只有一个终态 owner。
-  Stop 仅尝试对应原生取消；未知远端结果仍保留 hold。人工允许新工作不改变旧 run 的未知结果。
-- 只将支持的原生内容转为静态安全 HTML；未识别的 `nodeType` 降级为可见纯文本。
-  原生响应时间戳和本地 run 耗时分别报告，不把两者差值标为官方思考耗时。
+- Background 是持久提交记录和 hold 的唯一 owner。持久化确认在准备前；worker 重启、页面丢失、静默中断或超时都不能让旧问题重新发送。
+- `prepare` 与 `send` 均在点击 Send 前复核 `user-query` 计数、草稿内容与停止按钮状态；若发现意外外部提交立即阻断本次点击并保留 hold。
+- 保留 3 个独立并发名额、同会话排他和独立只读通道；每次发送前校验 `GEMINI_ALREADY_INVOKED`，严格最多点击一次 Send。
+- 精确恢复依赖提交后持久化的 server turn（`r_...`）与 response ID（`rc_...`）；父 head 仅作续聊输入。
+- 完整结果在异步 journal 清理前同步发布，Stop 与完成只有一个终态 owner；Stop 通过 DOM 点击停止按钮一次，未知远端结果仍保留 hold。
+- 自动回收已完成 tab 只允许关闭带有已确认 `serverTurnId` + `responseId` 且文档/会话/轮次均未变化的隐藏空闲 tab；未核验 `serverTurnId` 的 tab 留给用户手动处理。
 
 ## 验证与交付
 
-用实际故障对应的受控回归检查 native 调用次数、账号/document/model、终态与恢复身份、
-Stop/重启/收据丢失。历史和 Drafts 改动同时检查分页、Waiting Reply、外部备注和旧 run。
-生产 MAIN 函数必须在打包后仍闭包自包含，不能只测试源码函数。
+用受控回归测试覆盖 `wire-parser`（`StreamGenerate`、`processSession`、`MaZiqc`、`hNvQHb`）、`page-driver`（纯 DOM 模型/思考切换、后台唤醒脉冲、DOM 稳定 + `hNvQHb` 回填、限流与静默中断快速失败、外部提交拦截、at-most-once、Stop）以及 `gemini-web-service` 全部安全与并发不变量。
+生产包构建后，确认 `build/chromium/manifest.json` 与 `build/firefox/manifest.json` 均不含 `"debugger"` 权限，并确认 `dom-driver.mjs` 在最终 `background.js` 中序列化自包含。
 
-真实试验从就绪检查开始，使用不含私人信息的自然任务，在现有授权和声明预算内发送。
-结果不明只观察原请求；本地未发送证明与网站异常分开。没有本轮授权则不为写 skill 制造账号流量。
-报告源码、构建、安装/Reload、网关/桥接和 Drafts 副本各层的实际状态，并说明是在 VM 还是原生 Drafts 设备上验证的。
-
-遵循 `CONTRIBUTING.md` 的相关检查；本地编译映射修复仅更新本地适配，按需另走发版流程。
-原始会话、账号标签、捕获、凭据及日志留在 Git 外，只将机制、公开编译事实与合成回归写入仓库。
+真实试验从只读 `Check Gemini page` 和历史读取开始，在获得用户明确授权后再执行真实账号发送。报告源码、测试、构建、本机扩展安装/Reload、网关和真机验证状态。原始会话、账号标签、抓包与日志留在 Git 外。

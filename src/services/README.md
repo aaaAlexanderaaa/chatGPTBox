@@ -49,12 +49,15 @@ conversation state, caching, and history-transfer logic lives in
 `websocket-state.mjs`, `thread-state.mjs`, `history-transfer.mjs`,
 `thinking.mjs`).
 
-Gemini Web's MAIN operation is serialized into its dedicated native document;
-the background service owns submission, account/tab bindings and the durable
-uncertain-write journal. It invokes the native input handler and observes the
-same turn, without reconstructing Google's HTTP protocol. The
-[Gemini contract](../../docs/gemini-web.md) owns supported runtimes, completion
-evidence and manual recovery.
+Gemini Web uses a zero-debugger public DOM/ARIA + same-origin `batchexecute`
+stack under `clients/gemini-web/` (`dom-driver.mjs`, `page-driver.mjs`,
+`wire-parser.mjs`): public DOM/ARIA controls run in the pinned MAIN document
+(avoiding `chrome.debugger` so Google BotGuard does not degrade responses into
+canned refusals) and same-origin `batchexecute` (`MaZiqc` / `hNvQHb`) provides
+history reads and authoritative server turn/Markdown enrichment. The background
+service owns submission, account/tab bindings and the durable uncertain-write
+journal. The [Gemini contract](../../docs/gemini-web.md) owns supported models,
+completion evidence and manual recovery.
 
 ## `wrappers.mjs`
 

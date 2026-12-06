@@ -46,34 +46,16 @@ export function createGeminiHistoryReader({
     }
 
     let entry
-    let reusedReadTab = false
     // A bounded read tab never navigates or refreshes a writer's document.
     for (const candidate of [state.readTab].filter(Boolean)) {
       const tab = await browser.tabs.get(candidate.tabId).catch(() => null)
       if (tab && isGeminiPage(tab.url)) {
         entry = { ...candidate, documentId: undefined }
-        reusedReadTab = true
         break
       }
     }
     if (!entry) entry = await createReadTab()
-    let result = await tabRuntime.invokeHydrated(entry, action, query)
-    // An unsupported document cannot prove it is still idle. Leave it open
-    // for the user and move history reads to a fresh tab once.
-    if (
-      reusedReadTab &&
-      state.readTab?.documentId &&
-      !result.ok &&
-      result.code === 'GEMINI_RUNTIME_UNSUPPORTED' &&
-      result.dispatched === false &&
-      result.accountBlocked !== true
-    ) {
-      await journal.mutate((value) => {
-        if (value.readTab?.tabId === entry.tabId) delete value.readTab
-      })
-      entry = await createReadTab()
-      result = await tabRuntime.invokeHydrated(entry, action, query)
-    }
+    const result = await tabRuntime.invokeHydrated(entry, action, query)
     if (result.accountBlocked) await journal.pauseAccount(nativeError(result))
     if (!result.ok)
       throw new EngineError(
@@ -213,7 +195,7 @@ export function createGeminiHistoryReader({
         outcome: 'completed',
         finalOutput: {
           version: 1,
-          format: 'safe-html',
+          format: 'markdown',
           content: message.content,
           metadata: {
             evidence: 'exact-native-history-turn',

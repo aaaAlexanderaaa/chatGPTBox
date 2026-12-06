@@ -5,9 +5,8 @@ import {
   GEMINI_WEB_MODEL,
   GEMINI_WEB_TIMEOUT_MS,
   isGeminiWebModel,
-  resolveGeminiThinkingLevel,
+  resolveGeminiWebTarget,
 } from '../config/gemini-web.mjs'
-import { resolveAutomaticGeminiContract } from '../services/clients/gemini-web/automatic-contract.mjs'
 import { pushRecord } from '../services/apis/shared.mjs'
 import { bindingSnapshotKey } from '../services/session-binding.mjs'
 import { normalizeExecutionSink } from '../engines/execution-sink.mjs'
@@ -35,7 +34,6 @@ export function createGeminiWebService(deps = {}) {
   const now = deps.now || Date.now
   const delay = deps.delay || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)))
   const uuid = deps.uuid || (() => crypto.randomUUID())
-  const resolveAutomatic = deps.resolveAutomatic || resolveAutomaticGeminiContract
 
   const activeRuns = new Map()
   const flags = { maintenance: false, reading: false }
@@ -47,8 +45,8 @@ export function createGeminiWebService(deps = {}) {
     now,
     delay,
     uuid,
-    resolveAutomatic,
     activeRuns,
+    driver: deps.driver || null,
     hydrationTimeoutMs: deps.hydrationTimeoutMs ?? 5000,
   })
 
@@ -58,7 +56,7 @@ export function createGeminiWebService(deps = {}) {
       throw notSent('Gemini Web is disabled. Enable it in Settings → Engines & Models.')
     if (!browser.scripting?.executeScript)
       throw notSent(
-        'Gemini Web currently requires desktop Chromium with MAIN document scripting support.',
+        'Gemini Web requires browser scripting support with MAIN document execution.',
       )
     return config
   }
@@ -107,6 +105,7 @@ export function createGeminiWebService(deps = {}) {
     }
     let entry,
       journaled = false,
+      nativeTouched = false,
       nativePrepared = false,
       invoked = false
     let stopped = false,
@@ -197,8 +196,15 @@ export function createGeminiWebService(deps = {}) {
       }
       post(sink, { session }) // binding only: not provider acceptance
       if (cancelled()) return
-      const requireThinking = resolveGeminiThinkingLevel(session.geminiWebThinkingEffortOverride)
-      const selectionRequirement = requireThinking ? { requireThinking } : {}
+      const target = resolveGeminiWebTarget(
+        session.modelName,
+        session.geminiWebThinkingEffortOverride,
+      )
+      const selectionRequirement = {
+        modelId: target.modelId,
+        ...(target.thinkingEffort ? { thinkingEffort: target.thinkingEffort } : {}),
+        ...(target.explicitThinking ? { requireThinking: target.thinkingEffort } : {}),
+      }
       const continuation = {
         conversationId: session.conversationId || '',
         lastNativeId: session.geminiWebLastNativeId || '',
@@ -213,24 +219,35 @@ export function createGeminiWebService(deps = {}) {
       if (
         session.conversationId &&
         (inspected.conversationId !== session.conversationId ||
-          (session.geminiWebServerTurnId
-            ? inspected.serverHead !== session.geminiWebServerTurnId
-            : inspected.clientHead !== session.geminiWebLastNativeId))
+          (session.geminiWebServerTurnId &&
+            inspected.serverHead &&
+            inspected.serverHead !== session.geminiWebServerTurnId) ||
+          (!session.geminiWebServerTurnId &&
+            session.geminiWebLastNativeId &&
+            inspected.clientHead &&
+            inspected.clientHead !== session.geminiWebLastNativeId))
       )
         throw notSent(
           'The native Gemini conversation head changed. Read its current history before continuing.',
         )
-      // Gemini removes the creation fragment when it assigns its canonical
-      // conversation URL. A tracked writer can reopen only after this fresh
-      // account/conversation/head check; MAIN repeats the same native proof.
+      // Gemini's router can strip the creation fragment on bootstrap or when
+      // assigning a canonical conversation URL. `entry` is already verified to
+      // come from `state.tabs` (extension-created writer); pass `ownedByExtension`
+      // alongside the pinned documentId, account, conversation, and idle checks.
       continuation.verifiedReopen = !!(session.conversationId && session.geminiWebServerTurnId)
-      if (documentChanged || (requireThinking && inspected.thinking !== requireThinking)) {
+      continuation.ownedByExtension = true
+      const needsConfigure =
+        documentChanged ||
+        target.explicitModel ||
+        (target.thinkingEffort && inspected.thinking !== target.thinkingEffort)
+      if (needsConfigure) {
         if (documentChanged) {
           entry.documentId = currentDocument.documentId
           entry.writerEpoch = (entry.writerEpoch || 0) + 1
           await journal.persistEntry(entry)
         }
         if (cancelled()) return
+        nativeTouched = true
         const configured = await tabRuntime.invoke(entry, 'configure', continuation)
         if (!configured.ok) throw nativeError(configured, true)
         if (cancelled()) return
@@ -366,6 +383,7 @@ export function createGeminiWebService(deps = {}) {
               conversationId: session.conversationId || '',
               serverTurnId: session.geminiWebServerTurnId || null,
               responseId: session.geminiWebResponseId || null,
+              ...(Number.isInteger(result.turnCount) ? { turnCount: result.turnCount } : {}),
               completedAt: now(),
             })
             delete state.holds[requestId]
@@ -403,7 +421,7 @@ export function createGeminiWebService(deps = {}) {
         await journal.pauseAccount({ ...observedPause, accountBlocked: true }).catch(() => {})
       if (stopped && invoked && entry && requestId)
         await tabRuntime.invoke(entry, 'stop', { requestId }).catch(() => {})
-      if (entry && nativePrepared)
+      if (entry && (nativePrepared || nativeTouched))
         await tabRuntime.invoke(entry, 'close', { requestId }).catch(() => {})
       unsubscribeCancel()
       unsubscribeDisconnect()
@@ -413,9 +431,10 @@ export function createGeminiWebService(deps = {}) {
 
   async function listModels() {
     const config = await getConfig()
-    return config.geminiWebEnabled === true && config.geminiWebReady === true
-      ? [GEMINI_WEB_MODEL]
-      : []
+    if (config.geminiWebEnabled !== true || config.geminiWebReady !== true) return []
+    return Array.isArray(config.geminiWebAccountModels) && config.geminiWebAccountModels.length
+      ? config.geminiWebAccountModels
+      : [GEMINI_WEB_MODEL]
   }
 
   const reservations = () => journal.stateAction((state) => holdsOf(state))

@@ -3,6 +3,15 @@
 这些是有条件的历史经验，当前行为以 [Gemini 契约](../../../../docs/gemini-web.md)和代码为准。
 每次新编译、模型、身份或原生事件改变都需重新核对。
 
+## 2026-12-06：移除 `chrome.debugger` 解决 Gemini Web 模板拒答与后台首帧节流
+
+1. 真机受控 A/B 试验（同账号、同模型 `4 Neon High`、同提示词）证实：只要向 `gemini.google.com` 挂载 `chrome.debugger`（不论后台 `active: false` 还是前台 `active: true`），Google BotGuard/WAA 会把正常请求静默降级为“我只是一个语言模型 / 身为一个语言模型”模板拒答或中途断流（挂载 CDP 0/8 全失败；不挂载 CDP 含手动与扩展零 CDP 提交 8/8 全部返回完整回答，包括 4,090 字 AI 社区调研报告、5,462 字 BTC 暴跌报告与多轮模型切换续聊）。
+2. 全链路改为零 `chrome.debugger` 的公开 DOM/ARIA 操控 + 同源 `batchexecute`（`MaZiqc` / `hNvQHb`）：移除 `src/manifest.json` 的 `"debugger"` 权限与 `cdp-session.mjs`，由 `page-driver.mjs` + `dom-driver.mjs` 统一完成模型/思考档位菜单点击、`execCommand('insertText')`、单次 Send 点击、DOM 稳定判定与 `hNvQHb` 权威 ID/Markdown 回填。
+3. 后台首帧与状态识别两个实测坑点：
+   - 无 `Emulation.setFocusEmulationEnabled` 时，Chromium/Brave 会挂起从未可见的后台新 tab 的 `requestAnimationFrame` 与 WebChannel/WAA 刷出；新 tab 需设 `autoDiscardable: false`，并在发送后未刷出时于窗口内短暂激活该 tab（不抢占系统窗口焦点）至会话刷出后立即切回原 tab。若浏览器整个窗口被其他桌面应用完全遮挡，macOS 窗口遮挡节流仍会延迟首帧。
+   - `extractGeminiDomResponse` 只读取 `message-content .markdown` / `message-content` / `.model-response-text`，绝不回退抓取整个 `model-response`（避免把“Searching the web”误判为正文），且只以可见 Stop / `Answer now` 按钮判定 `generating`（不要匹配页面常驻的 loading/spinner 节点，否则生成结束后无法收口）。
+来源：[Gemini 契约](../../../../docs/gemini-web.md#automatic-compatibility-for-identifier-changes)。
+
 ## 2026-11-21 晚间：Closure 原型别名漂移、`=>\n` 断行与 `structuredContent` `nodeType` 枚举整体 +1 移位
 
 1. 同日晚间 Google 推出新构建（公开 `en_US.t2_00FiRTFM.2018.O` 及对应登录态更新）后，`structural-core` 自动发现暴露出 4 处耦合假设：

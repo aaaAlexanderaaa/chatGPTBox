@@ -112,9 +112,9 @@ export const WEB_ENGINE_DEFINITIONS = Object.freeze([
       [Op.RecoverRun]: operation('exact-server-turn-read/1'),
     },
     execution: { concurrencyScope: 'engine', maxConcurrent: GEMINI_WEB_MAX_CONCURRENT },
-    resultFormats: ['safe-html'],
+    resultFormats: ['markdown', 'safe-html'],
     cancellationGuarantee: 'request-only',
-    modelPolicy: 'page-selection-with-default',
+    modelPolicy: 'account-catalog',
     extensionOperations: [],
   },
 ])
