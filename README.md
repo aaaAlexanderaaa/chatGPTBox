@@ -233,6 +233,8 @@ configuration exports and diagnostic captures private when they contain credenti
 
 ### Unreleased
 
+### v5.0.0
+
 - Rewrote Gemini Web integration to a zero-debugger public DOM/ARIA + same-origin `batchexecute` (`MaZiqc` / `hNvQHb`) driver, retiring Closure AST / `structural-core` sniffing and removing `chrome.debugger` (preventing Google BotGuard from degrading automated replies into canned "language model" refusals). Adds automatic account model detection (`Auto`, `4 Hydrogen`, `4 Neon`, `4 Carbon`), pure-DOM model and thinking-effort switching (`low` / `medium` / `high`), background-tab wake flushing, clean Markdown output, one-click recovery, per-run release, account rebind, and idle-tab cleanup.
 - Updated ChatGPT Web runtime discovery (`codex-webview` rspack profile and wider module inspection) and extended `Lock default model on chatgpt.com` to support the 2026 unified model picker (standard tiers, Thinking Power slider, and Instant lane fallback), with identity, cancellation, and single-send checks retained. The standalone ChatGPT proxy initializes translated progress and errors itself.
 - Fixed Gemini account-pause recovery and preserved active, edited or changed tabs during cleanup and account rebinding. Releasing a completed run can clear a residual native hold after storage cleanup fails while retaining its verified result.
