@@ -21,6 +21,9 @@ function createChatgptFixture({
           style="view-transition-name: var(--vt-thread-model-switcher)"
           aria-label="Model selector, current model is ${initialModel}">${initialModel}</button>
       </header>
+      <nav>
+        <button type="button">New chat</button>
+      </nav>
       <main>
         ${
           hasTurns
@@ -298,14 +301,13 @@ describe('native ChatGPT model-lock driver & controller', () => {
     )
   })
 
-  it('uses guarded 1-shot ?model= navigation when model is absent from menu on blank new chat, never when draft exists', async () => {
+  it('fails closed without navigating to ?model= when target model is absent from the native menu', async () => {
     const blankFixture = createChatgptFixture({
       initialModel: 'ChatGPT 6.2',
       includeTargetModel: false,
       draftText: '',
     })
     cleanups.push(() => blankFixture.dom.window.close())
-    const navigateBlank = vi.fn()
 
     const c1 = installNativeModelLock({
       doc: blankFixture.doc,
@@ -314,37 +316,16 @@ describe('native ChatGPT model-lock driver & controller', () => {
         chatgptNativeModelLockSource: 'custom',
         chatgptNativeModelLockSlug: 'gpt-6-thinking',
       },
-      navigate: navigateBlank,
-      now: () => 50000,
     })
     cleanups.push(() => c1.dispose())
 
     await vi.waitFor(() => {
-      expect(navigateBlank).toHaveBeenCalledWith('https://chatgpt.com/?model=gpt-6-thinking')
+      expect(blankFixture.getState().modelMenuOpens).toBeGreaterThanOrEqual(1)
     })
-
-    // With an existing draft in the composer, must NEVER navigate away and lose user text.
-    const draftFixture = createChatgptFixture({
-      initialModel: 'ChatGPT 6.2',
-      includeTargetModel: false,
-      draftText: 'Do not lose my draft',
-    })
-    cleanups.push(() => draftFixture.dom.window.close())
-    const navigateDraft = vi.fn()
-
-    const c2 = installNativeModelLock({
-      doc: draftFixture.doc,
-      config: {
-        chatgptNativeModelLockEnabled: true,
-        chatgptNativeModelLockSource: 'custom',
-        chatgptNativeModelLockSlug: 'gpt-6-thinking',
-      },
-      navigate: navigateDraft,
-    })
-    cleanups.push(() => c2.dispose())
-
-    await new Promise((r) => setTimeout(r, 80))
-    expect(navigateDraft).not.toHaveBeenCalled()
+    expect(blankFixture.doc.location.href).toBe('https://chatgpt.com/')
+    expect(
+      blankFixture.doc.querySelector('[data-chatgptbox-model-lock-trigger]').dataset.status,
+    ).not.toBe('locked')
   })
 
   it('pauses on trusted manual picker interaction and allows 1-click re-lock', async () => {
@@ -394,6 +375,8 @@ function createUnified2026Fixture({
   initialStop = 1,
   withPointerDots = false,
   sameModelSnapBack = false,
+  staleTriggerAttrWhileOpen = false,
+  permanentSnapBack = false,
 } = {}) {
   const familySpecs = {
     Latest: {
@@ -448,6 +431,9 @@ function createUnified2026Fixture({
           <div role="menuitemradio">In one list</div>
         </div>
       </div>
+      <nav>
+        <button type="button">New chat</button>
+      </nav>
       <main>
         <form>
           <div data-composer-body>
@@ -485,7 +471,9 @@ function createUnified2026Fixture({
   const syncTrigger = () => {
     const spec = currentSpec()
     const stop = currentStop()
-    trigger.setAttribute('data-selected-reasoning-effort', stop.effort)
+    if (!menuEl || !staleTriggerAttrWhileOpen) {
+      trigger.setAttribute('data-selected-reasoning-effort', stop.effort)
+    }
     if (menuEl) {
       trigger.textContent = 'Thinking effort'
     } else {
@@ -653,7 +641,7 @@ function createUnified2026Fixture({
     // changing effort within the same thinking lane (stops 1..3 -> stops 1..3) snaps back
     // unless the user crossed the Instant lane boundary (stop 0).
     const isThinkingStop = (idx) => idx >= 1 && idx <= 3
-    if (cancel) {
+    if (cancel || permanentSnapBack) {
       stopIndex = menuOpenedAtStop
       committedStopIndex = menuOpenedAtStop
     } else if (
@@ -883,6 +871,21 @@ describe('native ChatGPT 2026 unified composer picker driver', () => {
       expect(pill.dataset.status).toBe('locked')
       expect(relock.hidden).toBe(true)
     })
+
+    // Clicking ChatGPT 2026's sidebar `<button>New chat</button>` resets manual override and re-locks.
+    for (const [, handler] of bindings.mock.calls.filter(([t]) => t === 'pointerdown')) {
+      handler({ isTrusted: true, target: fixture.trigger })
+    }
+    expect(pill.dataset.status).toBe('manual-override')
+
+    const newChatBtn = fixture.doc.querySelector('nav button')
+    for (const [, handler] of bindings.mock.calls.filter(([t]) => t === 'click')) {
+      handler({ isTrusted: true, target: newChatBtn })
+    }
+    await vi.waitFor(() => {
+      expect(pill.dataset.status).toBe('locked')
+      expect(relock.hidden).toBe(true)
+    })
   })
 
   it('commits via sliderRow Arrow keys + Enter even when synthetic PointerEvents and inner slider preview cannot commit', async () => {
@@ -947,5 +950,185 @@ describe('native ChatGPT 2026 unified composer picker driver', () => {
         'locked',
       )
     })
+  })
+
+  it('uses live open-menu status over stale trigger attribute during slider preview (never overshoots to Pro)', async () => {
+    const fromMedium = createUnified2026Fixture({
+      initialFamily: 'GPT-6',
+      initialStop: 1,
+      staleTriggerAttrWhileOpen: true,
+    })
+    cleanups.push(() => fromMedium.dom.window.close())
+
+    const c1 = installNativeModelLock({
+      doc: fromMedium.doc,
+      config: {
+        chatgptNativeModelLockEnabled: true,
+        chatgptNativeModelLockSource: 'custom',
+        chatgptNativeModelLockSlug: 'gpt-6-thinking',
+        chatgptNativeModelLockEffort: 'xhigh',
+      },
+    })
+    cleanups.push(() => c1.dispose())
+
+    await vi.waitFor(() => {
+      expect(fromMedium.getState()).toMatchObject({
+        family: 'GPT-6',
+        stopIndex: 3,
+        stopLabel: 'Extra High',
+        effortAttr: 'max',
+        menuOpen: false,
+      })
+      expect(
+        fromMedium.doc.querySelector('[data-chatgptbox-model-lock-trigger]').dataset.status,
+      ).toBe('locked')
+    })
+
+    // Also verify starting from Instant (`data-selected-reasoning-effort="none"`) when attribute stays stale while open.
+    const fromInstant = createUnified2026Fixture({
+      initialFamily: 'GPT-6',
+      initialStop: 0,
+      staleTriggerAttrWhileOpen: true,
+    })
+    cleanups.push(() => fromInstant.dom.window.close())
+
+    const c2 = installNativeModelLock({
+      doc: fromInstant.doc,
+      config: {
+        chatgptNativeModelLockEnabled: true,
+        chatgptNativeModelLockSource: 'custom',
+        chatgptNativeModelLockSlug: 'gpt-6-thinking',
+        chatgptNativeModelLockEffort: 'xhigh',
+      },
+    })
+    cleanups.push(() => c2.dispose())
+
+    await vi.waitFor(() => {
+      expect(fromInstant.getState()).toMatchObject({
+        family: 'GPT-6',
+        stopIndex: 3,
+        stopLabel: 'Extra High',
+        effortAttr: 'max',
+        menuOpen: false,
+      })
+      expect(
+        fromInstant.doc.querySelector('[data-chatgptbox-model-lock-trigger]').dataset.status,
+      ).toBe('locked')
+    })
+  })
+
+  it('fails closed instead of reporting locked when ChatGPT permanently snaps back effort changes', async () => {
+    const fixture = createUnified2026Fixture({
+      initialFamily: 'GPT-6',
+      initialStop: 1,
+      permanentSnapBack: true,
+    })
+    cleanups.push(() => fixture.dom.window.close())
+
+    const controller = installNativeModelLock({
+      doc: fixture.doc,
+      config: {
+        chatgptNativeModelLockEnabled: true,
+        chatgptNativeModelLockSource: 'custom',
+        chatgptNativeModelLockSlug: 'gpt-6-thinking',
+        chatgptNativeModelLockEffort: 'xhigh',
+      },
+    })
+    cleanups.push(() => controller.dispose())
+
+    await vi.waitFor(() => {
+      expect(fixture.getState().menuOpens).toBeGreaterThanOrEqual(1)
+      expect(fixture.getState().menuOpen).toBe(false)
+    })
+    expect(fixture.getState().stopIndex).toBe(1)
+    expect(
+      fixture.doc.querySelector('[data-chatgptbox-model-lock-trigger]').dataset.status,
+    ).not.toBe('locked')
+  })
+
+  it('preserves existing thinking effort when custom effort is Model default, while moving Instant into Thinking', async () => {
+    const keepExtraHigh = createUnified2026Fixture({
+      initialFamily: 'Latest',
+      initialStop: 3,
+    })
+    cleanups.push(() => keepExtraHigh.dom.window.close())
+    const cKeep = installNativeModelLock({
+      doc: keepExtraHigh.doc,
+      config: {
+        chatgptNativeModelLockEnabled: true,
+        chatgptNativeModelLockSource: 'custom',
+        chatgptNativeModelLockSlug: 'gpt-6-thinking',
+        chatgptNativeModelLockEffort: '',
+      },
+    })
+    cleanups.push(() => cKeep.dispose())
+
+    await vi.waitFor(() => {
+      expect(keepExtraHigh.getState()).toMatchObject({
+        family: 'GPT-6',
+        stopIndex: 3,
+        stopLabel: 'Extra High',
+        menuOpen: false,
+      })
+      expect(
+        keepExtraHigh.doc.querySelector('[data-chatgptbox-model-lock-trigger]').dataset.status,
+      ).toBe('locked')
+    })
+
+    const fromInstant = createUnified2026Fixture({
+      initialFamily: 'Latest',
+      initialStop: 0,
+    })
+    cleanups.push(() => fromInstant.dom.window.close())
+    const cFromInstant = installNativeModelLock({
+      doc: fromInstant.doc,
+      config: {
+        chatgptNativeModelLockEnabled: true,
+        chatgptNativeModelLockSource: 'custom',
+        chatgptNativeModelLockSlug: 'gpt-6-thinking',
+        chatgptNativeModelLockEffort: '',
+      },
+    })
+    cleanups.push(() => cFromInstant.dispose())
+
+    await vi.waitFor(() => {
+      expect(fromInstant.getState()).toMatchObject({
+        family: 'GPT-6',
+        stopIndex: 1,
+        stopLabel: 'Medium',
+        menuOpen: false,
+      })
+      expect(
+        fromInstant.doc.querySelector('[data-chatgptbox-model-lock-trigger]').dataset.status,
+      ).toBe('locked')
+    })
+  })
+
+  it('immediately yields to trusted user click even while an apply cycle is still in flight', async () => {
+    const fixture = createUnified2026Fixture({ initialFamily: 'Latest', initialStop: 1 })
+    cleanups.push(() => fixture.dom.window.close())
+
+    const bindings = vi.spyOn(fixture.doc, 'addEventListener')
+    const controller = installNativeModelLock({
+      doc: fixture.doc,
+      config: {
+        chatgptNativeModelLockEnabled: true,
+        chatgptNativeModelLockSource: 'custom',
+        chatgptNativeModelLockSlug: 'gpt-6-thinking',
+        chatgptNativeModelLockEffort: 'xhigh',
+      },
+    })
+    cleanups.push(() => controller.dispose())
+
+    // Fire a trusted user pointerdown immediately while evaluateAndApply is running asynchronously.
+    for (const [, handler] of bindings.mock.calls.filter(([t]) => t === 'pointerdown')) {
+      handler({ isTrusted: true, target: fixture.trigger })
+    }
+
+    const pill = fixture.doc.querySelector('[data-chatgptbox-model-lock-trigger]')
+    expect(pill.dataset.status).toBe('manual-override')
+
+    await new Promise((r) => setTimeout(r, 120))
+    expect(pill.dataset.status).toBe('manual-override')
   })
 })

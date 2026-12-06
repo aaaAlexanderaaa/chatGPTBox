@@ -2,10 +2,7 @@ import {
   CHATGPT_WEB_DEFAULT_MODEL_SLUG,
   CHATGPT_WEB_DEFAULT_THINKING_EFFORT,
 } from '../config/limits.mjs'
-import {
-  CHATGPT_WEB_CHAT_SLUGS,
-  CHATGPT_WEB_MODEL_LABELS,
-} from '../config/chatgpt-web-models.mjs'
+import { CHATGPT_WEB_CHAT_SLUGS, CHATGPT_WEB_MODEL_LABELS } from '../config/chatgpt-web-models.mjs'
 import {
   nativeChatgptConfig,
   normalizeNativeModelLockEffort,
@@ -19,9 +16,6 @@ import {
   thinkingEffortsForChatgptWebModel,
 } from '../services/clients/chatgpt-web/thinking.mjs'
 import { isNativeChatgptPage, isNativeChatgptUrl } from './editor.mjs'
-
-export const MODEL_LOCK_URL_ATTEMPT_KEY = 'chatgptbox:native-model-lock-url-attempt'
-export const MODEL_LOCK_URL_ATTEMPT_TTL_MS = 15000
 
 const KNOWN_MODEL_LABEL_BY_SLUG = CHATGPT_WEB_MODEL_LABELS
 
@@ -202,9 +196,7 @@ export function parseModelIdentity(textOrSlug) {
   const raw = normalizeSearchText(textOrSlug)
   if (!raw) return null
   // Detect GPT-family major(.minor) version, e.g. "gpt-6-thinking", "ChatGPT 6.2", "GPT-6.2 Thinking".
-  const gptMatch = raw.match(
-    /(?:^|\b)(?:chat)?gpt[\s-]*(\d+)(?:(?:\.|-|\s+)(\d+))?(?=$|\b|\s|-)/i,
-  )
+  const gptMatch = raw.match(/(?:^|\b)(?:chat)?gpt[\s-]*(\d+)(?:(?:\.|-|\s+)(\d+))?(?=$|\b|\s|-)/i)
   const bareVersionMatch = !gptMatch
     ? raw.match(/^(?:version\s*)?(\d+)(?:\.(\d+))?(?=$|\s|-)/)
     : null
@@ -213,9 +205,7 @@ export function parseModelIdentity(textOrSlug) {
   const major = match[1]
   const minor = match[2] || ''
   const hasThinkingMini =
-    /\bt[\s-]*mini\b/.test(raw) ||
-    /\bthinking[\s-]*mini\b/.test(raw) ||
-    /思考[\s-]*mini/.test(raw)
+    /\bt[\s-]*mini\b/.test(raw) || /\bthinking[\s-]*mini\b/.test(raw) || /思考[\s-]*mini/.test(raw)
   const hasMini = !hasThinkingMini && /\bmini\b/.test(raw)
   const hasThinking =
     !hasThinkingMini && (/\bthinking\b/.test(raw) || /\breasoning\b/.test(raw) || /思考/.test(raw))
@@ -229,9 +219,7 @@ export function parseModelIdentity(textOrSlug) {
   else if (hasPro) lane = 'pro'
   else if (hasThinking) lane = 'thinking'
   else if (hasInstant) lane = 'instant'
-  const workSubmodel = hasWork
-    ? raw.match(/\b(astra|sol|luna|terra)\b/)?.[1] || ''
-    : ''
+  const workSubmodel = hasWork ? raw.match(/\b(astra|sol|luna|terra)\b/)?.[1] || '' : ''
   return { family: 'gpt', major, minor, lane, workSubmodel }
 }
 
@@ -241,7 +229,9 @@ export function extractModelLabelFromTrigger(ariaLabel, textContent) {
   if (englishMatch?.[1]) return englishMatch[1].trim()
   const zhMatch = aria.match(/(?:当前模型(?:为|是)|目前模型(?:為|是))[:：\s]*(.+)$/)
   if (zhMatch?.[1]) return zhMatch[1].trim()
-  return String(textContent || '').replace(/\s+/g, ' ').trim()
+  return String(textContent || '')
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
 export function matchesModelLabel(observedText, targetSlug, catalogMeta = null) {
@@ -331,7 +321,9 @@ export function matchesModelFamilyLabel(observedText, targetSlug) {
 }
 
 export function parseReasoningEffortAttribute(attrValue) {
-  const normalized = String(attrValue || '').trim().toLowerCase()
+  const normalized = String(attrValue || '')
+    .trim()
+    .toLowerCase()
   switch (normalized) {
     case 'none':
     case 'instant':
@@ -375,7 +367,13 @@ const EFFORT_MATCHERS = [
   },
   {
     effort: 'standard',
-    patterns: [/\bstandard\b/, /\bmedium\b/, /\bbalanced\b/, /\bnormal\b/, /标准|標準|中等|常规|常規/],
+    patterns: [
+      /\bstandard\b/,
+      /\bmedium\b/,
+      /\bbalanced\b/,
+      /\bnormal\b/,
+      /标准|標準|中等|常规|常規/,
+    ],
   },
   {
     effort: 'min',
@@ -434,70 +432,4 @@ export function matchesEffort(observedEffort, targetEffectiveEffort, targetSlug 
     if (isMaxPair) return true
   }
   return false
-}
-
-export function buildModelParamUrl(href, targetSlug) {
-  const slug = normalizeNativeModelLockSlug(targetSlug)
-  if (!slug) return null
-  let url
-  try {
-    url = new URL(href)
-  } catch {
-    return null
-  }
-  if (!isNewChatgptChatUrl(url.toString())) return null
-  url.searchParams.set('model', slug)
-  return url.toString()
-}
-
-export function canAttemptUrlModelFallback({
-  href,
-  targetSlug,
-  hasTurns = false,
-  draftText = '',
-  lastAttempt = null,
-  now = Date.now(),
-}) {
-  const slug = normalizeNativeModelLockSlug(targetSlug)
-  if (!slug || hasTurns || String(draftText || '').trim().length > 0) return false
-  if (!isNewChatgptChatUrl(href)) return false
-  try {
-    const url = new URL(href)
-    if (url.searchParams.get('model') === slug) return false
-  } catch {
-    return false
-  }
-  if (
-    lastAttempt &&
-    lastAttempt.slug === slug &&
-    typeof lastAttempt.at === 'number' &&
-    now - lastAttempt.at < MODEL_LOCK_URL_ATTEMPT_TTL_MS
-  ) {
-    return false
-  }
-  return true
-}
-
-export function readUrlModelAttempt(storage) {
-  if (!storage) return null
-  try {
-    const raw = storage.getItem(MODEL_LOCK_URL_ATTEMPT_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw)
-    if (parsed && typeof parsed.slug === 'string' && typeof parsed.at === 'number') {
-      return parsed
-    }
-  } catch {
-    /* ignore storage errors */
-  }
-  return null
-}
-
-export function writeUrlModelAttempt(storage, slug, now = Date.now()) {
-  if (!storage) return
-  try {
-    storage.setItem(MODEL_LOCK_URL_ATTEMPT_KEY, JSON.stringify({ slug, at: now }))
-  } catch {
-    /* ignore storage errors */
-  }
 }

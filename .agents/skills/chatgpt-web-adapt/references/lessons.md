@@ -5,6 +5,20 @@
 37 条用户交互。原文和工具输出只用于本机分析，不随 skill 保存。
 历史中的操作许可不授权未来任务；以下版本事实需要在下一次适配时重新核实。
 
+## 2026-12-06：ChatGPT 2026 统一选择器下 `/?model=` 会锁死 Medium，需纯原生 UI 驱动
+
+在 Brave 实测确认，ChatGPT 2026 统一模型选择器会将 `https://chatgpt.com/?model=gpt-6-thinking` 视为固定 URL 覆盖：页面初始化为 `{ slug: "gpt-6-thinking", thinkingEffort: null, versionId: "6" }`（显示 `6 Medium`），此后无论手动拖动/按键操作 Power slider，还是直接调用 React 的 `onModelChange({ slug: "gpt-6-thinking", thinkingEffort: "max", versionId: "6" })`，都会立刻弹回 `6 Medium`。而正常加载干净的 `https://chatgpt.com/`（不带 `?model=`）时，直接通过原生统一选择器即可稳定切到 `6 Extra High`（`thinkingEffort: "max"`）并保留手动切换能力。
+
+同步定位并修复了四处驱动与状态机边界：
+1. 移除 `model-lock-early.mjs`（`native-chatgpt-model-early.js`）与 `model-lock-controller.mjs` 的 `?model=` 跳转回退，并在 [native-model-lock-activation.mjs](../../../../src/background/native-model-lock-activation.mjs) 启动时主动注销历史残留的 `chatgptbox-native-model-lock` 持久化 MV3 动态脚本。
+2. [unified-model-picker.mjs](../../../../src/native-chatgpt/unified-model-picker.mjs) 在菜单打开期间（`preferLiveText: true`）优先读取实时菜单头与 `[role="status"]`，避免触发按钮上滞后的 `data-selected-reasoning-effort` 导致滑块越界到 `Pro` 后回退；`Enter` 确认关闭后必须重新核验闭合状态，回弹时明确返回 `effort_not_confirmed` 而不是误报成功；`Model default` 在已处思考档时不再强行降回 `Medium`。
+3. [page-model-driver.mjs](../../../../src/native-chatgpt/page-model-driver.mjs) 的 `closeRadixMenu` 在成功路径（`preferToggleClose`）优先外部点击/再次点击触发器关闭，避免误发 `Escape` 触发 `onCancelPower`；`isNewChatNavigationTrigger` 兼容 2026 侧边栏 `<button>New chat</button>`（无 `href` / `data-testid`）。
+4. [model-lock-controller.mjs](../../../../src/native-chatgpt/model-lock-controller.mjs) 移除 `pointerdown`/`keydown` 上的 `!running` 限制并在 `click` 监听 `New chat`，确保运行中也能立刻响应用户的真实手动切换。
+
+来源：[统一选择器驱动](../../../../src/native-chatgpt/unified-model-picker.mjs)、
+[模型锁定控制器](../../../../src/native-chatgpt/model-lock-controller.mjs)、
+[驱动回归测试](../../../../tests/native-model-lock-driver.test.mjs)。
+
 ## 2026-12-05：请求画像导出名被压缩与 auth/fetch 模块迁移
 
 MCP 连续在发送前返回 `CHATGPT_WEB_RUNTIME_UNSUPPORTED`（`dispatched: false`），本机只读 `GET /chatgpt/projects` 同等复现（503，耗时约 13.7s）。核对官网公开启动资源 `633146.53d63a0252.js` 及同批 31 份 chunk 中静态提取的 8,539 个模块后确认：

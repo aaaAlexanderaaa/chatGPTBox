@@ -1,19 +1,16 @@
 // Runtime controller for locking ChatGPT's default model and thinking effort on new chats.
-import { editorText, isNativeChatgptPage, nativeChatgptEditor } from './editor.mjs'
+import { isNativeChatgptPage, nativeChatgptEditor } from './editor.mjs'
 import { getOrCreateNativeEnhancementDock } from './enhancement-dock.mjs'
 import {
-  buildModelParamUrl,
-  canAttemptUrlModelFallback,
   isExistingChatgptConversationUrl,
   isNewChatgptChatUrl,
   matchesEffort,
   matchesModelLabel,
-  readUrlModelAttempt,
   resolveEffectiveModelLock,
-  writeUrlModelAttempt,
 } from './model-lock-policy.mjs'
 import { createNativeModelLockUi } from './model-lock-ui.mjs'
 import {
+  hasExistingConversationTurns,
   isNewChatNavigationTrigger,
   isUserInteractingWithNativePicker,
   observePageModelState,
@@ -29,8 +26,6 @@ export function installNativeModelLock({
   t = (s) => s,
   onUpdateConfig,
   onOpenSettings,
-  navigate = (url) => doc.defaultView.location.assign(url),
-  now = () => Date.now(),
 }) {
   if (!isNativeChatgptPage(doc)) {
     return {
@@ -217,6 +212,7 @@ export function installNativeModelLock({
     try {
       let modelConfirmed = modelMatch === 'exact'
       let effortConfirmed = !resolved.supportsThinkingEffort || !resolved.effectiveEffort
+      let effortAttempted = false
       let failureMessage = ''
 
       if (!modelConfirmed) {
@@ -224,11 +220,13 @@ export function installNativeModelLock({
           editor,
           targetEffort: resolved.supportsThinkingEffort ? resolved.effectiveEffort : null,
         })
-        if (stopped || activeSession !== sessionId || manualOverrideSession === activeSession) return
+        if (stopped || activeSession !== sessionId || manualOverrideSession === activeSession)
+          return
         if (modelResult.ok) {
           modelConfirmed = true
           if (modelResult.effortApplied) {
             effortConfirmed = true
+            effortAttempted = true
             if (resolved.supportsThinkingEffort && resolved.effectiveEffort) {
               confirmedEffortForSession = {
                 sessionId: activeSession,
@@ -237,29 +235,18 @@ export function installNativeModelLock({
               }
             }
           }
-        } else if (modelResult.reason === 'effort_not_in_menu') {
-          modelConfirmed = true
-          failureMessage = 'Could not select the locked thinking effort.'
+        } else if (
+          modelResult.reason === 'effort_not_in_menu' ||
+          modelResult.reason === 'effort_not_confirmed' ||
+          modelResult.reason === 'effort_menu_did_not_open'
+        ) {
+          modelConfirmed = Boolean(modelResult.modelSelected)
+          effortAttempted = Boolean(modelResult.effortAttempted)
+          failureMessage =
+            modelResult.reason === 'effort_not_confirmed'
+              ? 'Locked thinking effort could not be confirmed on this page.'
+              : 'Could not select the locked thinking effort.'
         } else if (modelResult.reason === 'model_not_in_menu') {
-          const draft = editor ? editorText(editor) : ''
-          const lastAttempt = readUrlModelAttempt(win.sessionStorage)
-          if (
-            canAttemptUrlModelFallback({
-              href: doc.location.href,
-              targetSlug: resolved.modelSlug,
-              hasTurns: observed.hasTurns,
-              draftText: draft,
-              lastAttempt,
-              now: now(),
-            })
-          ) {
-            const nextUrl = buildModelParamUrl(doc.location.href, resolved.modelSlug)
-            if (nextUrl) {
-              writeUrlModelAttempt(win.sessionStorage, resolved.modelSlug, now())
-              navigate(nextUrl)
-              return
-            }
-          }
           failureMessage = 'Locked model was not found in the ChatGPT model menu.'
         } else {
           failureMessage = 'Waiting for ChatGPT model selector…'
@@ -268,7 +255,7 @@ export function installNativeModelLock({
 
       if (stopped || activeSession !== sessionId || manualOverrideSession === activeSession) return
 
-      if (modelConfirmed && !effortConfirmed) {
+      if (modelConfirmed && !effortConfirmed && !effortAttempted) {
         const refreshed = observePageModelState(doc, nativeChatgptEditor(doc))
         const alreadyOk =
           !refreshed.effortAmbiguous &&
@@ -295,13 +282,20 @@ export function installNativeModelLock({
             failureMessage =
               effortResult.reason === 'effort_picker_not_found'
                 ? 'Thinking effort control was not found for this model.'
+                : effortResult.reason === 'effort_not_confirmed'
+                ? 'Locked thinking effort could not be confirmed on this page.'
                 : 'Could not select the locked thinking effort.'
           }
         }
       }
 
+      if (stopped || activeSession !== sessionId || manualOverrideSession === activeSession) return
+
       const finalObserved = observePageModelState(doc, nativeChatgptEditor(doc))
       const finalModelMatch = matchesModelLabel(finalObserved.modelLabel, resolved.modelSlug)
+      const finalModelOk =
+        finalModelMatch === 'exact' ||
+        (modelConfirmed && (finalModelMatch === 'ambiguous' || !finalObserved.modelLabel))
       const finalEffortOk =
         !resolved.supportsThinkingEffort ||
         !resolved.effectiveEffort ||
@@ -322,7 +316,7 @@ export function installNativeModelLock({
         observedEffortLabel: finalObserved.effortLabel,
       }
 
-      if ((finalModelMatch === 'exact' || modelConfirmed) && finalEffortOk) {
+      if (finalModelOk && finalEffortOk) {
         clearRetryTimer()
         state = { ...state, status: 'locked', message: '' }
       } else if (attemptsForSession < RETRY_DELAYS_MS.length) {
@@ -333,7 +327,8 @@ export function installNativeModelLock({
           ...state,
           status: 'unavailable',
           message:
-            failureMessage || 'Could not confirm the locked model on this page. Try Retry or update the target.',
+            failureMessage ||
+            'Could not confirm the locked model on this page. Try Retry or update the target.',
         }
       }
       emitUi()
@@ -342,7 +337,8 @@ export function installNativeModelLock({
         state = {
           ...state,
           status: 'unavailable',
-          message: 'Could not confirm the locked model on this page. Try Retry or update the target.',
+          message:
+            'Could not confirm the locked model on this page. Try Retry or update the target.',
         }
         emitUi()
       }
@@ -388,36 +384,51 @@ export function installNativeModelLock({
     onOpenSettings,
   })
 
+  const triggerNewChatReset = () => {
+    resetForNewChatSession()
+    win.setTimeout(() => {
+      if (!stopped) scheduleRefresh()
+    }, 150)
+  }
+
   const onPointerDown = (event) => {
     if (!event.isTrusted) return
     if (isNewChatNavigationTrigger(event.target)) {
-      resetForNewChatSession()
-      win.setTimeout(() => {
-        if (!stopped) scheduleRefresh()
-      }, 150)
+      triggerNewChatReset()
       return
     }
     if (
-      !running &&
+      resolveEffectiveModelLock(currentConfig).enabled &&
       isNewChatgptChatUrl(doc.location.href) &&
+      !hasExistingConversationTurns(doc) &&
       isUserInteractingWithNativePicker(event.target, doc, nativeChatgptEditor(doc))
     ) {
       manualOverrideSession = sessionId
+      rerunRequested = false
       clearRetryTimer()
       state = { ...state, status: 'manual-override', message: '' }
       emitUi()
     }
   }
 
+  const onClick = (event) => {
+    if (!event.isTrusted) return
+    if (isNewChatNavigationTrigger(event.target)) {
+      triggerNewChatReset()
+    }
+  }
+
   const onKeyDown = (event) => {
     if (!event.isTrusted) return
     if (
-      !running &&
       (event.key === 'Enter' || event.key === ' ') &&
+      resolveEffectiveModelLock(currentConfig).enabled &&
       isNewChatgptChatUrl(doc.location.href) &&
+      !hasExistingConversationTurns(doc) &&
       isUserInteractingWithNativePicker(event.target, doc, nativeChatgptEditor(doc))
     ) {
       manualOverrideSession = sessionId
+      rerunRequested = false
       clearRetryTimer()
       state = { ...state, status: 'manual-override', message: '' }
       emitUi()
@@ -461,6 +472,7 @@ export function installNativeModelLock({
   }
 
   doc.addEventListener('pointerdown', onPointerDown, true)
+  doc.addEventListener('click', onClick, true)
   doc.addEventListener('keydown', onKeyDown, true)
   doc.addEventListener('compositionstart', onComposition, true)
   doc.addEventListener('compositionend', onComposition, true)
@@ -501,6 +513,7 @@ export function installNativeModelLock({
       }
       observer.disconnect()
       doc.removeEventListener('pointerdown', onPointerDown, true)
+      doc.removeEventListener('click', onClick, true)
       doc.removeEventListener('keydown', onKeyDown, true)
       doc.removeEventListener('compositionstart', onComposition, true)
       doc.removeEventListener('compositionend', onComposition, true)

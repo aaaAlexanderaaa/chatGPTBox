@@ -188,8 +188,8 @@ export const nativeChatgptMessages = {
     'This model does not use a thinking effort selector.': '该模型没有独立的思考强度选项。',
     'Chat thinking models apply xhigh as max (Extra High).':
       'Chat 思考模型会将 xhigh 对应为官网最高档 max（深入 / Extra High）。',
-    'Uses ChatGPT’s own model selector and URL parameter without altering page network requests. Manual switches in a draft are respected until the next new chat.':
-      '通过官网原生模型选择器与 URL 参数生效，不修改页面网络请求。当前草稿中手动切换模型后不会强行改回，下次新建会话再自动锁定。',
+    'Uses ChatGPT’s own model selector without altering page network requests or reloading the page. Manual switches in a draft are respected until the next new chat.':
+      '直接通过官网原生模型选择器生效，不修改页面网络请求，也不会刷新或改写页面链接。当前草稿中手动切换模型后不会强行改回，下次新建会话再自动锁定。',
     'Model lock off': '模型锁定已关闭',
     Locking: '锁定中',
     Manual: '已手动切换',
@@ -220,8 +220,7 @@ export const nativeChatgptMessages = {
     'Locked thinking effort could not be confirmed on this page.':
       '未能确认当前页面的思考强度已切到目标档位。',
     'Waiting for ChatGPT model selector…': '正在等待 ChatGPT 模型选择器加载…',
-    'Thinking effort control was not found for this model.':
-      '当前模型未找到思考强度选择器。',
+    'Thinking effort control was not found for this model.': '当前模型未找到思考强度选择器。',
     'Could not select the locked thinking effort.': '未能选中目标思考强度档位。',
   },
   zhHant: {
@@ -382,8 +381,8 @@ export const nativeChatgptMessages = {
     'This model does not use a thinking effort selector.': '此模型沒有獨立的思考強度選項。',
     'Chat thinking models apply xhigh as max (Extra High).':
       'Chat 思考模型會將 xhigh 對應為官網最高檔 max（深入 / Extra High）。',
-    'Uses ChatGPT’s own model selector and URL parameter without altering page network requests. Manual switches in a draft are respected until the next new chat.':
-      '透過官網原生模型選擇器與 URL 參數生效，不修改頁面網路請求。目前草稿中手動切換模型後不會強行改回，下次新建對話再自動鎖定。',
+    'Uses ChatGPT’s own model selector without altering page network requests or reloading the page. Manual switches in a draft are respected until the next new chat.':
+      '直接透過官網原生模型選擇器生效，不修改頁面網路請求，也不會重新整理或改寫頁面連結。目前草稿中手動切換模型後不會強行改回，下次新建對話再自動鎖定。',
     'Model lock off': '模型鎖定已關閉',
     Locking: '鎖定中',
     Manual: '已手動切換',
@@ -414,8 +413,7 @@ export const nativeChatgptMessages = {
     'Locked thinking effort could not be confirmed on this page.':
       '未能確認目前頁面的思考強度已切至目標檔位。',
     'Waiting for ChatGPT model selector…': '正在等待 ChatGPT 模型選擇器載入…',
-    'Thinking effort control was not found for this model.':
-      '目前模型找不到思考強度選擇器。',
+    'Thinking effort control was not found for this model.': '目前模型找不到思考強度選擇器。',
     'Could not select the locked thinking effort.': '未能選取目標思考強度檔位。',
   },
 }

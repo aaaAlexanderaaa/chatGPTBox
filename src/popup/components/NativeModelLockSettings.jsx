@@ -203,7 +203,7 @@ export function NativeModelLockSettings({ config, updateConfig }) {
 
           <p className="text-xs text-muted-foreground">
             {t(
-              'Uses ChatGPT’s own model selector and URL parameter without altering page network requests. Manual switches in a draft are respected until the next new chat.',
+              'Uses ChatGPT’s own model selector without altering page network requests or reloading the page. Manual switches in a draft are respected until the next new chat.',
             )}
           </p>
         </div>

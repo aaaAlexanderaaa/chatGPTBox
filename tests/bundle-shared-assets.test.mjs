@@ -48,7 +48,7 @@ describe('production bundle sharing invariants', () => {
     }
   })
 
-  it('keeps native paste and model-lock early scripts opt-in dynamically registered, never statically injected', () => {
+  it('keeps native paste opt-in dynamically registered and never injects or registers model-lock early URL script', () => {
     for (const file of ['src/manifest.json', 'src/manifest.v2.json']) {
       const scripts = JSON.parse(read(file)).content_scripts
       expect(scripts.some((entry) => entry.js.includes('native-chatgpt-early.js'))).toBe(false)
@@ -61,9 +61,10 @@ describe('production bundle sharing invariants', () => {
     expect(activation).toContain("js: ['native-chatgpt-early.js']")
     expect(activation).toContain('persistAcrossSessions: true')
     const modelActivation = read('src/background/native-model-lock-activation.mjs')
-    expect(modelActivation).toContain("runAt: 'document_start'")
-    expect(modelActivation).toContain("js: ['native-chatgpt-model-early.js']")
-    expect(modelActivation).toContain('persistAcrossSessions: true')
+    expect(modelActivation).toContain('chatgptbox-native-model-lock')
+    expect(modelActivation).toContain('unregisterContentScripts')
+    expect(modelActivation).not.toMatch(/\bregisterContentScripts\b/)
+    expect(read('build.mjs')).not.toContain('native-chatgpt-model-early')
   })
 
   it('scopes ChatGPT and Grok proxy scripts to their own origins without double-injecting shared.js', () => {

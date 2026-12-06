@@ -1,5 +1,5 @@
 // Shared MV3 dynamic content-script activator used by opt-in document_start
-// native ChatGPT scripts (paste review and model-lock URL hint).
+// native ChatGPT scripts (local paste check).
 // Ensures serialized registration/unregistration and spec reconciliation.
 
 export function createDynamicScriptActivator(browser, { script, enabledKey, onSyncError } = {}) {

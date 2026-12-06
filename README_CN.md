@@ -227,6 +227,9 @@ ChatGPTBox 运行在浏览器中，也可配合本地网关和 MCP 进程使用�
 
 ### 尚未发布
 
+- 修复 ChatGPT 默认模型锁定（`锁定 chatgpt.com 默认模型`）在 2026 统一模型选择器下被锁死在 `6 Medium` 的问题：移除 `document_start` 的 `?model=` URL 注入脚本与 `?model=` 跳转回退（ChatGPT 2026 会把 `/?model=` 视为固定 Medium 覆盖并拒收后续切换），并在扩展启动时主动注销历史残留的 `chatgptbox-native-model-lock` 持久化 MV3 动态脚本。
+- 完善 2026 统一选择器驱动与状态机边界：菜单打开期间优先读取实时菜单头与 `[role="status"]` 避免滞后属性导致滑块越界到 `Pro`，提交后复核闭合状态防止回弹误报已锁定，成功路径避免误发 `Escape` 取消提交，`跟随模型默认` 在已处于思考档位时不强行降回 `Medium`，运行中也可即时让位给用户手动切换，并兼容 2026 侧边栏 `<button>New chat</button>` 重置手动暂停态。
+
 ### v5.0.0
 
 - 重写 Gemini Web 适配为零 `chrome.debugger` 的公开 DOM/ARIA 操控 + 同源 `batchexecute`（`MaZiqc` / `hNvQHb`）方案，下线 Closure AST / `structural-core` 混淆符号嗅探并彻底避免 `chrome.debugger` 触发 Google BotGuard 将正常提问降级为“语言模型”模板拒答；新增账号可用模型自动探测（`Auto`、`4 Hydrogen`、`4 Neon`、`4 Carbon`）、纯 DOM 模型与思考档位切换（`low` / `medium` / `high`）、后台新标签页短暂唤醒刷出、干净 Markdown 输出，以及一键恢复、按运行释放、重新绑定账号与清理空闲标签页。

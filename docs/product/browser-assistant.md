@@ -4,7 +4,7 @@ status: current
 authority: normative
 implementation: partial
 verification_status: partial
-last_reconciled: 2026-12-05
+last_reconciled: 2026-12-06
 ---
 
 # 浏览器助手的产品承诺与心智模型
@@ -377,5 +377,5 @@ ChatGPT-Toolkit 的原生消息标签与绑定经验留给第二批参考，不�
 
 - 在 `Sites → ChatGPT 官网增强` 提供默认关闭的独立开关，可直接跟随 ChatGPTBox 默认的 ChatGPT Web 模型与思考强度，或单独为 `chatgpt.com` 指定模型标识和思考档位（Chat 思考模型的 `xhigh` 按官网规则映射为 `max`）。
 - 仅作用于普通 Chat 新建会话（`https://chatgpt.com/` 且尚无消息），不改写已有 `/c/...` 历史会话；当前新会话中检测到用户主动操作官网模型或思考选择器时暂停本次草稿锁定，下次新建会话再自动恢复。
-- 通过官网原生模型/思考选择器与 `?model=` 参数生效，不修改 `window.fetch` 或页面网络栈；未找到目标模型或思考档位时在胶囊与浮层中明确提示，不静默宣称已锁定。
+- 直接通过官网原生模型与思考选择器生效，不修改 `window.fetch` 或页面网络栈，也不改写 `/?model=` 参数（ChatGPT 2026 会将 `/?model=` 视为固定 Medium 覆盖并锁定后续切换）；未找到目标模型或思考档位时在胶囊与浮层中明确提示，不静默宣称已锁定。
 - 页面内通过共享增强栏（[enhancement-dock.mjs](../../src/native-chatgpt/enhancement-dock.mjs)）挂载模型锁定胶囊与弹出面板，跟随官网浅/深色主题，并与 `Sites` 设置实时同步。

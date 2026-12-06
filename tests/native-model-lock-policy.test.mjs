@@ -9,8 +9,6 @@ import {
 } from '../src/config/native-chatgpt.mjs'
 import { sanitizeImportedConfig } from '../src/config/import-export.mjs'
 import {
-  buildModelParamUrl,
-  canAttemptUrlModelFallback,
   extractModelLabelFromTrigger,
   isExistingChatgptConversationUrl,
   isNewChatgptChatUrl,
@@ -126,45 +124,12 @@ describe('native ChatGPT model-lock config and policy', () => {
     expect(matchesEffort('xhigh', 'max', 'gpt-6.2-astra-wm')).toBe(false)
   })
 
-  it('guards URL scope and 1-shot URL fallback against drafts, existing chats, and loops', () => {
+  it('guards URL scope against existing conversations and proxy pages', () => {
     expect(isNewChatgptChatUrl('https://chatgpt.com/')).toBe(true)
     expect(isNewChatgptChatUrl('https://chatgpt.com/?temporary-chat=true')).toBe(true)
     expect(isNewChatgptChatUrl('https://chatgpt.com/?chatgptbox_proxy=1')).toBe(false)
     expect(isNewChatgptChatUrl('https://chatgpt.com/c/abc')).toBe(false)
     expect(isExistingChatgptConversationUrl('https://chatgpt.com/c/abc')).toBe(true)
-
-    expect(buildModelParamUrl('https://chatgpt.com/?temporary-chat=true', 'gpt-6-thinking')).toBe(
-      'https://chatgpt.com/?temporary-chat=true&model=gpt-6-thinking',
-    )
-
-    expect(
-      canAttemptUrlModelFallback({
-        href: 'https://chatgpt.com/',
-        targetSlug: 'gpt-6-thinking',
-        hasTurns: false,
-        draftText: '',
-        now: 20000,
-      }),
-    ).toBe(true)
-    expect(
-      canAttemptUrlModelFallback({
-        href: 'https://chatgpt.com/',
-        targetSlug: 'gpt-6-thinking',
-        hasTurns: false,
-        draftText: 'already typing',
-        now: 20000,
-      }),
-    ).toBe(false)
-    expect(
-      canAttemptUrlModelFallback({
-        href: 'https://chatgpt.com/',
-        targetSlug: 'gpt-6-thinking',
-        hasTurns: false,
-        draftText: '',
-        lastAttempt: { slug: 'gpt-6-thinking', at: 15000 },
-        now: 20000,
-      }),
-    ).toBe(false)
   })
 
   it('lists account models ahead of fallback models and sanitizes imported config', () => {

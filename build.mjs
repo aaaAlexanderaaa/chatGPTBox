@@ -42,10 +42,6 @@ async function runWebpack(isWithoutKatex, minimal, callback) {
         import: './src/native-chatgpt/early.mjs',
         chunkLoading: false,
       },
-      'native-chatgpt-model-early': {
-        import: './src/native-chatgpt/model-lock-early.mjs',
-        chunkLoading: false,
-      },
       'native-chatgpt-ui': {
         import: './src/native-chatgpt/site-entry.mjs',
         chunkLoading: false,
@@ -300,7 +296,6 @@ async function finishOutput(outputDirSuffix) {
 
   const commonFiles = [
     { src: 'build/native-chatgpt-early.js', dst: 'native-chatgpt-early.js' },
-    { src: 'build/native-chatgpt-model-early.js', dst: 'native-chatgpt-model-early.js' },
     { src: 'build/native-chatgpt-ui.js', dst: 'native-chatgpt-ui.js' },
     { src: 'build/native-chatgpt-ui.css', dst: 'native-chatgpt-ui.css' },
     { src: 'build/genui-charts.js', dst: 'genui-charts.js' },

@@ -233,6 +233,9 @@ configuration exports and diagnostic captures private when they contain credenti
 
 ### Unreleased
 
+- Fixed ChatGPT default model lock (`Lock default model on chatgpt.com`) getting stuck at `6 Medium` on ChatGPT's 2026 unified model picker: retired the `document_start` `?model=` URL seeding script and `?model=` redirect fallback (which ChatGPT 2026 treats as a sticky Medium-only override that rejects later changes), and actively unregister any legacy persisted `chatgptbox-native-model-lock` MV3 script on startup.
+- Hardened the 2026 unified picker driver and state machine: prefer live open-menu status/header text over lagging trigger attributes while stepping the Power slider, fail closed when an effort change snaps back instead of misreporting locked, avoid `Escape` cancellation on successful menu close, preserve the current thinking stop when custom effort is set to `Model default`, yield immediately to trusted user clicks even during an in-flight lock cycle, and recognize 2026's sidebar `<button>New chat</button>` to reset manual overrides.
+
 ### v5.0.0
 
 - Rewrote Gemini Web integration to a zero-debugger public DOM/ARIA + same-origin `batchexecute` (`MaZiqc` / `hNvQHb`) driver, retiring Closure AST / `structural-core` sniffing and removing `chrome.debugger` (preventing Google BotGuard from degrading automated replies into canned "language model" refusals). Adds automatic account model detection (`Auto`, `4 Hydrogen`, `4 Neon`, `4 Carbon`), pure-DOM model and thinking-effort switching (`low` / `medium` / `high`), background-tab wake flushing, clean Markdown output, one-click recovery, per-run release, account rebind, and idle-tab cleanup.

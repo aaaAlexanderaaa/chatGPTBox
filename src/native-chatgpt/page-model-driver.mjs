@@ -140,14 +140,18 @@ export function findModelSwitcherTrigger(doc, editor = null) {
   for (const button of fallbackButtons) {
     if (!isInteractiveElement(button, doc)) continue
     if (button.closest('form')) continue
-    const label = extractModelLabelFromTrigger(button.getAttribute('aria-label'), button.textContent)
+    const label = extractModelLabelFromTrigger(
+      button.getAttribute('aria-label'),
+      button.textContent,
+    )
     if (KNOWN_MODEL_HEADER_RE.test(label)) return button
   }
   return findUnifiedModelPickerTrigger(doc, editor, isInteractiveElement)
 }
 
 export function findThinkingEffortTrigger(doc, editor = null) {
-  const form = editor?.closest?.('form') || doc.querySelector('main form') || doc.querySelector('form')
+  const form =
+    editor?.closest?.('form') || doc.querySelector('main form') || doc.querySelector('form')
   if (!form) return null
 
   const explicit = form.querySelectorAll(
@@ -236,7 +240,10 @@ export function observePageModelState(doc, editor = null, catalogMeta = null) {
     }
   }
   const modelLabel = modelTrigger
-    ? extractModelLabelFromTrigger(modelTrigger.getAttribute('aria-label'), modelTrigger.textContent)
+    ? extractModelLabelFromTrigger(
+        modelTrigger.getAttribute('aria-label'),
+        modelTrigger.textContent,
+      )
     : ''
   const effortTrigger = findThinkingEffortTrigger(doc, editor)
   const effortLabel = effortTrigger
@@ -273,16 +280,27 @@ export function isUserInteractingWithNativePicker(target, doc, editor = null) {
   return false
 }
 
+const NEW_CHAT_LABEL_RE = /^(?:new\s+chat|新聊天|新对话|新對話|新建聊天|新建对话|新建對話)$/i
+
 export function isNewChatNavigationTrigger(target) {
   if (!target?.closest) return false
-  const clickable = target.closest(
+  const direct = target.closest(
     'a[href="/"], button[data-testid="create-new-chat-button"], a[data-testid="create-new-chat-button"]',
   )
-  return Boolean(clickable && !isOwnedByExtension(clickable))
+  if (direct && !isOwnedByExtension(direct)) return true
+  const clickable = target.closest('button, a')
+  if (!clickable || isOwnedByExtension(clickable)) return false
+  if (!clickable.closest('nav, aside, header')) return false
+  const aria = String(clickable.getAttribute('aria-label') || '').trim()
+  const text = String(clickable.textContent || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return NEW_CHAT_LABEL_RE.test(aria) || NEW_CHAT_LABEL_RE.test(text)
 }
 
 function dispatchPointerActivate(element, win) {
-  const rect = typeof element.getBoundingClientRect === 'function' ? element.getBoundingClientRect() : null
+  const rect =
+    typeof element.getBoundingClientRect === 'function' ? element.getBoundingClientRect() : null
   const coords =
     rect && (rect.width > 0 || rect.height > 0)
       ? { clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 }
@@ -350,7 +368,12 @@ async function openRadixMenu(trigger, doc, timeoutMs = 550) {
   let menu = await waitForCondition(doc, pickNewMenu, Math.min(280, timeoutMs))
   if (!menu && trigger.getAttribute('aria-expanded') !== 'true') {
     trigger.dispatchEvent(
-      new win.KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }),
+      new win.KeyboardEvent('keydown', {
+        key: 'Enter',
+        code: 'Enter',
+        bubbles: true,
+        cancelable: true,
+      }),
     )
     menu = await waitForCondition(doc, pickNewMenu, timeoutMs)
   }
@@ -364,10 +387,10 @@ async function closeRadixMenu(
   { preferToggleClose = false } = {},
 ) {
   const win = doc.defaultView
-  if (
-    preferToggleClose &&
-    (findOpenNativeMenus(doc, trigger).length > 0 || trigger?.getAttribute?.('aria-expanded') === 'true')
-  ) {
+  const isStillOpen = () =>
+    findOpenNativeMenus(doc, trigger).length > 0 ||
+    trigger?.getAttribute?.('aria-expanded') === 'true'
+  if (preferToggleClose && isStillOpen()) {
     if (typeof win.PointerEvent === 'function' && doc.body) {
       const outside = {
         bubbles: true,
@@ -383,17 +406,29 @@ async function closeRadixMenu(
       doc.body.dispatchEvent(new win.PointerEvent('pointerup', { ...outside, buttons: 0 }))
       await waitForCondition(doc, () => findOpenNativeMenus(doc, trigger).length === 0, 220)
     }
+    if (isStillOpen() && trigger?.isConnected) {
+      dispatchPointerActivate(trigger, win)
+      await waitForCondition(doc, () => findOpenNativeMenus(doc, trigger).length === 0, 200)
+    }
   }
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const openMenus = findOpenNativeMenus(doc, trigger)
     if (openMenus.length === 0 && trigger?.getAttribute?.('aria-expanded') !== 'true') break
     const target = openMenus[openMenus.length - 1] || trigger || doc.body
     target?.dispatchEvent?.(
-      new win.KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }),
+      new win.KeyboardEvent('keydown', {
+        key: 'Escape',
+        code: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      }),
     )
     await waitForCondition(doc, () => findOpenNativeMenus(doc, trigger).length === 0, 220)
   }
-  if (findOpenNativeMenus(doc, trigger).length > 0 && trigger?.getAttribute?.('aria-expanded') === 'true') {
+  if (
+    findOpenNativeMenus(doc, trigger).length > 0 &&
+    trigger?.getAttribute?.('aria-expanded') === 'true'
+  ) {
     dispatchPointerActivate(trigger, win)
     await waitForCondition(doc, () => findOpenNativeMenus(doc, trigger).length === 0, 180)
   }
@@ -428,7 +463,9 @@ function findModelItemInMenu(menu, targetSlug, catalogMeta) {
     if (item.getAttribute('aria-haspopup') === 'menu') continue
     const testId = item.getAttribute('data-testid') || ''
     if (testId === 'model-configure-modal') continue
-    const text = String(item.textContent || '').replace(/\s+/g, ' ').trim()
+    const text = String(item.textContent || '')
+      .replace(/\s+/g, ' ')
+      .trim()
     if (!text) continue
     if (matchesModelLabel(text, targetSlug, catalogMeta) === 'exact') {
       return item
@@ -439,11 +476,15 @@ function findModelItemInMenu(menu, targetSlug, catalogMeta) {
 
 function findSubmenuTriggers(menu) {
   if (!menu) return []
-  const items = menu.querySelectorAll('[role="menuitem"][aria-haspopup="menu"], [data-radix-collection-item][aria-haspopup="menu"]')
+  const items = menu.querySelectorAll(
+    '[role="menuitem"][aria-haspopup="menu"], [data-radix-collection-item][aria-haspopup="menu"]',
+  )
   const triggers = []
   for (const item of items) {
     if (isDisabledMenuItem(item)) continue
-    const text = String(item.textContent || '').replace(/\s+/g, ' ').trim()
+    const text = String(item.textContent || '')
+      .replace(/\s+/g, ' ')
+      .trim()
     if (SUBMENU_SKIP_RE.test(text)) continue
     triggers.push(item)
   }
@@ -487,7 +528,9 @@ export async function selectNativeModel(
         waitForCondition,
       },
     )
-    await closeRadixMenu(trigger, doc, previousFocus, { preferToggleClose: Boolean(unifiedResult?.ok) })
+    await closeRadixMenu(trigger, doc, previousFocus, {
+      preferToggleClose: Boolean(unifiedResult?.ok),
+    })
     return unifiedResult
   }
 
@@ -562,7 +605,8 @@ function findEffortItemInMenu(menu, targetEffort, targetSlug, catalogEffortEntri
   }))
 
   const directMatch = parsedItems.find(
-    ({ parsed }) => parsed.effort && !parsed.ambiguous && matchesEffort(parsed.effort, targetEffort, targetSlug),
+    ({ parsed }) =>
+      parsed.effort && !parsed.ambiguous && matchesEffort(parsed.effort, targetEffort, targetSlug),
   )
   if (directMatch) return directMatch.item
 
@@ -619,9 +663,11 @@ export async function selectNativeThinkingEffort(
       targetSlug,
       targetEffort,
       catalogEffortEntries,
-      { doc, openRadixMenu, sleep, waitForCondition },
+      { doc, dispatchPointerActivate, openRadixMenu, sleep, waitForCondition },
     )
-    await closeRadixMenu(trigger, doc, previousFocus, { preferToggleClose: Boolean(sliderResult?.ok) })
+    await closeRadixMenu(trigger, doc, previousFocus, {
+      preferToggleClose: Boolean(sliderResult?.ok),
+    })
     return sliderResult
   }
 

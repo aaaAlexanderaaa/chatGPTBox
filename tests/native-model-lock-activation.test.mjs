@@ -1,22 +1,21 @@
 import { describe, expect, it, vi } from 'vitest'
-import { JSDOM } from 'jsdom'
 import {
-  NATIVE_MODEL_LOCK_SCRIPT,
+  LEGACY_NATIVE_MODEL_LOCK_SCRIPT_ID,
   createNativeModelLockActivation,
 } from '../src/background/native-model-lock-activation.mjs'
-import {
-  applyEarlyNativeModelHint,
-  shouldSeedModelParam,
-} from '../src/native-chatgpt/model-lock-early.mjs'
 
-function mockBrowser({ mv = 3, initialEnabled = false } = {}) {
+function mockBrowser({ mv = 3, legacyRegistered = false } = {}) {
   const registered = new Map()
-  const listeners = new Set()
-  const values = { chatgptNativeModelLockEnabled: initialEnabled }
+  if (legacyRegistered) {
+    registered.set(LEGACY_NATIVE_MODEL_LOCK_SCRIPT_ID, {
+      id: LEGACY_NATIVE_MODEL_LOCK_SCRIPT_ID,
+      js: ['native-chatgpt-model-early.js'],
+      runAt: 'document_start',
+      persistAcrossSessions: true,
+    })
+  }
   return {
-    values,
     registered,
-    listeners,
     browser: {
       runtime: { getManifest: () => ({ manifest_version: mv }) },
       scripting: {
@@ -26,111 +25,42 @@ function mockBrowser({ mv = 3, initialEnabled = false } = {}) {
         registerContentScripts: vi.fn(async (items) => {
           for (const item of items) registered.set(item.id, item)
         }),
-        updateContentScripts: vi.fn(async (items) => {
-          for (const item of items) registered.set(item.id, item)
-        }),
         unregisterContentScripts: vi.fn(async ({ ids }) => {
           for (const id of ids) registered.delete(id)
         }),
-      },
-      storage: {
-        local: {
-          get: vi.fn(async (defaults) => ({ ...defaults, ...values })),
-        },
-        onChanged: {
-          addListener: (fn) => listeners.add(fn),
-          removeListener: (fn) => listeners.delete(fn),
-        },
       },
     },
   }
 }
 
-describe('native model-lock MV3 dynamic activation', () => {
-  it('registers early URL hint only when enabled and unregisters when disabled', async () => {
-    const state = mockBrowser({ mv: 3, initialEnabled: false })
+describe('native model-lock legacy MV3 script cleanup', () => {
+  it('actively unregisters any previously persisted ?model= early script and never registers one', async () => {
+    const state = mockBrowser({ mv: 3, legacyRegistered: true })
     const activation = createNativeModelLockActivation(state.browser)
-    const stop = activation.start()
-    await activation.sync()
+    expect(await activation.sync()).toBe(true)
     expect(state.registered.size).toBe(0)
-
-    state.values.chatgptNativeModelLockEnabled = true
-    for (const fn of state.listeners) {
-      fn({ chatgptNativeModelLockEnabled: { newValue: true } }, 'local')
-    }
-    await activation.sync()
-    expect(state.registered.get(NATIVE_MODEL_LOCK_SCRIPT.id)).toEqual(NATIVE_MODEL_LOCK_SCRIPT)
-
-    state.values.chatgptNativeModelLockEnabled = false
-    for (const fn of state.listeners) {
-      fn({ chatgptNativeModelLockEnabled: { newValue: false } }, 'local')
-    }
-    await activation.sync()
-    expect(state.registered.size).toBe(0)
-    stop()
-  })
-
-  it('skips dynamic registration cleanly on MV2 Firefox', async () => {
-    const state = mockBrowser({ mv: 2, initialEnabled: true })
-    const activation = createNativeModelLockActivation(state.browser)
-    await activation.sync()
+    expect(state.browser.scripting.unregisterContentScripts).toHaveBeenCalledWith({
+      ids: [LEGACY_NATIVE_MODEL_LOCK_SCRIPT_ID],
+    })
     expect(state.browser.scripting.registerContentScripts).not.toHaveBeenCalled()
-  })
-})
 
-describe('early document_start URL model hint', () => {
-  it('seeds ?model= via history.replaceState on blank chatgpt.com/ when enabled', async () => {
-    const dom = new JSDOM('<!doctype html><html><body></body></html>', {
-      url: 'https://chatgpt.com/?temporary-chat=true',
-    })
-    const applied = await applyEarlyNativeModelHint({
-      win: dom.window,
-      browser: {
-        storage: {
-          local: {
-            get: async () => ({
-              chatgptNativeModelLockEnabled: true,
-              chatgptNativeModelLockSource: 'follow',
-              chatgptNativeModelLockSlug: '',
-              modelName: 'chatgptweb/gpt-6-thinking',
-            }),
-          },
-        },
-      },
-    })
-    expect(applied).toBe(true)
-    expect(dom.window.location.href).toBe(
-      'https://chatgpt.com/?temporary-chat=true&model=gpt-6-thinking',
-    )
-    dom.window.close()
+    // Subsequent sync is an idempotent no-op.
+    expect(await activation.sync()).toBe(false)
+    expect(state.browser.scripting.unregisterContentScripts).toHaveBeenCalledTimes(1)
   })
 
-  it('never touches /c/, proxy pages, iframes, existing ?model=, or disabled configs', async () => {
-    expect(shouldSeedModelParam('https://chatgpt.com/c/123', true)).toBe(false)
-    expect(shouldSeedModelParam('https://chatgpt.com/?model=gpt-6-2', true)).toBe(false)
-    expect(shouldSeedModelParam('https://chatgpt.com/?chatgptbox_proxy=1', true)).toBe(false)
-    expect(shouldSeedModelParam('https://chatgpt.com/', false)).toBe(false)
+  it('triggers cleanup on start() and skips cleanly on MV2 Firefox', async () => {
+    const mv3 = mockBrowser({ mv: 3, legacyRegistered: true })
+    const stop = createNativeModelLockActivation(mv3.browser).start()
+    await vi.waitFor(() => {
+      expect(mv3.registered.size).toBe(0)
+    })
+    stop()
 
-    const dom = new JSDOM('<!doctype html><html><body></body></html>', {
-      url: 'https://chatgpt.com/',
-    })
-    const applied = await applyEarlyNativeModelHint({
-      win: dom.window,
-      browser: {
-        storage: {
-          local: {
-            get: async () => ({
-              chatgptNativeModelLockEnabled: false,
-              chatgptNativeModelLockSource: 'follow',
-              chatgptNativeModelLockSlug: '',
-              modelName: 'chatgptweb/gpt-6-thinking',
-            }),
-          },
-        },
-      },
-    })
-    expect(applied).toBe(false)
-    expect(dom.window.location.href).toBe('https://chatgpt.com/')
-    dom.window.close()
+    const mv2 = mockBrowser({ mv: 2, legacyRegistered: true })
+    const mv2Activation = createNativeModelLockActivation(mv2.browser)
+    expect(await mv2Activation.sync()).toBe(false)
+    expect(mv2.browser.scripting.unregisterContentScripts).not.toHaveBeenCalled()
+    expect(mv2.browser.scripting.registerContentScripts).not.toHaveBeenCalled()
   })
 })

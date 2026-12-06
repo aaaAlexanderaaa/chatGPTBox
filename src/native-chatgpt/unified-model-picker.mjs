@@ -26,7 +26,9 @@ const STOP_RANK = {
 }
 
 function cleanText(text) {
-  return String(text || '').replace(/\s+/g, ' ').trim()
+  return String(text || '')
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
 function primaryMenuItemLabel(item) {
@@ -82,6 +84,7 @@ export function classifyUnifiedPickerLabel({
   attrEffort = '',
   checkedFamilyLabel = '',
   catalogEffortEntries = null,
+  preferLiveText = false,
 }) {
   const cleanDisplay = cleanText(displayText)
   const cleanStatus = cleanText(statusText)
@@ -112,10 +115,16 @@ export function classifyUnifiedPickerLabel({
   }
   if (!familyPrefix) familyPrefix = 'Latest'
 
+  const statusHead = cleanStatus.split(',')[0]?.trim() || ''
+  const effortLabel = suffix || statusHead
+  const textParsed = parseObservedEffort(effortLabel || cleanStatus, catalogEffortEntries)
+
   const isPro = PRO_LABEL_RE.test(suffix) || PRO_LABEL_RE.test(cleanStatus)
+  const hasInstantText = INSTANT_LABEL_RE.test(suffix) || INSTANT_LABEL_RE.test(cleanStatus)
   const isInstant =
     !isPro &&
-    (INSTANT_LABEL_RE.test(suffix) || INSTANT_LABEL_RE.test(cleanStatus) || attrParsed.isInstant)
+    (hasInstantText ||
+      (preferLiveText ? !textParsed.effort && attrParsed.isInstant : attrParsed.isInstant))
 
   if (isPro) {
     return {
@@ -138,11 +147,16 @@ export function classifyUnifiedPickerLabel({
   }
 
   // Thinking lane (Medium / High / Extra High / Light / etc.)
-  const statusHead = cleanStatus.split(',')[0]?.trim() || ''
-  const effortLabel = suffix || statusHead
-  const textParsed = parseObservedEffort(effortLabel || cleanStatus, catalogEffortEntries)
-  const observedEffort = attrParsed.effort || textParsed.effort
-  const effortAmbiguous = !attrParsed.effort && textParsed.ambiguous
+  // While the popover menu is open (`preferLiveText`), live header/status text reflects the
+  // current slider stop even if the closed trigger's `data-selected-reasoning-effort` lags behind.
+  const observedEffort = preferLiveText
+    ? textParsed.effort || attrParsed.effort
+    : attrParsed.effort || textParsed.effort
+  const effortAmbiguous = preferLiveText
+    ? textParsed.effort
+      ? textParsed.ambiguous
+      : false
+    : !attrParsed.effort && textParsed.ambiguous
 
   const modelLabel =
     familyPrefix === 'Latest'
@@ -191,6 +205,7 @@ export function observeUnifiedModelPickerState(trigger, openMenus, catalogEffort
     attrEffort,
     checkedFamilyLabel,
     catalogEffortEntries,
+    preferLiveText: Boolean(unifiedMenu),
   })
 }
 
@@ -207,7 +222,9 @@ function resolveDesiredStopSpec(targetSlug, targetEffort) {
     }
   }
   if (lane === 'thinking') {
-    return { lane: 'thinking', effort: 'standard', rank: STOP_RANK.standard }
+    // "Model default" on a thinking model requires the thinking lane without forcing a
+    // specific effort downgrade if the page is already on another thinking stop.
+    return { lane: 'thinking', effort: null, rank: STOP_RANK.standard }
   }
   return null
 }
@@ -227,6 +244,7 @@ function readCurrentSliderStop(menu, trigger, catalogEffortEntries = null) {
     statusText,
     attrEffort,
     catalogEffortEntries,
+    preferLiveText: true,
   })
   const rank =
     classified.lane === 'pro'
@@ -248,7 +266,9 @@ function stopMatchesDesired(stop, desired, targetSlug) {
   if (desired.lane === 'instant') return stop.classified.lane === 'instant'
   if (desired.lane === 'pro') return stop.classified.lane === 'pro'
   if (stop.classified.lane !== 'thinking') return false
-  return matchesEffort(stop.classified.observedEffort, desired.effort, targetSlug)
+  return desired.effort
+    ? matchesEffort(stop.classified.observedEffort, desired.effort, targetSlug)
+    : true
 }
 
 async function waitForUnifiedMenuReady(menu, { doc, sleep, waitForCondition }) {
@@ -257,7 +277,9 @@ async function waitForUnifiedMenuReady(menu, { doc, sleep, waitForCondition }) {
   if (readyHost) {
     await waitForCondition(
       doc,
-      () => menu.querySelector('[data-transitions-ready]')?.getAttribute('data-transitions-ready') === 'true',
+      () =>
+        menu.querySelector('[data-transitions-ready]')?.getAttribute('data-transitions-ready') ===
+        'true',
       320,
     )
     await sleep(win, 80)
@@ -360,29 +382,30 @@ export async function driveUnifiedPowerSlider(
   const slider = menu.querySelector('[role="slider"]')
   if (!slider) return { ok: false, reason: 'effort_picker_not_found' }
 
-  let current = readCurrentSliderStop(menu, trigger, catalogEffortEntries)
-  if (stopMatchesDesired(current, desired, targetSlug)) {
-    return { ok: true, alreadySelected: true }
-  }
-
-  const initialIndex = current.now
-  const maxSteps = Math.max(2, current.max - current.min + 2)
-  const primaryDir = desired.rank >= current.rank ? 1 : -1
-
   const confirmMenuWithEnter = async (targetMenu) => {
     if (!targetMenu?.isConnected) return
     const win = helpers.doc.defaultView
     const sliderRow = targetMenu.querySelector('[data-reasoning-slider="true"]')
-    if (!sliderRow) return
-    try {
-      sliderRow.focus({ preventScroll: true })
-    } catch {
-      /* ignore focus errors */
+    if (sliderRow) {
+      try {
+        sliderRow.focus({ preventScroll: true })
+      } catch {
+        /* ignore focus errors */
+      }
+      sliderRow.dispatchEvent(
+        new win.KeyboardEvent('keydown', {
+          key: 'Enter',
+          code: 'Enter',
+          bubbles: true,
+          cancelable: true,
+        }),
+      )
+      await helpers.waitForCondition(helpers.doc, () => !targetMenu.isConnected, 240)
     }
-    sliderRow.dispatchEvent(
-      new win.KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }),
-    )
-    await helpers.waitForCondition(helpers.doc, () => !targetMenu.isConnected, 240)
+    if (targetMenu.isConnected && typeof helpers.dispatchPointerActivate === 'function') {
+      helpers.dispatchPointerActivate(trigger, win)
+      await helpers.waitForCondition(helpers.doc, () => !targetMenu.isConnected, 200)
+    }
     await helpers.sleep(win, 80)
   }
 
@@ -392,12 +415,28 @@ export async function driveUnifiedPowerSlider(
     if (desired.lane === 'pro') return afterClosed.lane === 'pro'
     return (
       afterClosed.lane === 'thinking' &&
-      matchesEffort(afterClosed.observedEffort, desired.effort, targetSlug)
+      (!desired.effort || matchesEffort(afterClosed.observedEffort, desired.effort, targetSlug))
     )
   }
 
+  let current = readCurrentSliderStop(menu, trigger, catalogEffortEntries)
+  if (stopMatchesDesired(current, desired, targetSlug)) {
+    await confirmMenuWithEnter(menu)
+    if (!menu.isConnected && !closedMatchesDesired()) {
+      return { ok: false, reason: 'effort_not_confirmed' }
+    }
+    return { ok: true, alreadySelected: true }
+  }
+
+  const initialIndex = current.now
+  const maxSteps = Math.max(2, current.max - current.min + 2)
+  const primaryDir = desired.rank >= current.rank ? 1 : -1
+
   const scanOnMenu = async (targetMenu, dir, goalSpec) => {
-    const limit = Math.max(2, readCurrentSliderStop(targetMenu, trigger, catalogEffortEntries).max + 2)
+    const limit = Math.max(
+      2,
+      readCurrentSliderStop(targetMenu, trigger, catalogEffortEntries).max + 2,
+    )
     for (let step = 0; step < limit; step += 1) {
       const cur = readCurrentSliderStop(targetMenu, trigger, catalogEffortEntries)
       if (stopMatchesDesired(cur, goalSpec, targetSlug)) return true
@@ -419,10 +458,9 @@ export async function driveUnifiedPowerSlider(
     // through its native confirmation path instead of Escape/blur preview cancellation.
     await confirmMenuWithEnter(menu)
 
-    // ChatGPT's 2026 Power slider defers same-model thinking-effort changes (e.g. Medium -> Extra High
-    // on GPT-6 Thinking) on keyboard commit and can snap back to the prior stop on close, whereas
-    // crossing the Instant lane boundary (`gpt-*-instant` -> `gpt-*-thinking`) commits immediately.
-    // If the closed trigger snapped back within the same thinking lane, detour cleanly via stop 0 (Instant).
+    // ChatGPT's 2026 Power slider can defer same-model thinking-effort changes on keyboard commit
+    // and snap back to the prior stop on close, whereas crossing the Instant lane boundary commits
+    // immediately. If the closed trigger snapped back within the same thinking lane, detour via Instant.
     if (
       !closedMatchesDesired() &&
       desired.lane === 'thinking' &&
@@ -446,6 +484,10 @@ export async function driveUnifiedPowerSlider(
           }
         }
       }
+    }
+
+    if (!closedMatchesDesired()) {
+      return { ok: false, reason: 'effort_not_confirmed' }
     }
 
     return { ok: true, changed: true }
@@ -500,8 +542,9 @@ export async function selectUnifiedModelAndEffort(
   )
 
   const matched =
-    items.find((item) => matchesModelLabel(primaryMenuItemLabel(item), targetSlug, catalogMeta) === 'exact') ||
-    items.find((item) => matchesModelFamilyLabel(primaryMenuItemLabel(item), targetSlug))
+    items.find(
+      (item) => matchesModelLabel(primaryMenuItemLabel(item), targetSlug, catalogMeta) === 'exact',
+    ) || items.find((item) => matchesModelFamilyLabel(primaryMenuItemLabel(item), targetSlug))
 
   if (!matched) {
     return { ok: false, reason: 'model_not_in_menu' }
@@ -536,6 +579,25 @@ export async function selectUnifiedModelAndEffort(
   // 2. Drive the Power slider inside the same popover to apply lane (Instant/Thinking/Pro) & effort.
   const desired = resolveDesiredStopSpec(targetSlug, targetEffort)
   if (!desired) {
+    if (rootMenu.isConnected) {
+      const sliderRow = rootMenu.querySelector('[data-reasoning-slider="true"]')
+      if (sliderRow) {
+        try {
+          sliderRow.focus({ preventScroll: true })
+        } catch {
+          /* ignore focus errors */
+        }
+        sliderRow.dispatchEvent(
+          new win.KeyboardEvent('keydown', {
+            key: 'Enter',
+            code: 'Enter',
+            bubbles: true,
+            cancelable: true,
+          }),
+        )
+        await waitForCondition(doc, () => !rootMenu.isConnected, 240)
+      }
+    }
     return { ok: true, changed, effortApplied: true }
   }
 
@@ -544,7 +606,12 @@ export async function selectUnifiedModelAndEffort(
     activeMenu = await helpers.openRadixMenu(trigger, doc, timeoutMs)
   }
   if (!activeMenu) {
-    return { ok: false, modelSelected: true, reason: 'effort_menu_did_not_open' }
+    return {
+      ok: false,
+      modelSelected: true,
+      effortAttempted: true,
+      reason: 'effort_menu_did_not_open',
+    }
   }
 
   const sliderResult = await driveUnifiedPowerSlider(
@@ -556,7 +623,7 @@ export async function selectUnifiedModelAndEffort(
     helpers,
   )
   if (!sliderResult.ok) {
-    return { ok: false, modelSelected: true, reason: sliderResult.reason }
+    return { ok: false, modelSelected: true, effortAttempted: true, reason: sliderResult.reason }
   }
   return {
     ok: true,
