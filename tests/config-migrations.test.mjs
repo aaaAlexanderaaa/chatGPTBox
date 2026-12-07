@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import Browser from 'webextension-polyfill'
-import { EXCLUDED_TRANSFER_KEYS, getUserConfig } from '../src/config/storage.mjs'
-import { sanitizeImportedConfig } from '../src/config/import-export.mjs'
+import { EXCLUDED_TRANSFER_KEYS, defaultConfig, getUserConfig } from '../src/config/storage.mjs'
+import { exportConfigPayload, sanitizeImportedConfig } from '../src/config/import-export.mjs'
+import { getResettableDefaults } from '../src/config/schema.mjs'
 import {
   CHATGPT_WEB_DEFAULT_MODEL_KEY,
   CHATGPT_WEB_DEFAULT_MODEL_SLUG,
@@ -194,11 +195,11 @@ describe('getUserConfig migrations', () => {
   })
 
   it('coerces non-boolean flags to strict booleans', async () => {
-    store.set('showDeprecatedModels', 1)
+    store.set('dshModuleEnabled', 1)
     store.set('apiServerEnabled', 'true')
     store.set('debugChatgptWebRequests', undefined)
     const config = await getUserConfig()
-    expect(config.showDeprecatedModels).toBe(false) // only explicit `true` counts
+    expect(config.dshModuleEnabled).toBe(false) // only explicit `true` counts
     expect(config.apiServerEnabled).toBe(false)
     expect(config.debugChatgptWebRequests).toBe(false)
   })
@@ -265,6 +266,8 @@ describe('getUserConfig migrations', () => {
 
     const sanitized = sanitizeImportedConfig({
       themeMode: 'dark',
+      providerSchemaVersion: 1,
+      apiMode: { groupName: 'legacy' },
       accessToken: 'secret-token',
       apiServerBridgeToken: 'bridge-secret',
       apiServerApiToken: 'api-secret',
@@ -275,6 +278,7 @@ describe('getUserConfig migrations', () => {
       l1Providers: [{ id: 'custom', name: 'Custom', format: 'openai-compat', models: [] }],
     })
     expect(sanitized.themeMode).toBe('dark')
+    expect(sanitized.apiMode).toBeUndefined()
     expect(sanitized.accessToken).toBeUndefined()
     expect(sanitized.apiServerBridgeToken).toBeUndefined()
     expect(sanitized.apiServerApiToken).toBeUndefined()
@@ -282,6 +286,19 @@ describe('getUserConfig migrations', () => {
     expect(sanitized.engineExposure).toBeUndefined()
     expect(sanitized.chatgptAccountId).toBeUndefined()
     expect(sanitized.providerSchemaVersion).toBe(2)
+
+    // Importing an old backup without l1Providers must strip providerSchemaVersion: 1
+    // so it cannot trigger v2 migration and wipe existing local l1Providers.
+    const oldPartialImport = sanitizeImportedConfig({
+      themeMode: 'light',
+      providerSchemaVersion: 1,
+    })
+    expect(oldPartialImport.providerSchemaVersion).toBeUndefined()
+
+    // Full export with domains: 'all' and domains: null produce identical portable keys.
+    expect(Object.keys(exportConfigPayload(defaultConfig)).sort()).toEqual(
+      Object.keys(exportConfigPayload(defaultConfig, { domains: null })).sort(),
+    )
     expect(sanitized.chatgptNativePasteTerms).toEqual([
       { pattern: 'internal\\.example\\.com', flags: '', replacement: '[REDACTED]' },
     ])
@@ -291,5 +308,47 @@ describe('getUserConfig migrations', () => {
         chatgptNativePasteTerms: [{ pattern: '(?<=bad)', flags: '', replacement: 'x' }],
       }),
     ).toThrow(/RE2/)
+  })
+
+  it('strips l1Providers API keys by default on export and preserves local keys on stripped re-import', () => {
+    const current = {
+      ...defaultConfig,
+      accessToken: 'live-session-token',
+      apiServerBridgeToken: 'bridge-tok',
+      l1Providers: [
+        {
+          id: 'openai',
+          name: 'OpenAI',
+          format: 'openai-compat',
+          baseUrl: 'https://api.openai.com/v1',
+          apiKey: 'sk-local-secret',
+          models: [{ id: 'gpt-4.1', enabled: true, source: 'manual' }],
+        },
+      ],
+    }
+
+    const exported = exportConfigPayload(current)
+    expect(exported.accessToken).toBeUndefined()
+    expect(exported.apiServerBridgeToken).toBeUndefined()
+    expect(exported.l1Providers[0].apiKey).toBe('')
+
+    const exportedPrivacyOnly = exportConfigPayload(current, { domains: ['privacy'] })
+    expect(exportedPrivacyOnly.l1Providers).toBeUndefined()
+    expect(exportedPrivacyOnly.chatgptNativePasteRichTextPolicy).toBe('plain')
+
+    const imported = sanitizeImportedConfig(exported, current)
+    expect(imported.l1Providers[0].apiKey).toBe('sk-local-secret')
+  })
+
+  it('safe reset patch never clears login tokens, account caches, or gateway credentials', () => {
+    const patch = getResettableDefaults(defaultConfig)
+    expect(patch.themeMode).toBe(defaultConfig.themeMode)
+    expect(patch.accessToken).toBeUndefined()
+    expect(patch.chatgptAccountId).toBeUndefined()
+    expect(patch.apiServerBridgeToken).toBeUndefined()
+    expect(patch.apiServerApiToken).toBeUndefined()
+    expect(patch.engineExposure).toBeUndefined()
+    expect(patch.geminiWebReady).toBeUndefined()
+    expect(patch.grokWebSignedIn).toBeUndefined()
   })
 })

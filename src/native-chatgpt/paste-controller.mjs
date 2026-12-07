@@ -2,7 +2,7 @@ import { nativeChatgptConfig } from '../config/native-chatgpt.mjs'
 import { RuntimeMessage } from '../protocol/messages.mjs'
 import { nativeChatgptEditor, isNativeChatgptPage } from './editor.mjs'
 import { capturePasteTarget, pasteTargetIsCurrent, insertNativePaste } from './paste-target.mjs'
-import { PASTE_LIMITS, scanPaste, redactPaste } from './redaction.mjs'
+import { PASTE_LIMITS, scanPaste, redactPaste, validateEditedCandidate } from './redaction.mjs'
 import {
   PASTE_REVIEW_PORT,
   PASTE_REVIEW_TTL_MS,
@@ -18,7 +18,9 @@ export function installNativePaste({ doc = document, browser, insert = insertNat
     pending = null,
     stopped = false,
     applying = false,
-    composing = null
+    composing = null,
+    counterUrl = doc.location.href,
+    counters = {}
   let t = nativeText(win.navigator.language),
     message = '',
     scheduled = null,
@@ -142,7 +144,28 @@ export function installNativePaste({ doc = document, browser, insert = insertNat
             commit(job, job.raw)
           } else if (job.scan.complete) {
             try {
-              commit(job, redactPaste(job.raw, job.scan.matches, data.selected))
+              const reviewOptions = {
+                maxChars: job.scanMaxChars,
+                builtins: job.builtins,
+              }
+              const generated = redactPaste(
+                job.raw,
+                job.scan.matches,
+                data.selected,
+                reviewOptions,
+              )
+              if (typeof data.editedText === 'string' && data.editedText !== generated) {
+                validateEditedCandidate(
+                  data.editedText,
+                  job.raw,
+                  job.scan.matches,
+                  data.selected,
+                  reviewOptions,
+                )
+                commit(job, data.editedText)
+              } else {
+                commit(job, generated)
+              }
             } catch {
               finish(job, 'Check incomplete. Original text was not inserted.')
             }
@@ -184,6 +207,8 @@ export function installNativePaste({ doc = document, browser, insert = insertNat
             ruleIndex: job.scan.ruleIndex,
             matches: job.scan.matches || [],
             formatted: job.formatted,
+            maxChars: job.scanMaxChars,
+            builtins: job.builtins,
           })
         } catch {
           port.disconnect()
@@ -264,13 +289,26 @@ export function installNativePaste({ doc = document, browser, insert = insertNat
       show('Check incomplete. Original text was not inserted.')
       return
     }
+    if (doc.location.href !== counterUrl) {
+      counterUrl = doc.location.href
+      counters = {}
+    }
     const id = win.crypto.randomUUID()
+    const scanMaxChars = config.chatgptNativePasteScanLimit || PASTE_LIMITS.chars
+    const builtinsSnapshot = { ...config.chatgptNativePasteBuiltins }
     const job = {
       id,
       raw,
       target,
       formatted: types.includes('text/html'),
-      scan: scanPaste(raw, config.chatgptNativePasteTerms, id.slice(0, 8)),
+      scanMaxChars,
+      builtins: builtinsSnapshot,
+      scan: scanPaste(raw, config.chatgptNativePasteTerms, {
+        counters,
+        glossary: config.chatgptNativePasteGlossary,
+        builtins: builtinsSnapshot,
+        maxChars: scanMaxChars,
+      }),
       opening: null,
       port: null,
       claimed: false,
@@ -283,9 +321,16 @@ export function installNativePaste({ doc = document, browser, insert = insertNat
       () => finish(job, 'Paste review expired. Paste again.'),
       PASTE_REVIEW_TTL_MS,
     )
-    if (job.scan.complete && job.scan.matches.length === 0 && !job.formatted) {
+    const requireRichReview = config.chatgptNativePasteRichTextPolicy === 'review'
+    if (job.scan.complete && job.scan.matches.length === 0 && (!job.formatted || !requireRichReview)) {
       commit(job, raw)
-      if (!pending && message === 'Paste inserted.') show('No rule matched. Text inserted.')
+      if (!pending && message === 'Paste inserted.') {
+        show(
+          job.formatted
+            ? 'Inserted as plain text (formatting removed).'
+            : 'No rule matched. Text inserted.',
+        )
+      }
       return
     }
     show('Review this paste in the extension window.')
@@ -296,6 +341,10 @@ export function installNativePaste({ doc = document, browser, insert = insertNat
     void job.opening.catch(() => finish(job, 'Could not open the paste review. Paste again.'))
   }
   const changed = () => {
+    if (doc.location.href !== counterUrl) {
+      counterUrl = doc.location.href
+      counters = {}
+    }
     if (composing && composing !== nativeChatgptEditor(doc)) composing = null
     if (!applying && pending && !pasteTargetIsCurrent(pending.target))
       finish(pending, 'The input changed. Paste again.')

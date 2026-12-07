@@ -77,6 +77,15 @@ export function applyGrokProbeFromParts({ cookies, sessionJson, rateLimitJson } 
  *
  * Accepts `{ cookiesApi, tabsApi, fetchImpl, fetchOnTab, setUserConfig, getUserConfig }`.
  */
+let activeManualProbe = null
+
+export async function triggerManualGrokProbe() {
+  if (typeof activeManualProbe !== 'function') {
+    return { ok: false, reason: 'unavailable' }
+  }
+  return activeManualProbe()
+}
+
 export function registerGrokProbe(deps = {}) {
   const { cookiesApi, tabsApi, storageApi, fetchOnTab, setUserConfig, getUserConfig } = deps
   if (!cookiesApi || !setUserConfig || typeof fetchOnTab !== 'function') return
@@ -90,24 +99,28 @@ export function registerGrokProbe(deps = {}) {
     return config?.grokWebEnabled === true
   }
 
-  async function runProbe() {
+  async function runProbe({ returnResult = false } = {}) {
     if (probing) {
       rerunRequested = true
-      return
+      return returnResult ? { ok: false, reason: 'busy' } : undefined
     }
     probing = true
     try {
-      if (!(await isEnabled())) return
+      if (!(await isEnabled())) {
+        return returnResult ? { ok: false, reason: 'disabled' } : undefined
+      }
       const cookies = await cookiesApi.getAll({ url: GROK_COOKIE_URL }).catch(() => [])
+      const tab = await findExistingGrokTab(tabsApi)
       if (!hasCookies(cookies)) {
-        await setUserConfig(applyGrokProbeFromParts({ cookies: [] }))
-        return
+        const patch = applyGrokProbeFromParts({ cookies: [] })
+        await setUserConfig(patch)
+        return returnResult ? { ok: true, hasOpenTab: Boolean(tab?.id), ...patch } : undefined
       }
 
-      const tab = await findExistingGrokTab(tabsApi)
       if (!tab?.id) {
-        await setUserConfig(applyGrokProbeFromParts({ cookies }))
-        return
+        const patch = applyGrokProbeFromParts({ cookies })
+        await setUserConfig(patch)
+        return returnResult ? { ok: true, hasOpenTab: false, ...patch } : undefined
       }
 
       let sessionJson
@@ -122,11 +135,14 @@ export function registerGrokProbe(deps = {}) {
       }
 
       if (sessionJson == null) {
-        await setUserConfig(applyGrokProbeFromParts({ cookies }))
-        return
+        const patch = applyGrokProbeFromParts({ cookies })
+        await setUserConfig(patch)
+        return returnResult ? { ok: true, hasOpenTab: true, probedTab: false, ...patch } : undefined
       }
 
-      await setUserConfig(applyGrokProbeFromParts({ cookies, sessionJson, rateLimitJson }))
+      const patch = applyGrokProbeFromParts({ cookies, sessionJson, rateLimitJson })
+      await setUserConfig(patch)
+      return returnResult ? { ok: true, hasOpenTab: true, probedTab: true, ...patch } : undefined
     } finally {
       probing = false
       if (rerunRequested) {
@@ -135,6 +151,8 @@ export function registerGrokProbe(deps = {}) {
       }
     }
   }
+
+  activeManualProbe = () => runProbe({ returnResult: true })
 
   cookiesApi.onChanged?.addListener?.((changeInfo) => {
     if (!isGrokCookieChange(changeInfo)) return

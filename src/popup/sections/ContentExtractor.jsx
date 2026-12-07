@@ -1,9 +1,11 @@
 import { useTranslation } from 'react-i18next'
 import PropTypes from 'prop-types'
-import { useState } from 'react'
-import { Pencil, Trash2, Plus } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { Pencil, Trash2, Plus, Search } from 'lucide-react'
 import { defaultExtractor } from '../../config/extractors.mjs'
-import { SettingSection } from '../components/SettingComponents.jsx'
+import { CONFIG_LIMITS } from '../../config/limits.mjs'
+import { parseIntWithClamp } from '../../utils/index.mjs'
+import { NumberRow, SettingSection } from '../components/SettingComponents.jsx'
 import { Button } from '../../components/ui/Button.jsx'
 import { Input } from '../../components/ui/Input.jsx'
 import { SelectField } from '../components/SelectField.jsx'
@@ -48,8 +50,38 @@ export function ContentExtractor({ config, updateConfig }) {
   const [errorMessage, setErrorMessage] = useState('')
   const [editingExtractor, setEditingExtractor] = useState(() => ({ ...defaultExtractor }))
   const [editingIndex, setEditingIndex] = useState(-1)
+  const [filterQuery, setFilterQuery] = useState('')
 
   const customExtractors = config.customContentExtractors || []
+  const namedExtractors = useMemo(
+    () =>
+      customExtractors
+        .map((extractor, index) => ({ extractor, index }))
+        .filter(({ extractor }) => Boolean(extractor?.name)),
+    [customExtractors],
+  )
+  const visibleExtractors = useMemo(() => {
+    const q = filterQuery.trim().toLowerCase()
+    if (!q) return namedExtractors
+    return namedExtractors.filter(({ extractor, index }) => {
+      if (editing && editingIndex === index) return true
+      return `${extractor.name} ${extractor.urlPattern} ${extractor.selectors || ''}`
+        .toLowerCase()
+        .includes(q)
+    })
+  }, [namedExtractors, filterQuery, editing, editingIndex])
+
+  const pageContextMaxChars = parseIntWithClamp(
+    config.pageContextMaxChars,
+    CONFIG_LIMITS.pageContextMaxChars.default,
+    CONFIG_LIMITS.pageContextMaxChars.min,
+    CONFIG_LIMITS.pageContextMaxChars.max,
+  )
+
+  const methodLabel = (key) => {
+    const found = extractionMethods.find((m) => m.key === (key || 'auto'))
+    return t(found?.label || 'Smart Auto')
+  }
 
   const editingComponent = (
     <div className="rounded-xl border border-border bg-card p-4 space-y-4">
@@ -96,15 +128,20 @@ export function ContentExtractor({ config, updateConfig }) {
         <SelectField
           value={editingExtractor.method || 'auto'}
           onChange={(value) => setEditingExtractor({ ...editingExtractor, method: value })}
-          options={extractionMethods.map((method) => ({ value: method.key, label: method.label }))}
+          options={extractionMethods.map((method) => ({
+            value: method.key,
+            label: t(method.label),
+          }))}
           className="w-full"
         />
         <p className={hintClass} style={{ marginTop: '6px' }}>
-          {extractionMethods.find((m) => m.key === (editingExtractor.method || 'auto'))?.desc}
+          {t(
+            extractionMethods.find((m) => m.key === (editingExtractor.method || 'auto'))?.desc ||
+              extractionMethods[0].desc,
+          )}
         </p>
       </div>
 
-      {/* Show Content Selectors for 'selectors' method (required) or 'auto' method (optional) */}
       {(editingExtractor.method === 'selectors' ||
         editingExtractor.method === 'auto' ||
         !editingExtractor.method) && (
@@ -201,16 +238,48 @@ export function ContentExtractor({ config, updateConfig }) {
 
   return (
     <SettingSection
-      title={t('Content Extraction')}
-      description={t('What page content gets sent to the AI for page-aware tools')}
+      description={t('What page content gets sent to the AI for page-aware functions')}
     >
       <div className="space-y-4">
-        <div className="flex items-start justify-between gap-3">
-          <p className="text-xs text-muted-foreground">
-            {t(
-              'Define custom rules for specific websites. Rules are matched by URL pattern and override default extraction.',
-            )}
-          </p>
+        <NumberRow
+          label={t('Max page context characters')}
+          hint={t('Upper bound on extracted page text sent to the AI (4,000–200,000)')}
+          value={pageContextMaxChars}
+          min={CONFIG_LIMITS.pageContextMaxChars.min}
+          max={CONFIG_LIMITS.pageContextMaxChars.max}
+          step={1000}
+          onChange={(raw) =>
+            updateConfig({
+              pageContextMaxChars: parseIntWithClamp(
+                raw,
+                pageContextMaxChars,
+                CONFIG_LIMITS.pageContextMaxChars.min,
+                CONFIG_LIMITS.pageContextMaxChars.max,
+              ),
+            })
+          }
+        />
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {namedExtractors.length > 3 || Boolean(filterQuery) ? (
+            <div className="relative flex-1 min-w-[180px] max-w-xs">
+              <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={filterQuery}
+                onInput={(e) => setFilterQuery(e.currentTarget.value)}
+                placeholder={t('Filter extractors…')}
+                aria-label={t('Filter extractors…')}
+                className="w-full h-8 pl-8 pr-2.5 text-xs bg-input border border-border rounded-lg text-foreground placeholder:text-muted-foreground"
+              />
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground flex-1 min-w-[200px]">
+              {t(
+                'Define custom rules for specific websites. Rules are matched by URL pattern and override default extraction.',
+              )}
+            </p>
+          )}
           {!editing && (
             <Button
               size="sm"
@@ -231,18 +300,45 @@ export function ContentExtractor({ config, updateConfig }) {
 
         {editing && editingIndex === -1 && editingComponent}
 
-        <div className="space-y-3">
-          {customExtractors.map(
-            (extractor, index) =>
-              extractor.name &&
-              (editing && editingIndex === index ? (
-                <div key={index}>{editingComponent}</div>
+        {namedExtractors.length === 0 && !editing ? (
+          <div className="rounded-xl border border-dashed border-border p-4 text-xs text-muted-foreground">
+            {t('No custom extractors defined. Click "New" to create one.')}
+          </div>
+        ) : visibleExtractors.length === 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 text-xs text-muted-foreground">
+            <span>{t('No results')}</span>
+            {filterQuery && (
+              <button
+                type="button"
+                onClick={() => setFilterQuery('')}
+                className="text-primary hover:underline"
+              >
+                {t('Clear filter')}
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="rounded-xl border border-border divide-y divide-border/70 bg-card max-h-[320px] overflow-y-auto">
+            {visibleExtractors.map(({ extractor, index }) =>
+              editing && editingIndex === index ? (
+                <div key={index} className="p-3">
+                  {editingComponent}
+                </div>
               ) : (
-                <div key={index} className="rounded-xl border border-border bg-card p-3 space-y-2">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-sm font-medium text-foreground truncate">
-                      {extractor.name}
-                    </span>
+                <div
+                  key={index}
+                  className="px-3 py-2 space-y-1 hover:bg-secondary/30 transition-colors"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                      <span className="text-sm font-medium text-foreground truncate">
+                        {extractor.name}
+                      </span>
+                      <code className={codeClass}>{extractor.urlPattern}</code>
+                      <span className="rounded-full bg-secondary px-2 py-0.5 text-[10.5px] text-muted-foreground">
+                        {methodLabel(extractor.method)}
+                      </span>
+                    </div>
                     <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
@@ -257,21 +353,23 @@ export function ContentExtractor({ config, updateConfig }) {
                           setErrorMessage('')
                         }}
                       >
-                        <Pencil className="w-4 h-4" />
+                        <Pencil className="w-3.5 h-3.5" />
                       </button>
                       <button
                         type="button"
-                        className="p-1.5 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                        disabled={editing}
+                        className="p-1.5 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 disabled:opacity-40 transition-colors"
                         title={t('Delete')}
                         aria-label={t('Delete')}
                         onClick={async (e) => {
                           e.preventDefault()
+                          if (editing) return
                           const newExtractors = [...customExtractors]
                           newExtractors.splice(index, 1)
                           await updateConfig({ customContentExtractors: newExtractors })
                         }}
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
                       <Toggle
                         checked={extractor.active !== false}
@@ -284,67 +382,26 @@ export function ContentExtractor({ config, updateConfig }) {
                       />
                     </div>
                   </div>
-                  <div className="text-xs text-muted-foreground space-y-1 break-words">
-                    <p>
-                      <span className="font-medium text-foreground">{t('URL')}:</span>{' '}
-                      <code className={codeClass}>{extractor.urlPattern}</code>
-                    </p>
-                    <p>
-                      <span className="font-medium text-foreground">{t('Method')}:</span>{' '}
-                      {extractionMethods.find((m) => m.key === (extractor.method || 'auto'))
-                        ?.label || 'Smart Auto'}
-                    </p>
-                    {extractor.selectors && (
-                      <p>
-                        <span className="font-medium text-foreground">{t('Selectors')}:</span>{' '}
-                        <code className={codeClass}>{extractor.selectors}</code>
-                      </p>
-                    )}
-                    {extractor.excludeSelectors && (
-                      <p>
-                        <span className="font-medium text-foreground">{t('Exclude')}:</span>{' '}
-                        <code className={codeClass}>{extractor.excludeSelectors}</code>
-                      </p>
-                    )}
-                  </div>
+                  {(extractor.selectors || extractor.excludeSelectors) && (
+                    <div className="flex flex-wrap gap-2 text-[11px] text-muted-foreground">
+                      {extractor.selectors && (
+                        <span>
+                          {t('Selectors')}: <code className={codeClass}>{extractor.selectors}</code>
+                        </span>
+                      )}
+                      {extractor.excludeSelectors && (
+                        <span>
+                          {t('Exclude')}:{' '}
+                          <code className={codeClass}>{extractor.excludeSelectors}</code>
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
-              )),
-          )}
-
-          {customExtractors.filter((e) => e.name).length === 0 && !editing && (
-            <div className="rounded-xl border border-dashed border-border p-4 text-xs text-muted-foreground">
-              {t('No custom extractors defined. Click "New" to create one.')}
-            </div>
-          )}
-        </div>
-
-        <div className="rounded-xl border border-border bg-card/60 p-3">
-          <p className="text-xs font-medium text-foreground mb-1">{t('Built-in Site Adapters')}</p>
-          <p className="text-xs text-muted-foreground mb-2">
-            {t(
-              'These are pre-configured extractors for popular sites. They are enabled under Sites & Integrations.',
+              ),
             )}
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {(config.siteAdapters || [])
-              .filter((adapter) => adapter !== 'neeva')
-              .map((adapter) => {
-                const isActive = config.activeSiteAdapters?.includes(adapter)
-                return (
-                  <span
-                    key={adapter}
-                    className={
-                      isActive
-                        ? 'px-2 py-0.5 rounded-full border border-primary/40 bg-primary/10 text-[11px] text-foreground'
-                        : 'px-2 py-0.5 rounded-full border border-border text-[11px] text-muted-foreground'
-                    }
-                  >
-                    {adapter}
-                  </span>
-                )
-              })}
           </div>
-        </div>
+        )}
       </div>
     </SettingSection>
   )

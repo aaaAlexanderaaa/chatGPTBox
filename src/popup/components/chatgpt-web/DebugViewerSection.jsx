@@ -136,45 +136,47 @@ export function DebugViewerSection({ config, updateConfig }) {
 
       {webDebugError && <div className="text-xs text-destructive">{webDebugError}</div>}
 
-      <div className="space-y-2">
-        <div className="max-h-40 overflow-auto border border-border rounded-lg bg-card">
-          {orderedWebDebugIndexes.length === 0 && (
-            <div className="px-3 py-2 text-xs text-muted-foreground">
-              {t('No debug logs yet')}
-            </div>
-          )}
-          {orderedWebDebugIndexes.map((entryIndex) => {
-            const entry = webDebugLogs[entryIndex]
-            const selected = entryIndex === selectedWebDebugIndex
-            const stage = entry?.stage || 'unknown'
-            const at = typeof entry?.at === 'string' ? entry.at : ''
-            return (
-              <button
-                key={`${entryIndex}-${at}`}
-                type="button"
-                onClick={() => setSelectedWebDebugIndex(entryIndex)}
-                className={`w-full px-3 py-2 text-left text-xs border-b border-border/50 last:border-b-0 ${
-                  selected
-                    ? 'bg-secondary text-foreground'
-                    : 'text-muted-foreground hover:bg-secondary/50'
-                }`}
-              >
-                <div className="font-medium">{stage}</div>
-                <div className="truncate">{at}</div>
-              </button>
-            )
-          })}
-        </div>
+      {(config.debugChatgptWebRequests === true || webDebugLogs.length > 0) && (
+        <div className="space-y-2">
+          <div className="max-h-40 overflow-auto border border-border rounded-lg bg-card">
+            {orderedWebDebugIndexes.length === 0 && (
+              <div className="px-3 py-2 text-xs text-muted-foreground">
+                {t('No debug logs yet')}
+              </div>
+            )}
+            {orderedWebDebugIndexes.map((entryIndex) => {
+              const entry = webDebugLogs[entryIndex]
+              const selected = entryIndex === selectedWebDebugIndex
+              const stage = entry?.stage || 'unknown'
+              const at = typeof entry?.at === 'string' ? entry.at : ''
+              return (
+                <button
+                  key={`${entryIndex}-${at}`}
+                  type="button"
+                  onClick={() => setSelectedWebDebugIndex(entryIndex)}
+                  className={`w-full px-3 py-2 text-left text-xs border-b border-border/50 last:border-b-0 ${
+                    selected
+                      ? 'bg-secondary text-foreground'
+                      : 'text-muted-foreground hover:bg-secondary/50'
+                  }`}
+                >
+                  <div className="font-medium">{stage}</div>
+                  <div className="truncate">{at}</div>
+                </button>
+              )
+            })}
+          </div>
 
-        <textarea
-          readOnly
-          rows={10}
-          aria-label={t('ChatGPT Web Debug Viewer')}
-          value={selectedWebDebugEntry ? JSON.stringify(selectedWebDebugEntry, null, 2) : ''}
-          placeholder={t('Select a debug entry to inspect request/response details')}
-          className="w-full px-3 py-2 text-xs font-mono bg-input border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary text-foreground"
-        />
-      </div>
+          <textarea
+            readOnly
+            rows={10}
+            aria-label={t('ChatGPT Web Debug Viewer')}
+            value={selectedWebDebugEntry ? JSON.stringify(selectedWebDebugEntry, null, 2) : ''}
+            placeholder={t('Select a debug entry to inspect request/response details')}
+            className="w-full px-3 py-2 text-xs font-mono bg-input border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary text-foreground"
+          />
+        </div>
+      )}
     </SettingSection>
   )
 }

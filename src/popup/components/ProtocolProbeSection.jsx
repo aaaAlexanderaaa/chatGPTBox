@@ -1,3 +1,4 @@
+import PropTypes from 'prop-types'
 import { useCallback, useEffect, useState } from 'preact/hooks'
 import { useTranslation } from 'react-i18next'
 import Browser from 'webextension-polyfill'
@@ -6,7 +7,7 @@ import {
   getProtocolProbeSpecs,
   PROTOCOL_PROBE_STORAGE_KEY,
 } from '../../services/protocol-probe/specs.mjs'
-import { SettingSection } from './SettingComponents.jsx'
+import { SettingSection, ToggleRow } from './SettingComponents.jsx'
 
 const STATUS_STYLES = {
   ok: 'border-border bg-secondary/30 text-muted-foreground',
@@ -40,7 +41,7 @@ function formatTime(value) {
   return new Date(parsed).toLocaleString()
 }
 
-export function ProtocolProbeSection() {
+export function ProtocolProbeSection({ config, updateConfig } = {}) {
   const { t } = useTranslation()
   const specs = getProtocolProbeSpecs()
   const [reports, setReports] = useState({})
@@ -95,9 +96,17 @@ export function ProtocolProbeSection() {
     <SettingSection
       title={t('Web protocol fingerprints')}
       description={t(
-        'Automatically compares official page scripts against the checked-in conversation-protocol reference whenever you load a supported site.',
+        'Compares official page scripts against the checked-in conversation-protocol reference when supported web sites load.',
       )}
     >
+      {config && updateConfig && (
+        <ToggleRow
+          label={t('Auto-scan protocol fingerprints on page load')}
+          hint={t('When off, protocol checks only run when you click Check now below.')}
+          checked={config.protocolProbeEnabled !== false}
+          onChange={(enabled) => updateConfig({ protocolProbeEnabled: enabled })}
+        />
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
@@ -186,4 +195,9 @@ export function ProtocolProbeSection() {
       </div>
     </SettingSection>
   )
+}
+
+ProtocolProbeSection.propTypes = {
+  config: PropTypes.object,
+  updateConfig: PropTypes.func,
 }

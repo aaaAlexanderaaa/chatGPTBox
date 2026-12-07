@@ -59,8 +59,8 @@ uncertain acknowledgement and Get. Earlier delivery records live in
 ## Operation and account boundary
 
 Gemini Web is off by default. Enabling it does not open a site, probe an account
-or submit a question. `Engines & Models → Overview` enables the engine; the
-`Gemini Web` sub-tab owns its page check, model detection, account rebinding
+or submit a question. `Settings → Engines & API` enables the engine; the
+`Gemini Web` sub-page owns its page check, model detection, account rebinding
 and hold recovery. An explicit page check reads the current website's readiness
 and available account models without sending a prompt, and every submission
 re-checks readiness before running.
@@ -69,7 +69,7 @@ The first successful page check binds the current account using a random local
 salt and a SHA-256 fingerprint of its visible Google Account link label in the
 page DOM. Raw account labels remain in the website context. A later account
 mismatch refuses work until the user explicitly clicks **Rebind current account**
-in `Settings → Engines & Models → Gemini Web` (available when no generation is
+in `Settings → Engines → Gemini Web` (available when no generation is
 active).
 
 This integration uses `scripting` (`chrome.scripting.executeScript` in `world:
@@ -171,14 +171,14 @@ Stop ends local observation and clicks Gemini's Stop button once via CDP when
 visible. Its acknowledgement does not promise remote cancellation. A challenge,
 upstream error, uncertain submission, Stop, lost document or debugger detach
 preserves a durable hold. Open Gemini to inspect the existing result, then click
-`Allow new requests` in `Settings → Engines & Models → Gemini Web` (or `Release`
-on an individual run in `Settings → Engines & Models → Overview` /
+`Allow new requests` in `Settings → Engines → Gemini Web` (or `Release`
+on an individual run in `Settings → Local API & MCP` /
 `POST /runs/:runId/release`). Review runs in one click, checks that no
 generation or account challenge is still active (when clearing an account
 pause), detaches any lingering CDP session, retires the old binding, and allows
 new work without replaying the old prompt. Releasing an individual run clears
 only that run's hold and lease without clearing an active account pause.
-`Settings → Engines & Models → Gemini Web` also provides `Close idle Gemini tabs`
+`Settings → Engines → Gemini Web` also provides `Close idle Gemini tabs`
 and `Rebind current account` controls.
 
 Up to three writer tabs and one separate readonly history tab are retained.
@@ -209,7 +209,7 @@ common actions (with the `:g` prefix) consume those interfaces.
 The [engine contract](engine-contract.md) exposes verified native-head append
 through the common run interface. `ask_engine(engine_id="geminiweb", query=...)`
 uses that same engine after enabling `Allow external API access` in
-`Settings → Engines & Models → Overview`. API, MCP, and Drafts share that single
+`Settings → Local API & MCP`. API, MCP, and Drafts share that single
 per-engine toggle.
 
 Unit tests cover wire parsing (`StreamGenerate`, `processSession`, `MaZiqc`,

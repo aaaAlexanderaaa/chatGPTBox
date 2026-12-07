@@ -1,21 +1,42 @@
-// Table-driven numeric config clamping (architecture plan step 6).
-//
-// getUserConfig() previously hand-wrote ~90 lines clamping 14 numeric fields,
-// with EACH field registered in THREE places: the clamp call, the needsFix
-// comparison, and the write-back. Adding a numeric field meant editing all
-// three and forgetting one silently broke validation.
-//
-// This module replaces that with a single NUMERIC_FIELDS table. Each entry
-// declares { key, kind, min, max }. The default value comes from defaultConfig
-// (passed in), so this file stays free of a config import. clampNumericConfig()
-// walks the table once to compute the clamped values, returns them + whether
-// anything changed + the partial object to persist.
-//
-// Pure and dependency-free (the clamp helpers are inlined) so it unit-tests
-// trivially without a browser.
+// Table-driven numeric config clamping backed directly by src/config/limits.mjs.
+// Pure and browser-free so every read path, UI input, and import shares one bound table.
 
 import { parseIntWithClamp } from '../utils/parse-int-with-clamp.mjs'
 import { parseFloatWithClamp } from '../utils/parse-float-with-clamp.mjs'
+import {
+  MAX_ANSWER_SCROLL_MARGIN,
+  MAX_API_SERVER_PORT,
+  MAX_API_SERVER_REQUEST_TIMEOUT_SECONDS,
+  MAX_API_SERVER_THINKING_TIMEOUT_SECONDS,
+  MAX_CHATGPT_WEB_CONVERSATION_POLL_INTERVAL_SECONDS,
+  MAX_CHATGPT_WEB_CONVERSATION_POLL_TIMEOUT_SECONDS,
+  MAX_CHATGPT_WEB_HISTORY_HYDRATE_LIMIT,
+  MAX_CHATGPT_WEB_HISTORY_HYDRATE_OFFSET,
+  MAX_CHATGPT_WEB_HISTORY_HYDRATE_RETRY_COUNT,
+  MAX_CHATGPT_WEB_HISTORY_SYNC_INTERVAL_HOURS,
+  MAX_CHATGPT_WEB_HISTORY_SYNC_RPM,
+  MAX_CONVERSATION_CONTEXT_LENGTH_LIMIT,
+  MAX_FLOATING_WINDOW_HEIGHT,
+  MAX_FLOATING_WINDOW_WIDTH,
+  MAX_NATIVE_PASTE_SCAN_LIMIT,
+  MAX_PAGE_CONTEXT_MAX_CHARS,
+  MAX_RESPONSE_TOKEN_LENGTH_LIMIT,
+  MIN_ANSWER_SCROLL_MARGIN,
+  MIN_API_SERVER_PORT,
+  MIN_API_SERVER_REQUEST_TIMEOUT_SECONDS,
+  MIN_API_SERVER_THINKING_TIMEOUT_SECONDS,
+  MIN_CHATGPT_WEB_CONVERSATION_POLL_INTERVAL_SECONDS,
+  MIN_CHATGPT_WEB_CONVERSATION_POLL_TIMEOUT_SECONDS,
+  MIN_CHATGPT_WEB_HISTORY_HYDRATE_LIMIT,
+  MIN_CHATGPT_WEB_HISTORY_HYDRATE_OFFSET,
+  MIN_CHATGPT_WEB_HISTORY_HYDRATE_RETRY_COUNT,
+  MIN_CHATGPT_WEB_HISTORY_SYNC_INTERVAL_HOURS,
+  MIN_CHATGPT_WEB_HISTORY_SYNC_RPM,
+  MIN_FLOATING_WINDOW_HEIGHT,
+  MIN_FLOATING_WINDOW_WIDTH,
+  MIN_NATIVE_PASTE_SCAN_LIMIT,
+  MIN_PAGE_CONTEXT_MAX_CHARS,
+} from './limits.mjs'
 
 /**
  * @typedef {'int'|'float'} NumericKind
@@ -29,24 +50,100 @@ import { parseFloatWithClamp } from '../utils/parse-float-with-clamp.mjs'
  * @property {number} max         Inclusive upper bound.
  */
 
-// LIMITS are passed as explicit values (not imported from limits.mjs) so the
-// table is self-describing and avoids a circular dependency on config/storage.
-// limits.mjs is the canonical home for these constants; storage.mjs forwards
-// them in when calling clampNumericConfig.
 export const NUMERIC_FIELDS = /** @type {NumericFieldSpec[]} */ ([
-  { key: 'maxResponseTokenLength', kind: 'int', min: 100, max: 384000 },
-  { key: 'maxConversationContextLength', kind: 'int', min: 0, max: 200 },
+  { key: 'maxResponseTokenLength', kind: 'int', min: 100, max: MAX_RESPONSE_TOKEN_LENGTH_LIMIT },
+  {
+    key: 'maxConversationContextLength',
+    kind: 'int',
+    min: 0,
+    max: MAX_CONVERSATION_CONTEXT_LENGTH_LIMIT,
+  },
   { key: 'temperature', kind: 'float', min: 0, max: 2 },
-  { key: 'apiServerRequestTimeoutSeconds', kind: 'int', min: 30, max: 3600 },
-  { key: 'apiServerThinkingTimeoutSeconds', kind: 'int', min: 30, max: 7200 },
-  { key: 'apiServerPort', kind: 'int', min: 1, max: 65535 },
-  { key: 'chatgptWebConversationPollTimeoutSeconds', kind: 'int', min: 30, max: 7200 },
-  { key: 'chatgptWebConversationPollIntervalSeconds', kind: 'int', min: 1, max: 300 },
-  { key: 'chatgptWebHistorySyncRpm', kind: 'int', min: 1, max: 30 },
-  { key: 'chatgptWebHistorySyncIntervalHours', kind: 'int', min: 1, max: 168 },
-  { key: 'chatgptWebHistoryHydrateLimit', kind: 'int', min: 0, max: 100000 },
-  { key: 'chatgptWebHistoryHydrateOffset', kind: 'int', min: 0, max: 100000 },
-  { key: 'chatgptWebHistoryHydrateRetryCount', kind: 'int', min: 0, max: 5 },
+  {
+    key: 'apiServerRequestTimeoutSeconds',
+    kind: 'int',
+    min: MIN_API_SERVER_REQUEST_TIMEOUT_SECONDS,
+    max: MAX_API_SERVER_REQUEST_TIMEOUT_SECONDS,
+  },
+  {
+    key: 'apiServerThinkingTimeoutSeconds',
+    kind: 'int',
+    min: MIN_API_SERVER_THINKING_TIMEOUT_SECONDS,
+    max: MAX_API_SERVER_THINKING_TIMEOUT_SECONDS,
+  },
+  { key: 'apiServerPort', kind: 'int', min: MIN_API_SERVER_PORT, max: MAX_API_SERVER_PORT },
+  {
+    key: 'chatgptWebConversationPollTimeoutSeconds',
+    kind: 'int',
+    min: MIN_CHATGPT_WEB_CONVERSATION_POLL_TIMEOUT_SECONDS,
+    max: MAX_CHATGPT_WEB_CONVERSATION_POLL_TIMEOUT_SECONDS,
+  },
+  {
+    key: 'chatgptWebConversationPollIntervalSeconds',
+    kind: 'int',
+    min: MIN_CHATGPT_WEB_CONVERSATION_POLL_INTERVAL_SECONDS,
+    max: MAX_CHATGPT_WEB_CONVERSATION_POLL_INTERVAL_SECONDS,
+  },
+  {
+    key: 'chatgptWebHistorySyncRpm',
+    kind: 'int',
+    min: MIN_CHATGPT_WEB_HISTORY_SYNC_RPM,
+    max: MAX_CHATGPT_WEB_HISTORY_SYNC_RPM,
+  },
+  {
+    key: 'chatgptWebHistorySyncIntervalHours',
+    kind: 'int',
+    min: MIN_CHATGPT_WEB_HISTORY_SYNC_INTERVAL_HOURS,
+    max: MAX_CHATGPT_WEB_HISTORY_SYNC_INTERVAL_HOURS,
+  },
+  {
+    key: 'chatgptWebHistoryHydrateLimit',
+    kind: 'int',
+    min: MIN_CHATGPT_WEB_HISTORY_HYDRATE_LIMIT,
+    max: MAX_CHATGPT_WEB_HISTORY_HYDRATE_LIMIT,
+  },
+  {
+    key: 'chatgptWebHistoryHydrateOffset',
+    kind: 'int',
+    min: MIN_CHATGPT_WEB_HISTORY_HYDRATE_OFFSET,
+    max: MAX_CHATGPT_WEB_HISTORY_HYDRATE_OFFSET,
+  },
+  {
+    key: 'chatgptWebHistoryHydrateRetryCount',
+    kind: 'int',
+    min: MIN_CHATGPT_WEB_HISTORY_HYDRATE_RETRY_COUNT,
+    max: MAX_CHATGPT_WEB_HISTORY_HYDRATE_RETRY_COUNT,
+  },
+  {
+    key: 'answerScrollMargin',
+    kind: 'int',
+    min: MIN_ANSWER_SCROLL_MARGIN,
+    max: MAX_ANSWER_SCROLL_MARGIN,
+  },
+  {
+    key: 'floatingWindowWidth',
+    kind: 'int',
+    min: MIN_FLOATING_WINDOW_WIDTH,
+    max: MAX_FLOATING_WINDOW_WIDTH,
+  },
+  {
+    key: 'floatingWindowHeight',
+    kind: 'int',
+    min: MIN_FLOATING_WINDOW_HEIGHT,
+    max: MAX_FLOATING_WINDOW_HEIGHT,
+  },
+  {
+    key: 'pageContextMaxChars',
+    kind: 'int',
+    min: MIN_PAGE_CONTEXT_MAX_CHARS,
+    max: MAX_PAGE_CONTEXT_MAX_CHARS,
+  },
+  {
+    key: 'chatgptNativePasteScanLimit',
+    kind: 'int',
+    min: MIN_NATIVE_PASTE_SCAN_LIMIT,
+    max: MAX_NATIVE_PASTE_SCAN_LIMIT,
+  },
 ])
 
 /**
@@ -64,11 +161,10 @@ export function clampNumericField(current, fallback, spec) {
 
 /**
  * Walk the NUMERIC_FIELDS table and clamp each field on `config` against its
- * default. Returns the clamped values, whether anything changed, and the
- * partial object to persist (only fields that changed).
+ * default. Returns the clamped values and whether anything changed.
  *
- * @param {object} config          The merged config (will be mutated in place by the caller via the returned clampedValues).
- * @param {object} defaultConfig   Source of defaults (keyed the same as NUMERIC_FIELDS).
+ * @param {object} config
+ * @param {object} defaultConfig
  * @returns {{ clampedValues: Record<string, number>, needsFix: boolean }}
  */
 export function clampNumericConfig(config, defaultConfig) {
@@ -76,7 +172,9 @@ export function clampNumericConfig(config, defaultConfig) {
   const clampedValues = {}
   let needsFix = false
   for (const spec of NUMERIC_FIELDS) {
+    if (!Object.hasOwn(defaultConfig, spec.key) && !Object.hasOwn(config, spec.key)) continue
     const fallback = defaultConfig[spec.key]
+    if (fallback === undefined) continue
     const clamped = clampNumericField(config[spec.key], fallback, spec)
     clampedValues[spec.key] = clamped
     if (clamped !== config[spec.key]) needsFix = true

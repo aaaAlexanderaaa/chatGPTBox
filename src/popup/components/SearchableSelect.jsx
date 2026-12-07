@@ -1,5 +1,6 @@
 import PropTypes from 'prop-types'
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { createPortal } from 'preact/compat'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useTranslation } from 'react-i18next'
 import { Check, ChevronDown, Search } from 'lucide-react'
 import { cn } from '../../utils/cn.mjs'
@@ -19,10 +20,36 @@ export function SearchableSelect({
   const listboxId = useMemo(() => `searchable-select-${++nextSelectId}`, [])
   const containerRef = useRef(null)
   const triggerRef = useRef(null)
+  const menuRef = useRef(null)
   const inputRef = useRef(null)
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
+  const [menuStyle, setMenuStyle] = useState(null)
+
+  const updateMenuPosition = useCallback(() => {
+    const trigger = triggerRef.current
+    if (!trigger) return
+    const rect = trigger.getBoundingClientRect()
+    const viewportW = window.innerWidth || 1024
+    const viewportH = window.innerHeight || 768
+    const width = Math.max(rect.width || 220, 200)
+    const maxWidth = Math.max(180, viewportW - 16)
+    const finalWidth = Math.min(width, maxWidth)
+    const left = Math.max(8, Math.min(rect.left, viewportW - finalWidth - 8))
+    const spaceBelow = viewportH - rect.bottom - 8
+    const spaceAbove = rect.top - 8
+    const openUpward = spaceBelow < 220 && spaceAbove > spaceBelow
+    setMenuStyle({
+      position: 'fixed',
+      left: `${Math.round(left)}px`,
+      width: `${Math.round(finalWidth)}px`,
+      ...(openUpward
+        ? { bottom: `${Math.round(viewportH - rect.top + 6)}px` }
+        : { top: `${Math.round(rect.bottom + 6)}px` }),
+      zIndex: 1200,
+    })
+  }, [])
 
   const selected = useMemo(() => options.find((opt) => opt.value === value), [options, value])
 
@@ -57,18 +84,28 @@ export function SearchableSelect({
 
   useEffect(() => {
     if (!open) return
-    const el = containerRef.current?.querySelector(`#${listboxId}-opt-${activeIndex}`)
+    const el = menuRef.current?.querySelector(`#${listboxId}-opt-${activeIndex}`)
     el?.scrollIntoView?.({ block: 'nearest' })
   }, [activeIndex, listboxId, open])
+
+  useLayoutEffect(() => {
+    if (!open) return
+    updateMenuPosition()
+    window.addEventListener('resize', updateMenuPosition)
+    window.addEventListener('scroll', updateMenuPosition, true)
+    return () => {
+      window.removeEventListener('resize', updateMenuPosition)
+      window.removeEventListener('scroll', updateMenuPosition, true)
+    }
+  }, [open, updateMenuPosition])
 
   useEffect(() => {
     if (!open) return
     const handleClickOutside = (event) => {
-      if (!containerRef.current) return
-      if (!containerRef.current.contains(event.target)) {
-        setOpen(false)
-        setQuery('')
-      }
+      const target = event.target
+      if (containerRef.current?.contains(target) || menuRef.current?.contains(target)) return
+      setOpen(false)
+      setQuery('')
     }
     document.addEventListener('mousedown', handleClickOutside)
     return () => document.removeEventListener('mousedown', handleClickOutside)
@@ -85,6 +122,112 @@ export function SearchableSelect({
     setOpen(false)
     setQuery('')
   }
+
+  const dropdownMenu = open && (
+    <div
+      ref={menuRef}
+      style={menuStyle || undefined}
+      className={cn(
+        menuStyle ? '' : 'absolute z-[1000] mt-2 w-full',
+        'rounded-lg border border-border bg-popover shadow-lg overflow-hidden',
+      )}
+    >
+      <div className="flex items-center gap-2 px-3 py-2 border-b border-border bg-card/50">
+        <Search className="w-4 h-4 text-muted-foreground" />
+        <input
+          ref={inputRef}
+          role="combobox"
+          aria-label={searchPlaceholder}
+          aria-expanded={open}
+          aria-controls={listboxId}
+          aria-activedescendant={
+            selectableItems[activeIndex] ? `${listboxId}-opt-${activeIndex}` : undefined
+          }
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.isComposing || e.keyCode === 229) return
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              setOpen(false)
+              setQuery('')
+              triggerRef.current?.focus()
+            } else if (e.key === 'ArrowDown' && selectableItems.length > 0) {
+              e.preventDefault()
+              setActiveIndex((index) => (index + 1) % selectableItems.length)
+            } else if (e.key === 'ArrowUp' && selectableItems.length > 0) {
+              e.preventDefault()
+              setActiveIndex(
+                (index) => (index - 1 + selectableItems.length) % selectableItems.length,
+              )
+            } else if (e.key === 'Enter') {
+              const chosen = selectableItems[activeIndex]
+              if (chosen) {
+                e.preventDefault()
+                applyValue(chosen.value)
+              }
+            }
+          }}
+          placeholder={searchPlaceholder}
+          className={cn(
+            'w-full bg-transparent outline-none text-sm text-foreground placeholder:text-muted-foreground',
+          )}
+        />
+      </div>
+
+      <div id={listboxId} className="max-h-64 overflow-auto" role="listbox">
+        {customValue && (
+          <button
+            id={`${listboxId}-opt-0`}
+            type="button"
+            role="option"
+            aria-selected={false}
+            onClick={() => applyValue(customValue)}
+            className={cn(
+              'w-full px-3 py-2 text-left text-sm hover:bg-secondary/60 transition-colors',
+              activeIndex === 0 ? 'bg-secondary/60' : undefined,
+            )}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <span className="truncate">{t('Use "{{value}}"', { value: customValue })}</span>
+            </div>
+          </button>
+        )}
+
+        {filteredOptions.length === 0 ? (
+          <div className="px-3 py-3 text-sm text-muted-foreground">{t('No results')}</div>
+        ) : (
+          filteredOptions.map((opt, idx) => {
+            const isSelected = opt.value === value
+            const itemIndex = customValue ? idx + 1 : idx
+            return (
+              <button
+                id={`${listboxId}-opt-${itemIndex}`}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                key={opt.value}
+                onClick={() => applyValue(opt.value)}
+                className={cn(
+                  'w-full px-3 py-2 text-left text-sm hover:bg-secondary/60 transition-colors',
+                  isSelected ? 'bg-secondary/40' : undefined,
+                  activeIndex === itemIndex ? 'bg-secondary/60' : undefined,
+                )}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <span className="truncate">{opt.label}</span>
+                  {isSelected && <Check className="w-4 h-4 text-primary shrink-0" />}
+                </div>
+                {opt.value !== opt.label && (
+                  <div className="text-xs text-muted-foreground truncate">{opt.value}</div>
+                )}
+              </button>
+            )
+          })
+        )}
+      </div>
+    </div>
+  )
 
   return (
     <div className="relative" ref={containerRef} style={{ minWidth }}>
@@ -106,104 +249,10 @@ export function SearchableSelect({
         <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
       </button>
 
-      {open && (
-        <div className="absolute z-[1000] mt-2 w-full rounded-lg border border-border bg-popover shadow-lg overflow-hidden">
-          <div className="flex items-center gap-2 px-3 py-2 border-b border-border bg-card/50">
-            <Search className="w-4 h-4 text-muted-foreground" />
-            <input
-              ref={inputRef}
-              role="combobox"
-              aria-label={searchPlaceholder}
-              aria-expanded={open}
-              aria-controls={listboxId}
-              aria-activedescendant={
-                selectableItems[activeIndex] ? `${listboxId}-opt-${activeIndex}` : undefined
-              }
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.isComposing || e.keyCode === 229) return
-                if (e.key === 'Escape') {
-                  e.preventDefault()
-                  setOpen(false)
-                  setQuery('')
-                  triggerRef.current?.focus()
-                } else if (e.key === 'ArrowDown' && selectableItems.length > 0) {
-                  e.preventDefault()
-                  setActiveIndex((index) => (index + 1) % selectableItems.length)
-                } else if (e.key === 'ArrowUp' && selectableItems.length > 0) {
-                  e.preventDefault()
-                  setActiveIndex(
-                    (index) => (index - 1 + selectableItems.length) % selectableItems.length,
-                  )
-                } else if (e.key === 'Enter') {
-                  const chosen = selectableItems[activeIndex]
-                  if (chosen) {
-                    e.preventDefault()
-                    applyValue(chosen.value)
-                  }
-                }
-              }}
-              placeholder={searchPlaceholder}
-              className={cn(
-                'w-full bg-transparent outline-none text-sm text-foreground placeholder:text-muted-foreground',
-              )}
-            />
-          </div>
-
-          <div id={listboxId} className="max-h-64 overflow-auto" role="listbox">
-            {customValue && (
-              <button
-                id={`${listboxId}-opt-0`}
-                type="button"
-                role="option"
-                aria-selected={false}
-                onClick={() => applyValue(customValue)}
-                className={cn(
-                  'w-full px-3 py-2 text-left text-sm hover:bg-secondary/60 transition-colors',
-                  activeIndex === 0 ? 'bg-secondary/60' : undefined,
-                )}
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <span className="truncate">{t('Use "{{value}}"', { value: customValue })}</span>
-                </div>
-              </button>
-            )}
-
-            {filteredOptions.length === 0 ? (
-              <div className="px-3 py-3 text-sm text-muted-foreground">{t('No results')}</div>
-            ) : (
-              filteredOptions.map((opt, idx) => {
-                const isSelected = opt.value === value
-                const itemIndex = customValue ? idx + 1 : idx
-                return (
-                  <button
-                    id={`${listboxId}-opt-${itemIndex}`}
-                    type="button"
-                    role="option"
-                    aria-selected={isSelected}
-                    key={opt.value}
-                    onClick={() => applyValue(opt.value)}
-                    className={cn(
-                      'w-full px-3 py-2 text-left text-sm hover:bg-secondary/60 transition-colors',
-                      isSelected ? 'bg-secondary/40' : undefined,
-                      activeIndex === itemIndex ? 'bg-secondary/60' : undefined,
-                    )}
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="truncate">{opt.label}</span>
-                      {isSelected && <Check className="w-4 h-4 text-primary shrink-0" />}
-                    </div>
-                    {opt.value !== opt.label && (
-                      <div className="text-xs text-muted-foreground truncate">{opt.value}</div>
-                    )}
-                  </button>
-                )
-              })
-            )}
-          </div>
-        </div>
-      )}
+      {dropdownMenu &&
+        (typeof document !== 'undefined' && document.body
+          ? createPortal(dropdownMenu, document.body)
+          : dropdownMenu)}
     </div>
   )
 }

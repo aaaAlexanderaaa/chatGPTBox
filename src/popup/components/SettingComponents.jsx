@@ -1,5 +1,6 @@
 import PropTypes from 'prop-types'
-import { useMemo } from 'preact/hooks'
+import { useEffect, useMemo, useState } from 'preact/hooks'
+import { ChevronDown, ChevronRight } from 'lucide-react'
 import { cn } from '../../utils/cn.mjs'
 import { Toggle } from '../../components/ui/Toggle.jsx'
 import { Input } from '../../components/ui/Input.jsx'
@@ -148,5 +149,70 @@ export function Divider({ className }) {
 }
 
 Divider.propTypes = {
+  className: PropTypes.string,
+}
+
+/**
+ * DisclosureSection - Progressive-disclosure drawer that stays collapsed by default
+ * and surfaces a live value summary on the right so power-user controls stay reachable
+ * without bloating the first screen.
+ */
+export function DisclosureSection({
+  id,
+  title,
+  summary,
+  defaultOpen = false,
+  forceOpen = false,
+  openNonce = 0,
+  children,
+  className,
+}) {
+  const [open, setOpen] = useState(defaultOpen || forceOpen)
+
+  useEffect(() => {
+    if (forceOpen) setOpen(true)
+  }, [forceOpen, openNonce])
+
+  return (
+    <div
+      id={id}
+      className={cn(
+        'rounded-xl border border-border bg-card overflow-hidden transition-colors',
+        className,
+      )}
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((prev) => !prev)}
+        className="w-full flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-left hover:bg-secondary/50 transition-colors"
+      >
+        <span className="inline-flex items-center gap-2 text-sm font-medium text-foreground">
+          {open ? (
+            <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
+          ) : (
+            <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+          )}
+          <span>{title}</span>
+        </span>
+        {summary && (
+          <span className="text-xs text-muted-foreground tabular-nums truncate max-w-full">
+            {summary}
+          </span>
+        )}
+      </button>
+      {open && <div className="px-4 pb-4 pt-3 border-t border-border/70 space-y-4">{children}</div>}
+    </div>
+  )
+}
+
+DisclosureSection.propTypes = {
+  id: PropTypes.string,
+  title: PropTypes.string.isRequired,
+  summary: PropTypes.string,
+  defaultOpen: PropTypes.bool,
+  forceOpen: PropTypes.bool,
+  openNonce: PropTypes.number,
+  children: PropTypes.node,
   className: PropTypes.string,
 }

@@ -288,4 +288,18 @@ describe('function UI across languages and model formats', () => {
     expect(root.textContent).not.toContain('Unexpected token')
     expect(root.textContent).not.toContain('not a valid reading guide')
   })
+
+  it('filters Link only (scope="url") functions accurately using the scope filter pill', () => {
+    const updateConfig = vi.fn().mockResolvedValue(undefined)
+    act(() => render(<FunctionLibrary config={state.config} updateConfig={updateConfig} />, root))
+    const linkPill = button('Link only')
+    expect(linkPill).toBeTruthy()
+    act(() => linkPill.click())
+    const rows = [...root.querySelectorAll('[data-function-id]')]
+    expect(rows.length).toBeGreaterThan(0)
+    expect(rows.some((r) => r.getAttribute('data-function-id') === 'preset.link')).toBe(true)
+    expect(rows.some((r) => r.getAttribute('data-function-id') === 'preset.page-overview')).toBe(
+      false,
+    )
+  })
 })

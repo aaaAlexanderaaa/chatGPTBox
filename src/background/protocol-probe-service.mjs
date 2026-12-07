@@ -139,10 +139,12 @@ function createProtocolProbeRuntime(injected = {}) {
 
   const inFlight = new Set()
 
-  async function isChatgptWebEnabled() {
+  async function isChatgptWebEnabled({ manual = false } = {}) {
     if (typeof deps.getUserConfig !== 'function') return true
     const config = await deps.getUserConfig().catch(() => null)
-    return config !== null && config.chatgptWebEnabled !== false
+    if (config === null || config.chatgptWebEnabled === false) return false
+    if (!manual && config.protocolProbeEnabled === false) return false
+    return true
   }
 
   async function persistAndNotify(report, previous) {
@@ -242,7 +244,8 @@ function createProtocolProbeRuntime(injected = {}) {
   }
 
   async function handleSnapshot(data) {
-    if (!(await isChatgptWebEnabled())) return { ran: false, reason: 'disabled' }
+    const manual = data?.trigger === 'manual'
+    if (!(await isChatgptWebEnabled({ manual }))) return { ran: false, reason: 'disabled' }
     const spec = specFromSnapshot(deps.specs, data)
     if (!spec) return { ran: false, reason: 'no_spec' }
     if (inFlight.has(spec.id)) return { ran: false, reason: 'busy' }
@@ -307,7 +310,8 @@ function createProtocolProbeRuntime(injected = {}) {
   }
 
   async function runOnOpenTabs({ trigger = 'manual' } = {}) {
-    if (!(await isChatgptWebEnabled())) return { ran: false, reason: 'disabled', count: 0 }
+    const manual = trigger === 'manual'
+    if (!(await isChatgptWebEnabled({ manual }))) return { ran: false, reason: 'disabled', count: 0 }
     if (!deps.tabsApi?.query) return { ran: false, reason: 'no_tabs_api', count: 0 }
     let tabs = []
     try {

@@ -22,7 +22,6 @@ import { useConfig } from '../../hooks/use-config.mjs'
 import { useWindowTheme } from '../../hooks/use-window-theme.mjs'
 import { applyDocumentAppearance } from '../../utils/appearance.mjs'
 import './styles.css'
-import ChatgptHistoryBrowser from '../../components/ChatgptHistoryBrowser/index.jsx'
 
 const RECONNECT_DELAY = 3000
 const MAX_LOG_ENTRIES = 200
@@ -146,7 +145,9 @@ function App() {
       if (!response.ok) {
         if (response.status === 401) {
           throw new Error(
-            'API token missing or invalid. Paste the token from ~/.chatgptbox/gateway-api-token into the API token field above and press Save.',
+            t(
+              'API token missing or invalid. Paste the token from ~/.chatgptbox/gateway-api-token into the API Bearer Token field above and press Save.',
+            ),
           )
         }
         throw new Error(
@@ -155,7 +156,7 @@ function App() {
       }
       return data
     },
-    [baseUrl, apiToken, bridgeToken],
+    [baseUrl, apiToken, bridgeToken, t],
   )
 
   const syncBridgeConfig = useCallback(async (targetPort = proxyPort.current) => {
@@ -263,7 +264,7 @@ function App() {
   const refreshConversation = useCallback(async () => {
     const conversationId = conversationIdInput.trim()
     if (!conversationId) {
-      setConversationError('Conversation ID is required')
+      setConversationError(t('Conversation ID is required'))
       return
     }
 
@@ -518,18 +519,6 @@ function App() {
     return () => disconnect()
   }, [enabled])
 
-  // -----------------------------------------------------------------------
-  // Scroll logs
-  // -----------------------------------------------------------------------
-
-  useEffect(() => {
-    logsEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [logs])
-
-  // -----------------------------------------------------------------------
-  // Port save
-  // -----------------------------------------------------------------------
-
   // Parked in reconnectTimer so disconnect() can cancel it. An untracked timer
   // here would survive a disable and resurrect the bridge 500ms later, leaving
   // the page connected with no visible control to stop it.
@@ -546,6 +535,91 @@ function App() {
       connect()
     }, 500)
   }, [enabled, addLog, connect])
+
+  // Stay in sync when Port, Tokens, Timeouts, or Enable toggle are updated from Settings.
+  useEffect(() => {
+    const storageChanges = Browser.storage?.onChanged || Browser.storage?.local?.onChanged
+    if (!storageChanges?.addListener) return
+    const listener = (changes, area) => {
+      if (area && area !== 'local') return
+      let reconnectNeeded = false
+      let nextPort = connectTarget.current.port
+      let nextToken = connectTarget.current.token
+
+      if (changes.apiServerPort?.newValue !== undefined) {
+        const parsed = Number(changes.apiServerPort.newValue) || 18080
+        if (parsed !== connectTarget.current.port) {
+          nextPort = parsed
+          setPort(parsed)
+          setPortInput(String(parsed))
+          reconnectNeeded = true
+        }
+      }
+      if (changes.apiServerBridgeToken?.newValue !== undefined) {
+        const next = String(changes.apiServerBridgeToken.newValue || '').trim()
+        if (next !== connectTarget.current.token) {
+          nextToken = next
+          setBridgeToken(next)
+          setBridgeTokenInput(next)
+          reconnectNeeded = true
+        }
+      }
+      if (changes.apiServerApiToken?.newValue !== undefined) {
+        const next = String(changes.apiServerApiToken.newValue || '').trim()
+        setApiToken(next)
+        setApiTokenInput(next)
+      }
+      if (changes.apiServerEnabled?.newValue !== undefined) {
+        const nextEnabled = changes.apiServerEnabled.newValue === true
+        setEnabled((prev) => {
+          if (prev === nextEnabled) return prev
+          addLog(
+            nextEnabled
+              ? 'API Server bridge enabled from Settings.'
+              : 'API Server bridge disabled from Settings.',
+          )
+          return nextEnabled
+        })
+      }
+      if (
+        changes.apiServerRequestTimeoutSeconds ||
+        changes.apiServerThinkingTimeoutSeconds ||
+        changes.apiServerKeepHistory
+      ) {
+        void syncBridgeConfig()
+      }
+      if (reconnectNeeded) {
+        connectTarget.current = {
+          port: nextPort,
+          token: nextToken,
+          url: buildBridgeWsUrl(nextPort, nextToken),
+        }
+        addLog(
+          nextToken
+            ? `Bridge settings updated (port ${nextPort}). Reconnecting…`
+            : 'Bridge token cleared.',
+        )
+        disconnect()
+        if (nextToken && changes.apiServerEnabled?.newValue !== false) {
+          scheduleReconnect()
+        }
+      }
+    }
+    storageChanges.addListener(listener)
+    return () => storageChanges.removeListener(listener)
+  }, [addLog, disconnect, scheduleReconnect, syncBridgeConfig])
+
+  // -----------------------------------------------------------------------
+  // Scroll logs
+  // -----------------------------------------------------------------------
+
+  useEffect(() => {
+    logsEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [logs])
+
+  // -----------------------------------------------------------------------
+  // Port save
+  // -----------------------------------------------------------------------
 
   const savePort = useCallback(() => {
     const n = parseInt(portInput, 10)
@@ -674,7 +748,7 @@ function App() {
       <section className="api-server-status">
         <div className="status-row">
           <span className={`status-dot ${statusClass}`} />
-          <span className="status-text">{status}</span>
+          <span className="status-text">{t(`bridgeStatus.${status}`, { defaultValue: status })}</span>
           <span className="request-count">
             {t('{{count}} requests served', { count: requestCount })}
           </span>
@@ -714,12 +788,12 @@ function App() {
         </div>
 
         <div className="url-row">
-          <label className="port-label">{t('Bridge token')}:</label>
+          <label className="port-label">{t('Bridge Token')}:</label>
           <input
             type="password"
             value={bridgeTokenInput}
             onChange={(e) => setBridgeTokenInput(e.target.value)}
-            placeholder="Printed by npm run api-server"
+            placeholder={t('Printed by npm run api-server')}
             className="token-input"
             autoComplete="off"
           />
@@ -731,7 +805,7 @@ function App() {
         </div>
 
         <div className="url-row">
-          <label className="port-label">{t('API token')}:</label>
+          <label className="port-label">{t('API Bearer Token')}:</label>
           <input
             type="password"
             value={apiTokenInput}
@@ -800,43 +874,64 @@ function App() {
 
       {diag && !diag.chatgptTabOk && !diag.canFetchChatgpt && (
         <section className="api-server-warn">
-          <strong>ChatGPT Web models will not work yet.</strong>
+          <strong>{t('ChatGPT Web models will not work yet.')}</strong>
           <p>
-            This browser is blocking direct requests to chatgpt.com from the extension. To fix this,
-            open{' '}
+            {t(
+              'This browser is blocking direct requests to chatgpt.com from the extension. Open chatgpt.com in a tab in this browser and sign in so requests can route through a background proxy tab.',
+            )}{' '}
             <a href="https://chatgpt.com" target="_blank" rel="noreferrer">
               chatgpt.com
-            </a>{' '}
-            in a tab in this browser and make sure you are logged in. The extension will
-            automatically route requests through a dedicated background proxy tab.
+            </a>
           </p>
         </section>
       )}
 
+      <section className="api-server-logs">
+        <h3>
+          {t('Log')}
+          {logs.length > 0 && (
+            <button className="btn-clear-logs" onClick={() => setLogs([])}>
+              {t('Clear')}
+            </button>
+          )}
+        </h3>
+        <div className="log-container">
+          {logs.length === 0 && <div className="log-empty">{t('No log entries yet.')}</div>}
+          {logs.map((entry, i) => (
+            <div key={i} className={`log-entry log-${entry.type}`}>
+              <span className="log-time">{entry.time.split('T')[1].split('.')[0]}</span>
+              <span className="log-msg">{entry.msg}</span>
+            </div>
+          ))}
+          <div ref={logsEndRef} />
+        </div>
+      </section>
+
       <section className="api-server-usage">
-        <h3>{t('Usage')}</h3>
-        <ol>
-          <li>{t('Enable the API Server Bridge above')}</li>
-          <li>
-            {t('Run in a terminal')}:{' '}
-            <code>npm run api-server{showPort ? ` -- --port ${port}` : ''}</code>
-          </li>
-          <li>{t('Copy the bridge token it prints into the field above')}</li>
-          <li>
-            {t(
-              'Copy the separate API token into the API token field for health and conversation requests',
-            )}
-          </li>
-          <li>{t('In Engines, allow external API access for the engines you need.')}</li>
-          <li>{t('Keep this page open to connect the API server to the enabled web engines.')}</li>
-          <li>{t('Sign in to the website of each web engine you want to use.')}</li>
-          <li>
-            {t('Send requests to')} <code>http://127.0.0.1:{port}/v1/chat/completions</code>
-          </li>
-        </ol>
         <details>
-          <summary>{t('Example curl command')}</summary>
-          <pre>{`curl http://127.0.0.1:${port}/v1/chat/completions \\
+          <summary style={{ cursor: 'pointer', fontWeight: 600 }}>{t('Usage & setup guide')}</summary>
+          <ol style={{ marginTop: '10px' }}>
+            <li>{t('Enable the API Server Bridge above or in Settings → Local API & MCP')}</li>
+            <li>
+              {t('Run in a terminal')}:{' '}
+              <code>npm run api-server{showPort ? ` -- --port ${port}` : ''}</code>
+            </li>
+            <li>{t('Copy the bridge token it prints into the field above')}</li>
+            <li>
+              {t(
+                'Copy the separate API token into the API token field for health and conversation requests',
+              )}
+            </li>
+            <li>{t('In Settings → Local API & MCP, allow external API access for the engines you need.')}</li>
+            <li>{t('Keep this page open to connect the API server to the enabled web engines.')}</li>
+            <li>{t('Sign in to the website of each web engine you want to use.')}</li>
+            <li>
+              {t('Send requests to')} <code>http://127.0.0.1:{port}/v1/chat/completions</code>
+            </li>
+          </ol>
+          <details>
+            <summary>{t('Example curl command')}</summary>
+            <pre>{`curl http://127.0.0.1:${port}/v1/chat/completions \\
   -H "Authorization: Bearer <API token>" \\
   -H "Content-Type: application/json" \\
   -d '{
@@ -845,66 +940,63 @@ function App() {
     "messages": [{"role": "user", "content": "Hello!"}],
     "stream": false
   }'`}</pre>
-        </details>
-        <details>
-          <summary>{t('Configuration')}</summary>
-          <div className="config-help">
-            <p>
-              <strong>Port:</strong> Change the port above, or start the server with{' '}
-              <code>--port &lt;number&gt;</code> or set{' '}
-              <code>CHATGPT_GATEWAY_PORT=&lt;number&gt;</code>.
-            </p>
-            <p>
-              <strong>Enable/Disable:</strong> Use the toggle above. When disabled, the bridge will
-              not connect to the API server.
-            </p>
-            <p>
-              <strong>Bridge token:</strong> The gateway only accepts the bridge from a holder of
-              this token, so no other page can take over the channel. It is printed on startup and
-              stored in <code>~/.chatgptbox/gateway-bridge-token</code>; override it with{' '}
-              <code>--bridge-token &lt;token&gt;</code> or <code>CHATGPT_GATEWAY_BRIDGE_TOKEN</code>
-              . It guards the bridge connection, not ordinary API clients.
-            </p>
-            <p>
-              <strong>API token:</strong> Read it from <code>~/.chatgptbox/gateway-api-token</code>{' '}
-              and paste it above for this page&apos;s Server Health and ChatGPT Conversations
-              requests. Other HTTP clients, including Drafts, must send it as{' '}
-              <code>Authorization: Bearer &lt;API token&gt;</code>. Keep it private.
-            </p>
-            <p>
-              <strong>Protocol contract:</strong> All HTTP requests require the API bearer token.
-              Sending an <code>Idempotency-Key</code> header on write endpoints is optional but
-              recommended when retrying after network drops; Drafts and MCP send one automatically.
-              The gateway never auto-retries a write after dispatch.
-            </p>
-            <p>
-              <strong>Status and health:</strong> Visit <code>http://127.0.0.1:{port}/status</code>{' '}
-              for a quick bridge check, or <code>http://127.0.0.1:{port}/health</code> for detailed
-              diagnostics.
-            </p>
-            <p>
-              <strong>Conversation APIs:</strong> Use <code>GET /chatgpt/conversations</code> to
-              read the local cache, or add <code>?force_sync=true</code> for a rate-limited full
-              list sync after enabling history synchronization in extension settings,{' '}
-              <code>POST /chatgpt/conversations</code> to start a new background thread without
-              waiting for the answer, <code>GET /chatgpt/conversations/&lt;id&gt;?think=true</code>{' '}
-              for a normalized snapshot with reasoning data,{' '}
-              <code>POST /chatgpt/conversations/&lt;id&gt;/messages</code> to send a follow-up, and{' '}
-              <code>POST /chatgpt/conversations/&lt;id&gt;/refresh</code> to refresh pending output.
-            </p>
-          </div>
+          </details>
+          <details>
+            <summary>{t('Configuration')}</summary>
+            <div className="config-help">
+              <p>
+                <strong>{t('Port')}:</strong>{' '}
+                {t('Change the port above or in Settings → Local API & MCP, or start the server with')}{' '}
+                <code>--port &lt;number&gt;</code> /{' '}
+                <code>CHATGPT_GATEWAY_PORT=&lt;number&gt;</code>.
+              </p>
+              <p>
+                <strong>{t('Bridge Token')}:</strong> {t('Stored in')}{' '}
+                <code>~/.chatgptbox/gateway-bridge-token</code>;{' '}
+                {t('guards the bridge WebSocket.')}
+              </p>
+              <p>
+                <strong>{t('API Bearer Token')}:</strong> {t('Stored in')}{' '}
+                <code>~/.chatgptbox/gateway-api-token</code>;{' '}
+                {t('sent by HTTP clients, MCP, and Drafts as')}{' '}
+                <code>Authorization: Bearer &lt;API token&gt;</code>.
+              </p>
+              <p>
+                <strong>{t('Status and health')}:</strong> {t('Visit')}{' '}
+                <code>http://127.0.0.1:{port}/status</code> /{' '}
+                <code>http://127.0.0.1:{port}/health</code>.
+              </p>
+            </div>
+          </details>
         </details>
       </section>
 
       <section className="api-server-conversations">
-        <h3>{t('ChatGPT Conversations')}</h3>
-        <p className="conversation-subtitle">
-          {t(
-            'Browse the local conversation list, preview messages, and export a selected conversation.',
-          )}
-        </p>
-        <ChatgptHistoryBrowser />
-
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '8px' }}>
+          <h3 style={{ margin: 0 }}>{t('API Diagnostics & Cache Tools')}</h3>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() =>
+                void Browser.tabs.create({ url: Browser.runtime.getURL('options.html?tab=gateway') })
+              }
+            >
+              {t('Gateway Settings')}
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() =>
+                void Browser.tabs.create({
+                  url: Browser.runtime.getURL('options.html?tab=data&section=chatgpt-history-library'),
+                })
+              }
+            >
+              {t('Open History Library')}
+            </button>
+          </div>
+        </div>
         <details className="conversation-help">
           <summary>{t('API diagnostics and full cache backup')}</summary>
           <div className="conversation-toolbar">
@@ -987,12 +1079,14 @@ function App() {
                             item.pending ? 'conversation-badge-pending' : 'conversation-badge-ready'
                           }`}
                         >
-                          {item.pending ? `pending (${item.asyncStatus ?? '...'})` : 'ready'}
+                          {item.pending
+                            ? t('pending ({{status}})', { status: item.asyncStatus ?? '...' })
+                            : t('ready')}
                         </span>
                       </div>
                       <div className="conversation-meta">{item.id}</div>
                       <div className="conversation-meta">
-                        {t('Updated')}: {item.updateTime || item.createTime || 'unknown'}
+                        {t('Updated')}: {item.updateTime || item.createTime || t('unknown')}
                       </div>
                     </button>
                   )
@@ -1046,27 +1140,6 @@ curl -X POST http://127.0.0.1:${port}/chatgpt/conversations/<conversation-id>/re
   -H "Content-Type: application/json" \\
   -d '{"preferResume":false,"think":true}'`}</pre>
         </details>
-      </section>
-
-      <section className="api-server-logs">
-        <h3>
-          {t('Log')}
-          {logs.length > 0 && (
-            <button className="btn-clear-logs" onClick={() => setLogs([])}>
-              {t('Clear')}
-            </button>
-          )}
-        </h3>
-        <div className="log-container">
-          {logs.length === 0 && <div className="log-empty">{t('No log entries yet.')}</div>}
-          {logs.map((entry, i) => (
-            <div key={i} className={`log-entry log-${entry.type}`}>
-              <span className="log-time">{entry.time.split('T')[1].split('.')[0]}</span>
-              <span className="log-msg">{entry.msg}</span>
-            </div>
-          ))}
-          <div ref={logsEndRef} />
-        </div>
       </section>
     </div>
   )

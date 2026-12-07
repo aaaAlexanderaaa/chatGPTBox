@@ -7,6 +7,7 @@ import {
   CHATGPT_WEB_DEFAULT_MODEL_KEY,
   CHATGPT_WEB_DEFAULT_MODEL_SLUG,
   CHATGPT_WEB_DEFAULT_THINKING_EFFORT,
+  DEFAULT_ANSWER_SCROLL_MARGIN,
   DEFAULT_API_SERVER_REQUEST_TIMEOUT_SECONDS,
   DEFAULT_API_SERVER_THINKING_TIMEOUT_SECONDS,
   DEFAULT_CHATGPT_WEB_CONVERSATION_POLL_INTERVAL_SECONDS,
@@ -16,9 +17,18 @@ import {
   DEFAULT_CHATGPT_WEB_HISTORY_HYDRATE_RETRY_COUNT,
   DEFAULT_CHATGPT_WEB_HISTORY_SYNC_INTERVAL_HOURS,
   DEFAULT_CHATGPT_WEB_HISTORY_SYNC_RPM,
+  DEFAULT_FLOATING_WINDOW_HEIGHT,
+  DEFAULT_FLOATING_WINDOW_WIDTH,
   DEFAULT_MAX_CONVERSATION_CONTEXT_LENGTH,
   DEFAULT_MAX_RESPONSE_TOKEN_LENGTH,
+  DEFAULT_PAGE_CONTEXT_MAX_CHARS,
 } from './limits.mjs'
+import {
+  ACTIVATION_ONLY_KEYS,
+  BUILTIN_SITE_KEYS,
+  LEGACY_CREDENTIAL_KEYS,
+  RUNTIME_STATE_KEYS,
+} from './schema.mjs'
 import { isChatgptWebThinkingEffort } from '../services/clients/chatgpt-web/thinking.mjs'
 import { migrateArrayField, normalizeStoredModelSelection } from './migrations.mjs'
 import { getModuleConfigDefaults } from '../modules/index.mjs'
@@ -59,6 +69,7 @@ export const defaultConfig = {
   browserAssistantEnabled: true,
   browserAssistantFunctions: [],
   browserFunctionOverrides: {},
+  browserFunctionOrder: [],
   // general
 
   /** @type {keyof TriggerMode}*/
@@ -89,35 +100,26 @@ export const defaultConfig = {
   alwaysFloatingSidebar: false,
   allowEscToCloseAll: false,
   lockWhenAnswer: true,
-  answerScrollMargin: 200,
+  answerScrollMargin: DEFAULT_ANSWER_SCROLL_MARGIN,
   autoRegenAfterSwitchModel: false,
   selectionToolsNextToInputBox: false,
   alwaysPinWindow: false,
   focusAfterAnswer: true,
-
-  apiKey: '', // openai ApiKey
+  sendMessageShortcut: 'enter',
+  floatingWindowWidth: DEFAULT_FLOATING_WINDOW_WIDTH,
+  floatingWindowHeight: DEFAULT_FLOATING_WINDOW_HEIGHT,
+  pageContextMaxChars: DEFAULT_PAGE_CONTEXT_MAX_CHARS,
 
   azureApiKey: '',
   azureEndpoint: '',
   azureDeploymentName: '',
 
   claudeApiKey: '',
-  chatglmApiKey: '',
-  moonshotApiKey: '',
-  deepSeekApiKey: '',
-
-  customApiKey: '',
-
-  customModelApiUrl: 'http://localhost:8000/v1/chat/completions',
   customModelName: 'gpt-4.1',
 
   ollamaEndpoint: 'http://127.0.0.1:11434',
-  ollamaModelName: 'llama4',
   ollamaApiKey: '',
   ollamaKeepAliveTime: '5m',
-
-  openRouterApiKey: '',
-  aimlApiKey: '',
 
   // advanced
 
@@ -155,6 +157,7 @@ export const defaultConfig = {
   customClaudeApiUrl: 'https://api.anthropic.com',
   disableWebModeHistory: true,
   debugChatgptWebRequests: false,
+  protocolProbeEnabled: true,
   hideContextMenu: false,
   cropText: true,
   siteRegex: 'match nothing',
@@ -166,10 +169,10 @@ export const defaultConfig = {
   l1Providers: createDefaultL1Providers(),
   geminiWebReady: false,
   geminiWebAccountModels: [],
+  geminiWebThinkingLevel: '',
   chatgptWebEnabledModels: [CHATGPT_WEB_DEFAULT_MODEL_SLUG],
   grokWebEnabledModels: [],
   showLegacyProviderNotice: false,
-  showDeprecatedModels: false,
   // Account-available ChatGPT Web slugs (D-15): written by the background
   // whenever the model catalog refreshes; empty = unknown, pickers filter
   // nothing.
@@ -208,33 +211,7 @@ export const defaultConfig = {
     },
   ],
   customContentExtractors: [{ ...defaultExtractor }],
-  activeSiteAdapters: [
-    'google',
-    'bilibili',
-    'github',
-    'gitlab',
-    'quora',
-    'reddit',
-    'youtube',
-    'zhihu',
-    'stackoverflow',
-    'juejin',
-    'mp.weixin.qq',
-    'followin',
-    'arxiv',
-    'bing',
-    'yahoo',
-    'duckduckgo',
-    'startpage',
-    'baidu',
-    'kagi',
-    'yandex',
-    'naver',
-    'brave',
-    'searx',
-    'ecosia',
-    'presearch',
-  ],
+  activeSiteAdapters: [...BUILTIN_SITE_KEYS],
   accessToken: '',
   tokenSavedOn: 0,
   notificationJumpBackTabId: 0,
@@ -259,44 +236,7 @@ export const defaultConfig = {
     'code',
     'ask',
   ],
-  selectionToolsDesc: [
-    'Explain',
-    'Translate',
-    'Translate (To English)',
-    'Summary',
-    'Polish',
-    'Sentiment Analysis',
-    'Divide Paragraphs',
-    'Code Explain',
-    'Ask',
-  ],
-  siteAdapters: [
-    'google',
-    'bilibili',
-    'github',
-    'gitlab',
-    'quora',
-    'reddit',
-    'youtube',
-    'zhihu',
-    'stackoverflow',
-    'juejin',
-    'mp.weixin.qq',
-    'followin',
-    'arxiv',
-    'bing',
-    'yahoo',
-    'duckduckgo',
-    'startpage',
-    'baidu',
-    'kagi',
-    'yandex',
-    'naver',
-    'brave',
-    'searx',
-    'ecosia',
-    'presearch',
-  ],
+  siteAdapters: [...BUILTIN_SITE_KEYS],
 
   // Optional engine modules contribute their config keys through the module
   // seam (D-10: the settings skeleton ships first, domains migrate in).
@@ -378,11 +318,22 @@ export async function getUserConfig() {
   }
 
   // Only treat an explicit boolean `true` as enabled.
-  config.showDeprecatedModels = config.showDeprecatedModels === true
   config.debugChatgptWebRequests = config.debugChatgptWebRequests === true
+  config.protocolProbeEnabled = config.protocolProbeEnabled !== false
   config.dshModuleEnabled = config.dshModuleEnabled === true
   config.apiServerEnabled = config.apiServerEnabled === true
   config.apiServerKeepHistory = config.apiServerKeepHistory === true
+  if (!['enter', 'mod+enter'].includes(config.sendMessageShortcut)) {
+    config.sendMessageShortcut = 'enter'
+    migrationPatch.sendMessageShortcut = 'enter'
+  }
+  if (!['', 'low', 'medium', 'high'].includes(config.geminiWebThinkingLevel)) {
+    config.geminiWebThinkingLevel = ''
+    migrationPatch.geminiWebThinkingLevel = ''
+  }
+  if (!Array.isArray(config.browserFunctionOrder)) {
+    config.browserFunctionOrder = []
+  }
   config.chatgptWebHistorySyncEnabled = config.chatgptWebHistorySyncEnabled === true
   config.chatgptWebHistorySyncArchived = config.chatgptWebHistorySyncArchived === true
   config.chatgptWebHistorySyncOnlyWhenIdle = config.chatgptWebHistorySyncOnlyWhenIdle !== false
@@ -555,32 +506,9 @@ export async function setAccessToken(accessToken) {
 const TOKEN_DURATION = 30 * 24 * 3600 * 1000
 
 export const EXCLUDED_TRANSFER_KEYS = new Set([
-  'accessToken',
-  'tokenSavedOn',
-  'chatgptTabId',
-  'chatgptAccountId',
-  'chatgptArkoseReqUrl',
-  'chatgptArkoseReqForm',
-  'notificationJumpBackTabId',
-  'apiServerEnabled',
-  'apiServerBridgeToken',
-  'apiServerApiToken',
-  'engineExposure',
-  'engineExposureVersion',
-  'chatgptWebAccountModels',
-  'geminiWebReady',
-  'geminiWebAccountModels',
-  'grokWebSignedIn',
-  'grokWebAccountTier',
-  'grokWebAccountModels',
-  'chatgptNativePasteEnabled',
-  'chatgptNativePasteActivationError',
-  'chatgptNativeModelLockEnabled',
-  'userLanguage',
-  'apiModes',
-  'selectionTools',
-  'selectionToolsDesc',
-  'siteAdapters',
+  ...RUNTIME_STATE_KEYS,
+  ...ACTIVATION_ONLY_KEYS,
+  ...LEGACY_CREDENTIAL_KEYS,
 ])
 
 export async function clearOldAccessToken() {

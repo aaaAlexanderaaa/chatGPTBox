@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useTranslation } from 'react-i18next'
 import Browser from 'webextension-polyfill'
-import { SlidersHorizontal, Cpu, Wrench, Globe, ShieldCheck } from 'lucide-react'
-import { EXCLUDED_TRANSFER_KEYS, defaultConfig, setUserConfig } from '../config/storage.mjs'
-import { sanitizeImportedConfig } from '../config/import-export.mjs'
+import { Menu, Search, SlidersHorizontal, X } from 'lucide-react'
 import { useSettingsConfig, useApplyAppearance } from '../hooks/use-settings-config.mjs'
-import { downloadJsonFile, pickJsonFile } from '../popup/file-transfer.mjs'
 import { cn } from '../utils/cn.mjs'
+import {
+  ALL_PAGE_MAP,
+  ENGINE_PAGES,
+  SETTINGS_NAV_GROUPS,
+  SETTINGS_SEARCH_ITEMS,
+  SETTINGS_SECTIONS,
+  buildUrlForPage,
+  isSearchItemModified,
+  parseRouteFromLocation,
+  parseSectionFromLocation,
+} from './settings-search-index.mjs'
 
 import { GeneralTab } from '../popup/components/GeneralTab.jsx'
 import { AppearanceTab } from '../popup/components/AppearanceTab.jsx'
@@ -15,358 +23,425 @@ import { ChatgptWebTab } from '../popup/components/ChatgptWebTab.jsx'
 import { GrokWebTab } from '../popup/components/GrokWebTab.jsx'
 import { GeminiWebTab } from '../popup/components/GeminiWebTab.jsx'
 import { DshEngineTab } from '../popup/components/DshEngineTab.jsx'
-import { BehaviorTab } from '../popup/components/BehaviorTab.jsx'
 import { ToolsTab } from '../popup/components/ToolsTab.jsx'
 import { FeaturesTab } from '../popup/components/FeaturesTab.jsx'
-import { AdvancedTab } from '../popup/components/AdvancedTab.jsx'
+import { PrivacyRedactionPage } from './pages/PrivacyRedactionPage.jsx'
+import { GatewayPage } from './pages/GatewayPage.jsx'
+import { DataDiagnosticsPage } from './pages/DataDiagnosticsPage.jsx'
 
-export const SETTINGS_SECTIONS = [
-  {
-    id: 'general',
-    label: 'General & Appearance',
-    icon: SlidersHorizontal,
-    description: 'Language, triggers, theme, accents, and window behavior',
-  },
-  {
-    id: 'engines',
-    label: 'Engines & Models',
-    icon: Cpu,
-    description: 'Default engine, API providers, web engines, and local agent connections',
-  },
-  {
-    id: 'functions',
-    label: 'Functions',
-    icon: Wrench,
-    description: 'Reusable page, selection, and rewrite functions',
-  },
-  {
-    id: 'sites',
-    label: 'Sites & Integrations',
-    icon: Globe,
-    description: 'Site adapters, per-site engines, extractors, and ChatGPT site enhancements',
-  },
-  {
-    id: 'advanced',
-    label: 'Privacy, Bridge & Data',
-    icon: ShieldCheck,
-    description: 'Local API Server Bridge, privacy controls, backups, and reset',
-  },
-]
-
-const ENGINE_SUBTABS = [
-  { id: 'overview', label: 'Overview', alwaysEnabled: true },
-  {
-    id: 'chatgptweb',
-    label: 'ChatGPT Web',
-    configKey: 'chatgptWebEnabled',
-    enabled: (config) => config.chatgptWebEnabled !== false,
-    enableHint: 'ChatGPT Web is currently off.',
-  },
-  {
-    id: 'geminiweb',
-    label: 'Gemini Web',
-    configKey: 'geminiWebEnabled',
-    enabled: (config) => config.geminiWebEnabled === true,
-    enableHint: 'Gemini Web is currently off.',
-  },
-  {
-    id: 'grokweb',
-    label: 'Grok Web',
-    configKey: 'grokWebEnabled',
-    enabled: (config) => config.grokWebEnabled === true,
-    enableHint: 'Grok Web is currently off.',
-  },
-  {
-    id: 'dsh',
-    label: 'DeepSeek Harness',
-    configKey: 'dshModuleEnabled',
-    enabled: (config) => config.dshModuleEnabled === true,
-    enableHint: 'DeepSeek Harness is currently off.',
-  },
-]
-
-const ENGINE_SUBTAB_IDS = new Set(ENGINE_SUBTABS.map((item) => item.id))
-const SECTION_IDS = new Set(SETTINGS_SECTIONS.map((item) => item.id))
-
-function parseRouteFromSearch(searchStr) {
-  const params = new URLSearchParams(searchStr)
-  const rawTab = params.get('tab') || ''
-  const rawEngine = params.get('engine') || ''
-
-  if (rawTab === 'chatgptweb' || rawTab === 'geminiweb' || rawTab === 'grokweb' || rawTab === 'dsh') {
-    return { section: 'engines', engineSubTab: rawTab }
-  }
-  if (rawTab === 'appearance' || rawTab === 'behavior') {
-    return { section: 'general', engineSubTab: 'overview' }
-  }
-  if (rawTab === 'tools') {
-    return { section: 'functions', engineSubTab: 'overview' }
-  }
-  if (rawTab === 'features') {
-    return { section: 'sites', engineSubTab: 'overview' }
-  }
-  const section = SECTION_IDS.has(rawTab) ? rawTab : 'general'
-  const engineSubTab =
-    section === 'engines' && ENGINE_SUBTAB_IDS.has(rawEngine) ? rawEngine : 'overview'
-  return { section, engineSubTab }
-}
-
-function buildUrlForRoute(section, engineSubTab) {
-  const url = new URL(window.location.href)
-  url.searchParams.set('tab', section)
-  if (section === 'engines' && engineSubTab && engineSubTab !== 'overview') {
-    url.searchParams.set('engine', engineSubTab)
-  } else {
-    url.searchParams.delete('engine')
-  }
-  if (section !== 'advanced') url.hash = ''
-  return url
-}
+export { SETTINGS_SECTIONS }
 
 function SettingsCenter() {
   const { t } = useTranslation()
   const [config, updateConfig, configReadState] = useSettingsConfig()
   useApplyAppearance(config)
 
-  const [route, setRoute] = useState(() => parseRouteFromSearch(window.location.search))
-  const [importError, setImportError] = useState('')
+  const [activePage, setActivePage] = useState(() =>
+    parseRouteFromLocation(window.location.search, window.location.hash),
+  )
+  const [expandedTarget, setExpandedTarget] = useState(() => ({
+    id: parseSectionFromLocation(window.location.search),
+    nonce: 0,
+  }))
+  const expandedSection = expandedTarget.id
+  const openNonce = expandedTarget.nonce
+  const [searchQuery, setSearchQuery] = useState('')
+  const [onlyModified, setOnlyModified] = useState(false)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [isMobileViewport, setIsMobileViewport] = useState(() =>
+    typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 760px)').matches
+      : false,
+  )
+  const searchInputRef = useRef(null)
+  const mobileMenuTriggerRef = useRef(null)
+  const mobileCloseRef = useRef(null)
+  const navRef = useRef(null)
+  const contentRef = useRef(null)
 
-  const navigate = useCallback((nextSection, nextEngine = 'overview', { replace = false } = {}) => {
-    const resolvedSection = SECTION_IDS.has(nextSection) ? nextSection : 'general'
-    const resolvedEngine =
-      resolvedSection === 'engines' && ENGINE_SUBTAB_IDS.has(nextEngine) ? nextEngine : 'overview'
-    setRoute({ section: resolvedSection, engineSubTab: resolvedEngine })
-    const nextUrl = buildUrlForRoute(resolvedSection, resolvedEngine)
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const mq = window.matchMedia('(max-width: 760px)')
+    const onChange = (e) => {
+      setIsMobileViewport(e.matches)
+      if (!e.matches) setMobileMenuOpen(false)
+    }
+    setIsMobileViewport(mq.matches)
+    mq.addEventListener?.('change', onChange)
+    return () => mq.removeEventListener?.('change', onChange)
+  }, [])
+
+  useEffect(() => {
+    if (!navRef.current) return
+    navRef.current.inert = isMobileViewport && !mobileMenuOpen
+  }, [isMobileViewport, mobileMenuOpen])
+
+  const closeMobileMenu = useCallback((restoreFocus = false) => {
+    setMobileMenuOpen(false)
+    if (restoreFocus) {
+      requestAnimationFrame(() => mobileMenuTriggerRef.current?.focus())
+    }
+  }, [])
+
+  const navigate = useCallback((nextPage, { sectionId = '', replace = false } = {}) => {
+    const resolved = ALL_PAGE_MAP.has(nextPage) ? nextPage : 'general'
+    setActivePage(resolved)
+    setExpandedTarget((prev) => ({ id: sectionId || '', nonce: prev.nonce + 1 }))
+    setMobileMenuOpen(false)
+    const nextUrl = buildUrlForPage(resolved)
     if (nextUrl.href !== window.location.href) {
       if (replace) window.history.replaceState(null, '', nextUrl)
       else window.history.pushState(null, '', nextUrl)
     }
+    if (!sectionId) {
+      contentRef.current?.scrollTo({ top: 0, behavior: 'auto' })
+    }
   }, [])
 
-  // Normalize initial legacy deep links (?tab=tools, ?tab=chatgptweb, etc.) in place.
+  // Normalize initial legacy deep links (?tab=tools, ?tab=advanced#api-server-bridge, etc.) in place.
   useEffect(() => {
-    const normalized = buildUrlForRoute(route.section, route.engineSubTab)
+    const normalized = buildUrlForPage(activePage)
     if (normalized.href !== window.location.href) {
       window.history.replaceState(null, '', normalized)
     }
   }, [])
 
-  // Keep browser Back/Forward synchronized with tab state.
+  // Keep browser Back/Forward synchronized.
   useEffect(() => {
     const onPopState = () => {
-      setRoute(parseRouteFromSearch(window.location.search))
+      setActivePage(parseRouteFromLocation(window.location.search, window.location.hash))
+      setExpandedTarget((prev) => ({
+        id: parseSectionFromLocation(window.location.search),
+        nonce: prev.nonce + 1,
+      }))
     }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
   }, [])
 
+  // Scroll smoothly to target disclosure drawer after search jump.
   useEffect(() => {
-    if (route.section !== 'advanced') return
-    if (window.location.hash !== '#api-server-bridge') return
-    const el = document.getElementById('api-server-bridge')
-    el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }, [route.section])
+    if (!expandedSection) return
+    const timer = setTimeout(() => {
+      const target = document.getElementById(expandedSection)
+      target?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 60)
+    return () => clearTimeout(timer)
+  }, [activePage, expandedSection, openNonce])
 
-  const version = useMemo(() => Browser.runtime.getManifest().version || '', [])
-
-  const handleExport = () => {
-    const exportable = {}
-    for (const [key, value] of Object.entries(config)) {
-      if (!EXCLUDED_TRANSFER_KEYS.has(key)) exportable[key] = value
-    }
-    downloadJsonFile(exportable, 'chatgptbox-config.json')
-  }
-
-  const handleImport = () => {
-    void pickJsonFile().then(async (file) => {
-      if (!file) return
-      setImportError('')
-      try {
-        const text = await file.text()
-        const imported = JSON.parse(text)
-        const filtered = sanitizeImportedConfig(imported)
-        await setUserConfig(filtered)
-        window.location.reload()
-      } catch (err) {
-        console.error('Failed to import config:', err)
-        setImportError(t(err?.message || 'Failed to import config file.'))
+  // Global Cmd/Ctrl+K shortcut focuses settings search.
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        if (isMobileViewport) setMobileMenuOpen(true)
+        requestAnimationFrame(() => searchInputRef.current?.focus())
+      } else if (event.key === 'Escape' && mobileMenuOpen) {
+        closeMobileMenu(true)
       }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [mobileMenuOpen, isMobileViewport, closeMobileMenu])
+
+  const version = useMemo(() => {
+    try {
+      return Browser.runtime.getManifest().version || ''
+    } catch {
+      return ''
+    }
+  }, [])
+
+  const modifiedCount = useMemo(
+    () => SETTINGS_SEARCH_ITEMS.filter((item) => isSearchItemModified(item, config)).length,
+    [config],
+  )
+
+  const searchActive = Boolean(searchQuery.trim()) || onlyModified
+  const searchResults = useMemo(() => {
+    if (!searchActive) return []
+    const q = searchQuery.trim().toLowerCase()
+    return SETTINGS_SEARCH_ITEMS.filter((item) => {
+      if (onlyModified && !isSearchItemModified(item, config)) return false
+      if (!q) return true
+      const label = item.label.toLowerCase()
+      const translated = t(item.label).toLowerCase()
+      const pageLabel = (ALL_PAGE_MAP.get(item.page)?.label || '').toLowerCase()
+      const translatedPage = t(ALL_PAGE_MAP.get(item.page)?.label || '').toLowerCase()
+      return (
+        label.includes(q) ||
+        translated.includes(q) ||
+        item.keywords.toLowerCase().includes(q) ||
+        pageLabel.includes(q) ||
+        translatedPage.includes(q)
+      )
     })
-  }
+  }, [searchActive, searchQuery, onlyModified, config, t])
 
-  const handleReset = async () => {
-    await setUserConfig(defaultConfig)
-    window.location.reload()
-  }
+  const activeMeta = ALL_PAGE_MAP.get(activePage) || SETTINGS_SECTIONS[0]
+  const activeEngineMeta = ENGINE_PAGES.find((e) => e.id === activePage) || null
+  const activeEngineDisabled = Boolean(activeEngineMeta && !activeEngineMeta.enabled(config))
 
-  const active =
-    SETTINGS_SECTIONS.find((section) => section.id === route.section) || SETTINGS_SECTIONS[0]
-  const activeEngineMeta =
-    ENGINE_SUBTABS.find((item) => item.id === route.engineSubTab) || ENGINE_SUBTABS[0]
-  const activeEngineDisabled =
-    route.section === 'engines' &&
-    !activeEngineMeta.alwaysEnabled &&
-    !activeEngineMeta.enabled(config)
-
-  const engineTabRefs = useRef({})
-  const onEngineTabKeyDown = (event, index) => {
-    let nextIndex = null
-    if (event.key === 'ArrowRight') nextIndex = (index + 1) % ENGINE_SUBTABS.length
-    else if (event.key === 'ArrowLeft')
-      nextIndex = (index - 1 + ENGINE_SUBTABS.length) % ENGINE_SUBTABS.length
-    else if (event.key === 'Home') nextIndex = 0
-    else if (event.key === 'End') nextIndex = ENGINE_SUBTABS.length - 1
-    if (nextIndex === null) return
-    event.preventDefault()
-    const nextItem = ENGINE_SUBTABS[nextIndex]
-    navigate('engines', nextItem.id)
-    engineTabRefs.current[nextItem.id]?.focus()
-  }
-
-  return (
-    <div className="settings-center" data-settings-center>
-      <nav className="settings-nav" aria-label={t('Settings sections')}>
-        <div className="settings-nav-items">
-          {SETTINGS_SECTIONS.map((section) => {
-            const Icon = section.icon
-            const isActive = section.id === active.id
-            return (
-              <button
-                key={section.id}
-                type="button"
-                onClick={() => navigate(section.id)}
-                aria-label={t(section.label)}
-                aria-current={isActive ? 'page' : undefined}
-                title={t(section.description)}
-                className={cn('settings-nav-item', isActive && 'settings-nav-item--active')}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span className="settings-nav-label">{t(section.label)}</span>
-              </button>
-            )
-          })}
-        </div>
-        <div className="settings-nav-footer">
-          <span className="text-xs text-muted-foreground tabular-nums">v{version}</span>
-        </div>
-      </nav>
-
-      <main className="settings-content scrollbar-thin">
-        <div className="settings-content-inner">
-          <header className="settings-content-header">
-            <h2 className="text-lg font-semibold text-foreground">{t(active.label)}</h2>
-            <p className="text-sm text-muted-foreground mt-0.5">{t(active.description)}</p>
-          </header>
-
-          {active.id === 'general' && (
-            <div className="space-y-5">
-              <div className="settings-card">
-                <GeneralTab config={config} updateConfig={updateConfig} />
-              </div>
-              <div className="settings-card">
-                <AppearanceTab config={config} updateConfig={updateConfig} />
-              </div>
-              <div className="settings-card">
-                <BehaviorTab config={config} updateConfig={updateConfig} />
-              </div>
-            </div>
+  const sidebarContent = (
+    <>
+      <div className="settings-nav-search">
+        <div className="relative">
+          <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            ref={searchInputRef}
+            type="text"
+            value={searchQuery}
+            onInput={(e) => setSearchQuery(e.currentTarget.value)}
+            placeholder={t('Search settings…')}
+            aria-label={t('Search settings…')}
+            className="w-full h-8 pl-8 pr-7 text-xs bg-card border border-border rounded-lg text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              aria-label={t('Clear search')}
+              onClick={() => setSearchQuery('')}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           )}
+        </div>
+        <div className="flex items-center justify-between mt-2">
+          <button
+            type="button"
+            aria-pressed={onlyModified}
+            onClick={() => setOnlyModified((prev) => !prev)}
+            className={cn(
+              'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] border transition-colors',
+              onlyModified
+                ? 'border-primary bg-primary/10 text-primary font-medium'
+                : 'border-border text-muted-foreground hover:text-foreground',
+            )}
+          >
+            <SlidersHorizontal className="w-3 h-3" />
+            <span>{t('Modified')}</span>
+            {modifiedCount > 0 && <span className="tabular-nums">({modifiedCount})</span>}
+          </button>
+          <span className="text-[10px] text-muted-foreground hidden sm:inline font-mono">⌘K</span>
+        </div>
+      </div>
 
-          {active.id === 'engines' && (
-            <div>
-              <div
-                className="engine-subnav"
-                role="tablist"
-                aria-label={t('Engine settings views')}
-              >
-                {ENGINE_SUBTABS.map((item, index) => {
-                  const isActive = route.engineSubTab === item.id
-                  const isOn = item.alwaysEnabled || item.enabled(config)
+      <div className="settings-nav-items">
+        {searchActive ? (
+          <div className="space-y-1">
+            {searchResults.length === 0 ? (
+              <p className="px-2 py-3 text-xs text-muted-foreground">{t('No matching settings')}</p>
+            ) : (
+              searchResults.map((item) => {
+                const pageMeta = ALL_PAGE_MAP.get(item.page)
+                const modified = isSearchItemModified(item, config)
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      navigate(item.page, { sectionId: item.sectionId || '' })
+                      setSearchQuery('')
+                      setOnlyModified(false)
+                    }}
+                    className="w-full rounded-lg px-2.5 py-2 text-left hover:bg-card transition-colors border border-transparent hover:border-border"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-foreground truncate">
+                        {t(item.label)}
+                      </span>
+                      {modified && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />
+                      )}
+                    </div>
+                    <span className="block text-[11px] text-muted-foreground truncate">
+                      {t(pageMeta?.label || item.page)}
+                    </span>
+                  </button>
+                )
+              })
+            )}
+          </div>
+        ) : (
+          SETTINGS_NAV_GROUPS.map((group) => (
+            <div key={group.id} className="settings-nav-group">
+              <p className="settings-nav-group-label">{t(group.label)}</p>
+              <div className="space-y-0.5">
+                {group.items.map((item) => {
+                  const Icon = item.icon
+                  const isActive = item.id === activePage
+                  const visibleChildren = item.children
+                    ? item.children.filter(
+                        (child) => child.enabled(config) || child.id === activePage,
+                      )
+                    : []
                   return (
-                    <button
-                      key={item.id}
-                      id={`engine-subtab-${item.id}`}
-                      ref={(node) => {
-                        engineTabRefs.current[item.id] = node
-                      }}
-                      type="button"
-                      role="tab"
-                      tabIndex={isActive ? 0 : -1}
-                      aria-selected={isActive}
-                      aria-controls="engine-subtab-panel"
-                      className={cn(
-                        'engine-subnav-item',
-                        isActive && 'engine-subnav-item--active',
+                    <div key={item.id}>
+                      <button
+                        type="button"
+                        onClick={() => navigate(item.id)}
+                        aria-current={isActive ? 'page' : undefined}
+                        title={t(item.description)}
+                        className={cn(
+                          'settings-nav-item w-full',
+                          isActive && 'settings-nav-item--active',
+                        )}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span className="settings-nav-label truncate">{t(item.label)}</span>
+                      </button>
+                      {visibleChildren.length > 0 && (
+                        <div className="settings-nav-children">
+                          {visibleChildren.map((child) => {
+                            const childActive = child.id === activePage
+                            const childOn = child.enabled(config)
+                            return (
+                              <button
+                                key={child.id}
+                                type="button"
+                                onClick={() => navigate(child.id)}
+                                aria-current={childActive ? 'page' : undefined}
+                                className={cn(
+                                  'settings-nav-item settings-nav-item--child w-full',
+                                  childActive && 'settings-nav-item--active',
+                                )}
+                              >
+                                <span
+                                  className={cn(
+                                    'engine-subnav-dot',
+                                    childOn && 'engine-subnav-dot--on',
+                                  )}
+                                  aria-hidden="true"
+                                />
+                                <span className="settings-nav-label truncate">
+                                  {t(child.label)}
+                                </span>
+                              </button>
+                            )
+                          })}
+                        </div>
                       )}
-                      onClick={() => navigate('engines', item.id)}
-                      onKeyDown={(event) => onEngineTabKeyDown(event, index)}
-                    >
-                      {!item.alwaysEnabled && (
-                        <span
-                          className={cn(
-                            'engine-subnav-dot',
-                            isOn && 'engine-subnav-dot--on',
-                          )}
-                          aria-hidden="true"
-                        />
-                      )}
-                      <span>{t(item.label)}</span>
-                    </button>
+                    </div>
                   )
                 })}
               </div>
+            </div>
+          ))
+        )}
+      </div>
 
-              {activeEngineDisabled && (
-                <div
-                  className="mb-4 rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3"
-                  style={{
-                    background: 'var(--status-warn-bg)',
-                    borderColor: 'var(--status-warn-border)',
-                  }}
-                >
-                  <p className="text-xs font-medium" style={{ color: 'var(--status-warn)' }}>
-                    {t(activeEngineMeta.enableHint)}
-                  </p>
-                  <button
-                    type="button"
-                    className="px-3 py-1.5 rounded-full text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
-                    onClick={() => updateConfig({ [activeEngineMeta.configKey]: true })}
-                  >
-                    {t('Enable')}
-                  </button>
-                </div>
-              )}
+      <div className="settings-nav-footer">
+        <span className="text-xs text-muted-foreground tabular-nums">v{version}</span>
+      </div>
+    </>
+  )
 
-              <div
-                id="engine-subtab-panel"
-                role="tabpanel"
-                aria-labelledby={`engine-subtab-${activeEngineMeta.id}`}
-                className="settings-card"
+  return (
+    <div className="settings-center" data-settings-center>
+      {/* Mobile / Narrow (<760px) Header Bar */}
+      <div className="settings-mobile-bar">
+        <button
+          ref={mobileMenuTriggerRef}
+          type="button"
+          aria-expanded={mobileMenuOpen}
+          onClick={() => {
+            setMobileMenuOpen(true)
+            requestAnimationFrame(() => mobileCloseRef.current?.focus())
+          }}
+          aria-label={t('Open settings menu')}
+          className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-border bg-card text-xs font-medium text-foreground"
+        >
+          <Menu className="w-4 h-4" />
+          <span>{t(activeMeta.label)}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setMobileMenuOpen(true)
+            requestAnimationFrame(() => searchInputRef.current?.focus())
+          }}
+          aria-label={t('Search settings…')}
+          className="p-2 rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground"
+        >
+          <Search className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Mobile Drawer Backdrop */}
+      {mobileMenuOpen && (
+        <div
+          className="settings-mobile-backdrop"
+          onClick={() => closeMobileMenu(true)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Left Sidebar Navigation (Desktop fixed, Mobile slide-over) */}
+      <nav
+        ref={navRef}
+        className={cn('settings-nav', mobileMenuOpen && 'settings-nav--open')}
+        aria-label={t('Settings sections')}
+        aria-hidden={isMobileViewport && !mobileMenuOpen ? true : undefined}
+      >
+        <div className="settings-nav-mobile-header">
+          <span className="text-xs font-semibold text-foreground">{t('Settings')}</span>
+          <button
+            ref={mobileCloseRef}
+            type="button"
+            aria-label={t('Close menu')}
+            onClick={() => closeMobileMenu(true)}
+            className="p-1 rounded-md text-muted-foreground hover:text-foreground"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        {sidebarContent}
+      </nav>
+
+      {/* Main Page Content */}
+      <main ref={contentRef} className="settings-content scrollbar-thin">
+        <div className="settings-content-inner">
+          <header className="settings-content-header">
+            <h2 className="text-lg font-semibold text-foreground">{t(activeMeta.label)}</h2>
+            <p className="text-sm text-muted-foreground mt-0.5">{t(activeMeta.description)}</p>
+          </header>
+
+          {activeEngineDisabled && activeEngineMeta && (
+            <div
+              className="mb-4 rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+              style={{
+                background: 'var(--status-warn-bg)',
+                borderColor: 'var(--status-warn-border)',
+              }}
+            >
+              <p className="text-xs font-medium" style={{ color: 'var(--status-warn)' }}>
+                {t(activeEngineMeta.enableHint)}
+              </p>
+              <button
+                type="button"
+                className="px-3 py-1.5 rounded-full text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
+                onClick={() => updateConfig({ [activeEngineMeta.configKey]: true })}
               >
-                {route.engineSubTab === 'overview' && (
-                  <EnginesTab
-                    config={config}
-                    updateConfig={updateConfig}
-                    onOpenEngineTab={(id) => navigate('engines', id)}
-                  />
-                )}
-                {route.engineSubTab === 'chatgptweb' && (
-                  <ChatgptWebTab config={config} updateConfig={updateConfig} />
-                )}
-                {route.engineSubTab === 'geminiweb' && (
-                  <GeminiWebTab config={config} updateConfig={updateConfig} />
-                )}
-                {route.engineSubTab === 'grokweb' && (
-                  <GrokWebTab config={config} updateConfig={updateConfig} />
-                )}
-                {route.engineSubTab === 'dsh' && (
-                  <DshEngineTab config={config} updateConfig={updateConfig} />
-                )}
-              </div>
+                {t('Enable')}
+              </button>
             </div>
           )}
 
-          {active.id === 'functions' && (
+          {activePage === 'general' && (
+            <GeneralTab config={config} updateConfig={updateConfig} />
+          )}
+
+          {activePage === 'appearance' && (
+            <AppearanceTab
+              config={config}
+              updateConfig={updateConfig}
+              expandedSection={expandedSection}
+              openNonce={openNonce}
+            />
+          )}
+
+          {activePage === 'functions' && (
             <div className="settings-card">
               <ToolsTab
                 config={config}
@@ -376,28 +451,90 @@ function SettingsCenter() {
             </div>
           )}
 
-          {active.id === 'sites' && (
+          {activePage === 'engines' && (
             <div className="settings-card">
-              <FeaturesTab
+              <EnginesTab
                 config={config}
                 updateConfig={updateConfig}
-                configReadState={configReadState}
+                onOpenEngineTab={(id) => navigate(id)}
+                expandedSection={expandedSection}
+                openNonce={openNonce}
               />
             </div>
           )}
 
-          {active.id === 'advanced' && (
+          {activePage === 'chatgptweb' && (
             <div className="settings-card">
-              <AdvancedTab
+              <ChatgptWebTab
                 config={config}
                 updateConfig={updateConfig}
-                onExport={handleExport}
-                onImport={handleImport}
-                importError={importError}
-                onReset={handleReset}
-                onOpenSites={() => navigate('sites')}
+                onOpenData={() => navigate('data', { sectionId: 'chatgpt-history-library' })}
+                expandedSection={expandedSection}
+                openNonce={openNonce}
               />
             </div>
+          )}
+
+          {activePage === 'geminiweb' && (
+            <div className="settings-card">
+              <GeminiWebTab
+                config={config}
+                updateConfig={updateConfig}
+                expandedSection={expandedSection}
+                openNonce={openNonce}
+              />
+            </div>
+          )}
+
+          {activePage === 'grokweb' && (
+            <div className="settings-card">
+              <GrokWebTab config={config} updateConfig={updateConfig} />
+            </div>
+          )}
+
+          {activePage === 'dsh' && (
+            <div className="settings-card">
+              <DshEngineTab config={config} updateConfig={updateConfig} />
+            </div>
+          )}
+
+          {activePage === 'privacy' && (
+            <PrivacyRedactionPage
+              config={config}
+              updateConfig={updateConfig}
+              configReadState={configReadState}
+              expandedSection={expandedSection}
+              openNonce={openNonce}
+            />
+          )}
+
+          {activePage === 'sites' && (
+            <FeaturesTab
+              config={config}
+              updateConfig={updateConfig}
+              configReadState={configReadState}
+              onOpenPrivacy={() => navigate('privacy')}
+              expandedSection={expandedSection}
+              openNonce={openNonce}
+            />
+          )}
+
+          {activePage === 'gateway' && (
+            <GatewayPage
+              config={config}
+              updateConfig={updateConfig}
+              expandedSection={expandedSection}
+              openNonce={openNonce}
+            />
+          )}
+
+          {activePage === 'data' && (
+            <DataDiagnosticsPage
+              config={config}
+              updateConfig={updateConfig}
+              expandedSection={expandedSection}
+              openNonce={openNonce}
+            />
           )}
         </div>
       </main>

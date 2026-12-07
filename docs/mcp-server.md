@@ -18,7 +18,7 @@ provider-specific waiter.
 
 ## Start
 
-1. Log in to `chatgpt.com` in the browser, open the extension's `Privacy, Bridge & Data -> API Server Bridge -> Open API Server Bridge` page, and enable the bridge. Keep that page open.
+1. Log in to `chatgpt.com` in the browser, open `Settings → Local API & MCP → Open Bridge Console`, and enable the bridge. Keep that page open.
 2. Run `npm run api-server`. Pair the page with the printed **Bridge token**.
 3. Run `npm run mcp-server` in another terminal.
 4. Configure your MCP client with the HTTP URL `http://127.0.0.1:18081/mcp` and `Authorization: Bearer <MCP token>`. The MCP token is generated in `~/.chatgptbox/mcp-token` on first startup. This is separate from the gateway API token and the extension bridge token.
@@ -34,7 +34,7 @@ public MCP and bridge tokens do not need to change.
 Use `--data-dir` or `CHATGPT_GATEWAY_DATA_DIR` consistently when relocating token
 storage. Gateway port defaults to 18080 (`--gateway-port` or
 `CHATGPT_GATEWAY_PORT`); MCP port defaults to 18081 (`--port` or
-`CHATGPT_MCP_PORT`). In `Settings → Engines & Models → Overview → External engine access`, the engine must be enabled
+`CHATGPT_MCP_PORT`). In `Settings → Local API & MCP → External engine access`, the engine must be enabled
 and `Allow external API access` must be turned on. That single per-engine toggle
 applies to API, MCP, and Drafts, including Grok and Gemini when enabled.
 

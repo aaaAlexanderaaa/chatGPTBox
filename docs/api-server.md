@@ -37,8 +37,8 @@ or current extension code.
 
 ## Common engine interface
 
-Enable a web engine in `Settings → Engines & Models → Overview`, then toggle `Allow external API access`
-under `External engine access` for that engine. API, MCP, and Drafts share the
+Enable a web engine in `Settings → Engines & API`, then toggle `Allow external API access`
+under `External engine access` in `Settings → Local API & MCP` for that engine. API, MCP, and Drafts share the
 gateway API token, caller identity, and that per-engine external access switch
 (internal-only operations like delete/feedback remain extension-only). Turning
 external access or the engine off blocks new operations; the original caller can
@@ -105,7 +105,7 @@ page length is reported separately. These are deliberate accuracy corrections.
 ## Startup
 
 1. Open the extension settings.
-2. Go to `Privacy, Bridge & Data -> API Server Bridge -> Open API Server Bridge`.
+2. Go to `Settings → Local API & MCP` and click `Open Bridge Console`.
 3. Turn on `Enable API Server Bridge` on that page.
 4. Start the local server:
 
@@ -116,7 +116,7 @@ npm run api-server
 5. Copy the `Bridge token` the server prints on startup into the `Bridge token` field on the bridge page.
 6. Read the separate API token from `~/.chatgptbox/gateway-api-token` and configure your HTTP client to send `Authorization: Bearer <API token>`.
    Paste the same API token into the bridge page's `API token` field so its Server Health and ChatGPT Conversations panels can make authenticated HTTP requests.
-7. In `Engines & Models → Overview → External engine access`, toggle `Allow external API access` for each web engine you want to expose. Upgrades retain full external grants. Engines with an older restricted operation list require you to enable this toggle again because it now grants all supported external operations, including private history reads.
+7. In `Settings → Local API & MCP → External engine access`, toggle `Allow external API access` for each web engine you want to expose. Upgrades retain full external grants. Engines with an older restricted operation list require you to enable this toggle again because it now grants all supported external operations, including private history reads.
 8. Keep the bridge page open.
 9. Sign in to the websites of the web engines you want to use. The default examples below use ChatGPT Web.
 
@@ -518,7 +518,7 @@ Common errors:
 
 #### Gemini Web completions
 
-Enable `Gemini Web` under `Engines & Models → Overview`, then use `Check Gemini page` in its `Gemini Web` sub-tab
+Enable `Gemini Web` under `Settings → Engines & API`, then use `Check Gemini page` in its `Gemini Web` sub-page
 after signing into Gemini. Requests default to `model: "gemini-4-neon-high"` (or
 `geminiweb/gemini-4-neon-high`, and accept `gemini-*` / `geminiweb/*` selectors
 following the active model on the Gemini page). Omit effort to follow the active

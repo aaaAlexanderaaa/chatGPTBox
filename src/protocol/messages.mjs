@@ -109,6 +109,7 @@ export const RuntimeMessage = {
   ChatgptWebListProjects: 'CHATGPT_WEB_LIST_PROJECTS',
   ChatgptWebUploadImages: 'CHATGPT_WEB_UPLOAD_IMAGES',
   GrokWebListModels: 'GROK_WEB_LIST_MODELS',
+  GrokWebProbe: 'GROK_WEB_PROBE',
   GeminiWebInspect: 'GEMINI_WEB_INSPECT',
   GeminiWebOpen: 'GEMINI_WEB_OPEN',
   GeminiWebReview: 'GEMINI_WEB_REVIEW',

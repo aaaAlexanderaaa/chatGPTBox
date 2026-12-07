@@ -92,7 +92,7 @@ export function EngineAccessPanel() {
     <SettingSection
       title={t('External engine access')}
       description={t(
-        'API and MCP share one toggle per engine. Turning access off blocks new requests; existing runs remain available to view or stop. The bridge connection is configured in Privacy, Bridge & Data.',
+        'API and MCP share one toggle per engine. Turning access off blocks new requests while existing runs remain viewable or stoppable.',
       )}
     >
       {error && (
@@ -113,7 +113,7 @@ export function EngineAccessPanel() {
             disabled={busy}
             className="rounded-xl border border-border p-3 space-y-2"
           >
-            <legend className="px-1 text-sm font-medium">{engine.label}</legend>
+            <legend className="px-1 text-sm font-medium">{t(engine.label)}</legend>
             <p className="text-xs text-muted-foreground">
               {t(engine.enabled ? 'Engine enabled' : 'Engine disabled')} ·{' '}
               {t(
@@ -143,7 +143,7 @@ export function EngineAccessPanel() {
                     'An earlier request has an unconfirmed outcome. Check the website or release the hold to allow new work.',
                   )}
                 </p>
-                <ul className="space-y-1">
+                <ul className="space-y-1 max-h-36 overflow-y-auto pr-1">
                   {engine.unresolvedRuns.map((run) => (
                     <li key={run.runId} className="flex items-center justify-between gap-2">
                       <span className="font-mono break-all">

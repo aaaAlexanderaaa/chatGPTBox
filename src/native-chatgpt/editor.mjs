@@ -14,7 +14,7 @@ export function isNativeChatgptUrl(value) {
   return (
     protocol === 'https:' &&
     hostname === 'chatgpt.com' &&
-    /^\/(?:c\/[^/]+\/?)?$/.test(pathname) &&
+    /^\/(?:c\/[^/]+\/?|g\/g-p-[^/]+(?:\/(?:project|c\/[^/]+))?\/?)?$/.test(pathname) &&
     !new URLSearchParams(search).has('chatgptbox_proxy')
   )
 }

@@ -236,9 +236,9 @@ function FloatingToolbar(props) {
           <div
             className="chatgptbox-selection-window"
             style={{
-              width: '450px',
+              width: `${Number(config.floatingWindowWidth) || 450}px`,
               maxWidth: '90vw',
-              height: '600px',
+              height: `${Number(config.floatingWindowHeight) || 600}px`,
               maxHeight: '90vh',
               resize: 'both',
               overflow: 'hidden',

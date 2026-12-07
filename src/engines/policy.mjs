@@ -69,7 +69,7 @@ export function assertEngineAdmission(config, definition, operation, caller) {
   if (!engineIsEnabled(config, definition))
     throw new EngineError(
       'ENGINE_DISABLED',
-      `${definition.label} is disabled. Enable it in Settings → Engines.`,
+      `${definition.label} is disabled. Enable it in Settings → Engines & API.`,
     )
   if (caller.kind === 'extension') return
   if (
@@ -84,7 +84,7 @@ export function assertEngineAdmission(config, definition, operation, caller) {
   if (!exposure.externalEnabled)
     throw new EngineError(
       'EXTERNAL_ACCESS_DISABLED',
-      `External access to ${definition.label} is disabled. Enable it in Settings → Engines.`,
+      `External access to ${definition.label} is disabled. Enable it in Settings → Local API & MCP.`,
     )
   if (!operationIsImplemented(definition, operation))
     throw new EngineError(

@@ -54,16 +54,16 @@ export async function executeApi(session, port, config, ctx) {
 
   const resolved = resolveEngine(session, config)
   let error =
-    'No enabled engine matches this selection. Pick a current engine in Settings → Engines & Models.'
+    'No enabled engine matches this selection. Pick a current engine in Settings → Engines & API.'
   let errorCode
   if (resolved.kind === 'chatgpt-web' && config?.chatgptWebEnabled === false) {
-    error = 'ChatGPT Web is disabled. Enable it in Settings → Engines & Models.'
+    error = 'ChatGPT Web is disabled. Enable it in Settings → Engines & API.'
     errorCode = 'ENGINE_DISABLED'
   } else if (resolved.kind === 'grok-web' && config?.grokWebEnabled !== true) {
-    error = 'Grok Web is disabled. Enable it in Settings → Engines & Models.'
+    error = 'Grok Web is disabled. Enable it in Settings → Engines & API.'
     errorCode = 'ENGINE_DISABLED'
   } else if (resolved.kind === 'gemini-web' && config?.geminiWebEnabled !== true) {
-    error = 'Gemini Web is disabled. Enable it in Settings → Engines & Models.'
+    error = 'Gemini Web is disabled. Enable it in Settings → Engines & API.'
     errorCode = 'ENGINE_DISABLED'
   }
   try {

@@ -7,15 +7,16 @@ import {
   GEMINI_WEB_MODEL_CATALOG,
   GEMINI_WEB_SELECTION,
   normalizeGeminiAccountModels,
+  normalizeGeminiThinkingEffort,
 } from '../../config/gemini-web.mjs'
-import { SettingSection } from './SettingComponents.jsx'
+import { DisclosureSection, Divider, SettingRow, SettingSection } from './SettingComponents.jsx'
 
 function labelForGeminiModel(modelId) {
   const entry = GEMINI_WEB_MODEL_CATALOG.find((item) => item.id === modelId)
   return entry ? `${entry.label} (${modelId})` : modelId
 }
 
-export function GeminiWebTab({ config, updateConfig }) {
+export function GeminiWebTab({ config, updateConfig, expandedSection = '', openNonce = 0 }) {
   const { t } = useTranslation()
   const [status, setStatus] = useState(null)
   const [pending, setPending] = useState(false)
@@ -33,6 +34,7 @@ export function GeminiWebTab({ config, updateConfig }) {
   const availableModels = normalizeGeminiAccountModels(
     status?.availableModels?.length ? status.availableModels : config.geminiWebAccountModels || [],
   )
+  const thinkingLevel = normalizeGeminiThinkingEffort(config.geminiWebThinkingLevel)
   const buttonClass =
     'text-xs px-3 py-2 rounded-lg border border-border hover:bg-secondary disabled:opacity-50'
   return (
@@ -137,7 +139,37 @@ export function GeminiWebTab({ config, updateConfig }) {
           </div>
         )}
       </SettingSection>
-      <SettingSection title={t('Interrupted requests & tabs')}>
+
+      <Divider />
+
+      <SettingSection title={t('Thinking level')}>
+        <SettingRow
+          label={t('Default thinking level')}
+          hint={t(
+            'Applied to Gemini models that support thinking depth (models like Auto ignore this).',
+          )}
+        >
+          <select
+            aria-label={t('Default thinking level')}
+            value={thinkingLevel}
+            onChange={(e) => updateConfig({ geminiWebThinkingLevel: e.currentTarget.value })}
+            className="h-9 w-full sm:w-48 max-w-full px-3 text-sm bg-input border border-border rounded-lg text-foreground"
+          >
+            <option value="">{t('Model default')}</option>
+            <option value="low">{t('Low')}</option>
+            <option value="medium">{t('Medium')}</option>
+            <option value="high">{t('High')}</option>
+          </select>
+        </SettingRow>
+      </SettingSection>
+
+      <DisclosureSection
+        id="gemini-maintenance"
+        title={t('Interrupted requests & tabs')}
+        summary={t('Up to 3 concurrent slots')}
+        forceOpen={Boolean(status?.hold) || expandedSection === 'gemini-maintenance'}
+        openNonce={openNonce}
+      >
         <p className="text-xs text-muted-foreground">
           {t(
             'Up to three independent Gemini requests can run at once. Allowing new requests clears stale holds without resending old prompts.',
@@ -161,12 +193,12 @@ export function GeminiWebTab({ config, updateConfig }) {
             {t('Close idle Gemini tabs')}
           </button>
         </div>
-      </SettingSection>
-      <p className="text-xs text-muted-foreground">
-        {t(
-          'Text chat only. Conversations can continue after refresh or reopening when history matches. Regeneration and attachments are unavailable.',
-        )}
-      </p>
+        <p className="text-xs text-muted-foreground">
+          {t(
+            'Text chat only. Conversations continue when history matches; regeneration and attachments are unavailable.',
+          )}
+        </p>
+      </DisclosureSection>
     </div>
   )
 }
@@ -174,4 +206,6 @@ export function GeminiWebTab({ config, updateConfig }) {
 GeminiWebTab.propTypes = {
   config: PropTypes.object.isRequired,
   updateConfig: PropTypes.func.isRequired,
+  expandedSection: PropTypes.string,
+  openNonce: PropTypes.number,
 }

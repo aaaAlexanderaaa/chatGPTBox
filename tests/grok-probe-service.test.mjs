@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import {
   applyGrokProbeFromParts,
   registerGrokProbe,
+  triggerManualGrokProbe,
 } from '../src/background/grok-probe-service.mjs'
 
 describe('applyGrokProbeFromParts', () => {
@@ -237,6 +238,32 @@ describe('registerGrokProbe', () => {
     expect(setUserConfig).toHaveBeenCalledWith({
       grokWebSignedIn: true,
       grokWebAccountTier: '',
+      grokWebAccountModels: [],
+    })
+  })
+
+  it('manual probe reports hasOpenTab accurately when grok.com is open without cookies', async () => {
+    const setUserConfig = vi.fn(async () => {})
+    registerGrokProbe({
+      cookiesApi: {
+        getAll: vi.fn(async () => []),
+        onChanged: { addListener: vi.fn() },
+      },
+      tabsApi: {
+        query: vi.fn(async () => [{ id: 42, url: 'https://grok.com/' }]),
+        onUpdated: { addListener: vi.fn() },
+      },
+      fetchOnTab: vi.fn(async () => ({ sessionJson: null, rateLimitJson: null })),
+      setUserConfig,
+      getUserConfig: async () => ({ grokWebEnabled: true }),
+    })
+    await vi.waitFor(() => expect(setUserConfig).toHaveBeenCalledTimes(1))
+
+    const res = await triggerManualGrokProbe()
+    expect(res).toMatchObject({
+      ok: true,
+      hasOpenTab: true,
+      grokWebSignedIn: false,
       grokWebAccountModels: [],
     })
   })

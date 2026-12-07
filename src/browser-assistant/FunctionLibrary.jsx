@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import PropTypes from 'prop-types'
 import { useTranslation } from 'react-i18next'
 import Browser from 'webextension-polyfill'
+import { ArrowDown, ArrowUp } from 'lucide-react'
 import { SettingSection, ToggleRow } from '../popup/components/SettingComponents.jsx'
 import { Button } from '../components/ui/Button.jsx'
 import { Input, Textarea } from '../components/ui/Input.jsx'
+import { Toggle } from '../components/ui/Toggle.jsx'
 import { downloadJsonFile } from '../popup/file-transfer.mjs'
 import { RuntimeMessage } from '../protocol/messages.mjs'
 import { listEnabledEngineSelections } from '../config/engine-selection.mjs'
@@ -34,11 +36,25 @@ import {
 const SELECT_CLASS =
   'w-full h-10 px-3 text-sm bg-input border border-border rounded-lg text-foreground'
 
+const PRIMARY_TEMPLATE_VARS = ['selection', 'content', 'title', 'url', 'language']
+const EXTRA_TEMPLATE_VARS = promptTemplateVariables.filter(
+  (key) => !PRIMARY_TEMPLATE_VARS.includes(key) && !['fullHtml', 'bodyHtml'].includes(key),
+)
+
+const SCOPE_FILTER_PILLS = [
+  { id: 'all', label: 'All' },
+  { id: 'selection', label: SCOPE_LABELS.selection },
+  { id: 'page', label: SCOPE_LABELS.page },
+  { id: 'input', label: SCOPE_LABELS.input },
+  { id: 'url', label: SCOPE_LABELS.url },
+]
+
 export function FunctionLibrary({ config, updateConfig, configReadState = 'ready' }) {
   const { t } = useTranslation()
   const [editing, setEditing] = useState(null)
   const [error, setError] = useState('')
   const [query, setQuery] = useState('')
+  const [scopeFilter, setScopeFilter] = useState('all')
   const [editingAt, setEditingAt] = useState(null)
   const [pending, setPending] = useState(false)
   const persisting = useRef(false)
@@ -72,8 +88,10 @@ export function FunctionLibrary({ config, updateConfig, configReadState = 'ready
   }
   const functions = listFunctions(config, { includeDisabled: true })
   const engines = listEnabledEngineSelections(config)
+  const canReorder = !query.trim() && scopeFilter === 'all'
   const visibleFunctions = functions.filter((item) => {
     if (item.id === editingAt) return true
+    if (scopeFilter !== 'all' && item.scope !== scopeFilter) return false
     const value = localizeFunction(item, t)
     return `${value.name} ${value.prompt} ${t(SCOPE_LABELS[item.scope])}`
       .toLocaleLowerCase()
@@ -96,6 +114,14 @@ export function FunctionLibrary({ config, updateConfig, configReadState = 'ready
       persisting.current = false
       setPending(false)
     }
+  }
+  const moveFunction = (index, delta) => {
+    const target = index + delta
+    if (target < 0 || target >= functions.length) return
+    const order = functions.map((fn) => fn.id)
+    const [moved] = order.splice(index, 1)
+    order.splice(target, 0, moved)
+    void persist({ browserFunctionOrder: order })
   }
   const field = (patch) => setEditing((previous) => ({ ...previous, ...patch }))
   const edit = (item, copy = false) => {
@@ -133,23 +159,25 @@ export function FunctionLibrary({ config, updateConfig, configReadState = 'ready
       }}
     >
       <h4 className="text-sm font-semibold text-foreground">{t(editingTitle)}</h4>
-      <label className="block text-sm">
-        {t('Function name')}
-        <Input value={editing.name} onChange={(event) => field({ name: event.target.value })} />
-      </label>
-      <label className="block text-sm">
-        {t('Icon')}
-        <IconSelect
-          triggerClassName="min-w-0 w-full"
-          value={editing.iconKey || 'ask'}
-          onChange={(iconKey) => field({ iconKey })}
-          options={Object.entries(FUNCTION_ICONS).map(([value, item]) => ({
-            value,
-            Icon: item.Icon,
-            label: t(item.label),
-          }))}
-        />
-      </label>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <label className="block text-sm">
+          {t('Function name')}
+          <Input value={editing.name} onChange={(event) => field({ name: event.target.value })} />
+        </label>
+        <label className="block text-sm">
+          {t('Icon')}
+          <IconSelect
+            triggerClassName="min-w-0 w-full"
+            value={editing.iconKey || 'ask'}
+            onChange={(iconKey) => field({ iconKey })}
+            options={Object.entries(FUNCTION_ICONS).map(([value, item]) => ({
+              value,
+              Icon: item.Icon,
+              label: t(item.label),
+            }))}
+          />
+        </label>
+      </div>
       <label className="block text-sm">
         {t('Instruction')}
         <Textarea
@@ -172,7 +200,7 @@ export function FunctionLibrary({ config, updateConfig, configReadState = 'ready
             )}
           </p>
           <div className="flex flex-wrap gap-1.5">
-            {['selection', 'content', 'title', 'url', 'language'].map((key) => (
+            {PRIMARY_TEMPLATE_VARS.map((key) => (
               <Button
                 key={key}
                 size="sm"
@@ -184,44 +212,65 @@ export function FunctionLibrary({ config, updateConfig, configReadState = 'ready
               </Button>
             ))}
           </div>
-          <details className="text-xs text-muted-foreground">
-            <summary className="cursor-pointer">{t('More variables')}</summary>
-            <p className="mt-2 break-words">
-              {promptTemplateVariables
-                .filter(
-                  (key) =>
-                    ![
-                      'selection',
-                      'content',
-                      'title',
-                      'url',
-                      'language',
-                      'fullHtml',
-                      'bodyHtml',
-                    ].includes(key),
-                )
-                .map((key) => `{{${key}}}`)
-                .join(', ')}
-            </p>
-          </details>
+          {EXTRA_TEMPLATE_VARS.length > 0 && (
+            <details className="text-xs text-muted-foreground">
+              <summary className="cursor-pointer">{t('More variables')}</summary>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {EXTRA_TEMPLATE_VARS.map((key) => (
+                  <Button
+                    key={key}
+                    size="sm"
+                    variant="outline"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => insertVariable(key)}
+                  >
+                    {`{{${key}}}`}
+                  </Button>
+                ))}
+              </div>
+            </details>
+          )}
         </div>
       )}
-      <label className="block text-sm">
-        {t('Material to send')}
-        <select
-          className={SELECT_CLASS}
-          value={editing.scope}
-          onChange={(event) =>
-            field({ scope: event.target.value, output: 'chat', selectionOrPage: false })
-          }
-        >
-          {INPUT_SCOPES.map((scope) => (
-            <option key={scope} value={scope}>
-              {t(SCOPE_LABELS[scope])}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <label className="block text-sm">
+          {t('Material to send')}
+          <select
+            className={SELECT_CLASS}
+            value={editing.scope}
+            onChange={(event) =>
+              field({ scope: event.target.value, output: 'chat', selectionOrPage: false })
+            }
+          >
+            {INPUT_SCOPES.map((scope) => (
+              <option key={scope} value={scope}>
+                {t(SCOPE_LABELS[scope])}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block text-sm">
+          {t('Result')}
+          <select
+            className={SELECT_CLASS}
+            value={editing.output}
+            onChange={(event) => field({ output: event.target.value })}
+          >
+            {OUTPUT_MODES.map((mode) => (
+              <option
+                key={mode}
+                value={mode}
+                disabled={
+                  (mode === 'replacement' && editing.scope !== 'input') ||
+                  (mode === 'annotations' && !['page', 'selection'].includes(editing.scope))
+                }
+              >
+                {t(OUTPUT_LABELS[mode])}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
       {editing.scope === 'selection' && (
         <ToggleRow
           label={t('Use page text when nothing is selected')}
@@ -229,27 +278,6 @@ export function FunctionLibrary({ config, updateConfig, configReadState = 'ready
           onChange={(selectionOrPage) => field({ selectionOrPage })}
         />
       )}
-      <label className="block text-sm">
-        {t('Result')}
-        <select
-          className={SELECT_CLASS}
-          value={editing.output}
-          onChange={(event) => field({ output: event.target.value })}
-        >
-          {OUTPUT_MODES.map((mode) => (
-            <option
-              key={mode}
-              value={mode}
-              disabled={
-                (mode === 'replacement' && editing.scope !== 'input') ||
-                (mode === 'annotations' && !['page', 'selection'].includes(editing.scope))
-              }
-            >
-              {t(OUTPUT_LABELS[mode])}
-            </option>
-          ))}
-        </select>
-      </label>
       <details className="rounded-lg border border-border p-3">
         <summary className="cursor-pointer text-sm font-medium">
           {t('Connection and entries')}
@@ -274,8 +302,8 @@ export function FunctionLibrary({ config, updateConfig, configReadState = 'ready
             ))}
           </select>
         </label>
-        <fieldset className="space-y-2">
-          <legend>{t('Available in')}</legend>
+        <fieldset className="space-y-2 mt-3">
+          <legend className="text-xs font-medium text-muted-foreground">{t('Available in')}</legend>
           {FUNCTION_ENTRIES.map((entry) => (
             <label key={entry.id} className="flex items-center gap-2 text-sm">
               <input
@@ -332,14 +360,14 @@ export function FunctionLibrary({ config, updateConfig, configReadState = 'ready
         disabled={pending || configReadState !== 'ready'}
         aria-busy={pending}
         aria-label={t('Functions')}
-        className="min-w-0 space-y-4 disabled:opacity-60"
+        className="min-w-0 space-y-3 disabled:opacity-60"
       >
         <ToggleRow
           label={t('Show function picker')}
           checked={config.browserAssistantEnabled !== false}
           onChange={(enabled) => persist({ browserAssistantEnabled: enabled })}
         />
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             size="sm"
             disabled={pending}
@@ -358,7 +386,7 @@ export function FunctionLibrary({ config, updateConfig, configReadState = 'ready
           >
             {t('New function')}
           </Button>
-          <label className="inline-flex cursor-pointer items-center rounded-lg border border-border px-3 py-1.5 text-sm">
+          <label className="inline-flex cursor-pointer items-center rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-secondary/60">
             {t('Import functions')}
             <input
               className="sr-only"
@@ -395,55 +423,101 @@ export function FunctionLibrary({ config, updateConfig, configReadState = 'ready
           </Button>
         </div>
         {editing && !editingAt && editor}
-        <div className="flex items-center gap-3">
-          <Input
-            ref={searchRef}
-            type="search"
-            aria-label={t('Search functions')}
-            placeholder={t('Search functions')}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          <span className="shrink-0 text-xs text-muted-foreground" role="status">
+
+        {/* Search + Scope Filter Pills */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex-1 min-w-[200px]">
+            <Input
+              ref={searchRef}
+              type="search"
+              aria-label={t('Search functions')}
+              placeholder={t('Search functions')}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-1" role="group" aria-label={t('Filter by material')}>
+            {SCOPE_FILTER_PILLS.map((pill) => {
+              const active = scopeFilter === pill.id
+              return (
+                <button
+                  key={pill.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setScopeFilter(pill.id)}
+                  className={`px-2.5 py-1 rounded-full text-xs border transition-colors ${
+                    active
+                      ? 'border-primary bg-primary/10 text-primary font-medium'
+                      : 'border-border text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {t(pill.label)}
+                </button>
+              )
+            })}
+          </div>
+          <span className="shrink-0 text-xs text-muted-foreground tabular-nums" role="status">
             {visibleFunctions.length} / {functions.length}
           </span>
         </div>
+
         {!visibleFunctions.length && (
-          <p className="rounded-lg border border-border p-4 text-sm text-muted-foreground">
-            {t('No matching functions. Try another search or create a function.')}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-4 text-sm text-muted-foreground">
+            <span>{t('No matching functions. Try another search or create a function.')}</span>
+            {(query.trim() || scopeFilter !== 'all') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('')
+                  setScopeFilter('all')
+                }}
+                className="text-xs text-primary hover:underline"
+              >
+                {t('Clear filter')}
+              </button>
+            )}
+          </div>
         )}
-        <div className="space-y-3">
-          {visibleFunctions.map((item) => {
+
+        <div
+          className={`rounded-xl border border-border divide-y divide-border/70 bg-card ${
+            editingAt ? '' : 'max-h-[520px] overflow-y-auto'
+          }`}
+        >
+          {visibleFunctions.map((item, idx) => {
             const value = localizeFunction(item, t)
             const Icon = (FUNCTION_ICONS[item.iconKey] || FUNCTION_ICONS.ask).Icon
             return (
               <div
                 key={item.id}
                 data-function-id={item.id}
-                className="rounded-xl border border-border bg-card p-4"
+                className="px-3 py-2 hover:bg-secondary/30 transition-colors"
               >
-                <div className="flex gap-3">
-                  <span className="mt-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-primary">
-                    <Icon size={18} />
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-secondary text-primary">
+                    <Icon size={16} />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <ToggleRow
-                      label={value.name}
-                      checked={item.enabled !== false}
-                      onChange={(enabled) =>
-                        persist(updateFunctionPatch(config, item, { enabled }))
-                      }
-                    />
-                    <p className="mb-2 text-xs text-muted-foreground">
-                      {t(item.source === 'builtin' ? 'Built-in' : 'Custom')} ·{' '}
-                      {t(
-                        item.selectionOrPage ? 'Selection or page text' : SCOPE_LABELS[item.scope],
-                      )}{' '}
-                      · {t(OUTPUT_LABELS[item.output])}
-                    </p>
-                    <details className="mb-3 text-xs text-muted-foreground">
-                      <summary className="cursor-pointer">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-sm font-medium text-foreground truncate">
+                        {value.name}
+                      </span>
+                      <span className="rounded-full bg-secondary px-2 py-0.5 text-[10.5px] text-muted-foreground">
+                        {t(
+                          item.selectionOrPage ? 'Selection or page text' : SCOPE_LABELS[item.scope],
+                        )}
+                      </span>
+                      <span className="rounded-full bg-secondary/60 px-2 py-0.5 text-[10.5px] text-muted-foreground">
+                        {t(OUTPUT_LABELS[item.output])}
+                      </span>
+                      {item.source !== 'builtin' && (
+                        <span className="rounded-full border border-primary/30 bg-primary/5 px-2 py-0.5 text-[10.5px] text-primary">
+                          {t('Custom')}
+                        </span>
+                      )}
+                    </div>
+                    <details className="mt-0.5 text-[11px] text-muted-foreground">
+                      <summary className="cursor-pointer hover:text-foreground">
                         {t('Available in')}:{' '}
                         {item.entries.length
                           ? item.entries
@@ -453,9 +527,9 @@ export function FunctionLibrary({ config, updateConfig, configReadState = 'ready
                               .join(' · ')
                           : t('No entries selected')}
                       </summary>
-                      <div className="mt-2 flex flex-wrap gap-3">
+                      <div className="mt-1.5 flex flex-wrap gap-3">
                         {FUNCTION_ENTRIES.map((entry) => (
-                          <label key={entry.id} className="flex items-center gap-1 text-xs">
+                          <label key={entry.id} className="flex items-center gap-1 text-xs text-foreground">
                             <input
                               type="checkbox"
                               checked={item.entries.includes(entry.id)}
@@ -470,26 +544,64 @@ export function FunctionLibrary({ config, updateConfig, configReadState = 'ready
                         ))}
                       </div>
                     </details>
-                    <div className="flex flex-wrap gap-2">
-                      <Button size="sm" variant="secondary" onClick={() => edit(item)}>
-                        {t(item.source === 'builtin' ? 'Customize' : 'Edit')}
-                      </Button>
-                      <Button size="sm" variant="secondary" onClick={() => edit(item, true)}>
-                        {t('Duplicate')}
-                      </Button>
-                      {item.source !== 'builtin' && (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => persist(deleteFunctionPatch(config, item))}
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    {canReorder && (
+                      <>
+                        <button
+                          type="button"
+                          aria-label={t('Move up')}
+                          title={t('Move up')}
+                          disabled={idx === 0}
+                          onClick={() => moveFunction(idx, -1)}
+                          className="p-1 rounded text-muted-foreground hover:text-foreground disabled:opacity-30"
                         >
-                          {t('Delete')}
-                        </Button>
-                      )}
-                    </div>
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={t('Move down')}
+                          title={t('Move down')}
+                          disabled={idx === functions.length - 1}
+                          onClick={() => moveFunction(idx, 1)}
+                          className="p-1 rounded text-muted-foreground hover:text-foreground disabled:opacity-30"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => edit(item)}
+                      className="px-2 py-1 text-xs rounded-md border border-border text-foreground hover:bg-secondary"
+                    >
+                      {t(item.source === 'builtin' ? 'Customize' : 'Edit')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => edit(item, true)}
+                      className="px-2 py-1 text-xs rounded-md border border-border text-muted-foreground hover:text-foreground hover:bg-secondary"
+                    >
+                      {t('Duplicate')}
+                    </button>
+                    {item.source !== 'builtin' && (
+                      <button
+                        type="button"
+                        onClick={() => persist(deleteFunctionPatch(config, item))}
+                        className="px-2 py-1 text-xs rounded-md border border-border text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                      >
+                        {t('Delete')}
+                      </button>
+                    )}
+                    <Toggle
+                      aria-label={value.name}
+                      checked={item.enabled !== false}
+                      onChange={(enabled) => persist(updateFunctionPatch(config, item, { enabled }))}
+                    />
                   </div>
                 </div>
-                {editingAt === item.id && <div className="mt-4">{editor}</div>}
+                {editingAt === item.id && <div className="mt-3">{editor}</div>}
               </div>
             )
           })}

@@ -1,21 +1,20 @@
 import PropTypes from 'prop-types'
 import Browser from 'webextension-polyfill'
-import { useState } from 'preact/hooks'
+import { useMemo, useState } from 'preact/hooks'
 import { useTranslation } from 'react-i18next'
-import { SettingRow, SettingSection, Divider } from './SettingComponents.jsx'
-import { ProtocolProbeSection } from './ProtocolProbeSection.jsx'
+import { ArrowRight, Search } from 'lucide-react'
+import { SettingSection, Divider } from './SettingComponents.jsx'
 import { ChatgptWebSettingsSection } from './ChatgptWebSettingsSection.jsx'
 import { refreshChatGptWebModelList } from '../../services/model-lists.mjs'
 import { CHATGPT_WEB_DEFAULT_MODEL_SLUG } from '../../config/limits.mjs'
 
-function openAdvancedBridge() {
-  const url = new URL(window.location.href)
-  url.searchParams.set('tab', 'advanced')
-  url.hash = 'api-server-bridge'
-  window.location.assign(url.toString())
-}
-
-export function ChatgptWebTab({ config, updateConfig }) {
+export function ChatgptWebTab({
+  config,
+  updateConfig,
+  onOpenData,
+  expandedSection = '',
+  openNonce = 0,
+}) {
   const { t } = useTranslation()
   const catalog = Array.isArray(config.chatgptWebAccountModels)
     ? config.chatgptWebAccountModels.filter(Boolean)
@@ -25,6 +24,8 @@ export function ChatgptWebTab({ config, updateConfig }) {
     : []
   const [refreshError, setRefreshError] = useState('')
   const [refreshing, setRefreshing] = useState(false)
+  const [modelFilter, setModelFilter] = useState('')
+  const [onlyEnabled, setOnlyEnabled] = useState(false)
   const signedIn = Boolean(config.accessToken)
 
   const toggleModel = (slug, on) => {
@@ -51,6 +52,14 @@ export function ChatgptWebTab({ config, updateConfig }) {
   }
 
   const modelSlugs = catalog.length > 0 ? catalog : [CHATGPT_WEB_DEFAULT_MODEL_SLUG]
+  const visibleSlugs = useMemo(() => {
+    const q = modelFilter.trim().toLowerCase()
+    return modelSlugs.filter((slug) => {
+      if (onlyEnabled && !enabled.includes(slug)) return false
+      if (!q) return true
+      return slug.toLowerCase().includes(q)
+    })
+  }, [modelSlugs, modelFilter, onlyEnabled, enabled])
 
   return (
     <div className="space-y-4">
@@ -58,22 +67,38 @@ export function ChatgptWebTab({ config, updateConfig }) {
         title={t('Account and login')}
         description={t('ChatGPT Web uses your chatgpt.com session')}
       >
-        {signedIn ? (
-          <p className="text-xs text-muted-foreground">{t('Signed in to ChatGPT Web')}</p>
-        ) : (
-          <button
-            type="button"
-            className="text-xs px-2.5 py-1 rounded-md border border-border hover:bg-secondary"
-            onClick={() => void Browser.tabs.create({ url: 'https://chatgpt.com/' })}
-          >
-            {t('Open chatgpt.com to sign in')}
-          </button>
-        )}
-        <p className="text-xs text-muted-foreground">
-          {catalog.length > 0
-            ? t('Account catalog: {{count}} models', { count: catalog.length })
-            : t('Account catalog unknown until you refresh after signing in')}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="space-y-0.5">
+            <p className="text-sm font-medium text-foreground">
+              {signedIn ? t('Signed in to ChatGPT Web') : t('Not signed in')}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {catalog.length > 0
+                ? t('Account catalog: {{count}} models', { count: catalog.length })
+                : t('Account catalog unknown until you refresh after signing in')}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            {!signedIn && (
+              <button
+                type="button"
+                className="text-xs px-3 py-1.5 rounded-lg border border-border hover:bg-secondary"
+                onClick={() => void Browser.tabs.create({ url: 'https://chatgpt.com/' })}
+              >
+                {t('Open chatgpt.com to sign in')}
+              </button>
+            )}
+            <button
+              type="button"
+              className="text-xs px-3 py-1.5 rounded-lg border border-border hover:bg-secondary disabled:opacity-50"
+              onClick={() => void refreshCatalog()}
+              disabled={!signedIn || refreshing}
+            >
+              {refreshing ? t('Fetching…') : t('Refresh models')}
+            </button>
+          </div>
+        </div>
+        {refreshError ? <p className="text-xs text-destructive">{refreshError}</p> : null}
       </SettingSection>
 
       <Divider />
@@ -82,55 +107,91 @@ export function ChatgptWebTab({ config, updateConfig }) {
         title={t('Models')}
         description={t('Enabled models appear in pickers as chatgptweb/<slug>')}
       >
-        <div className="flex items-center gap-2 mb-2">
+        {(modelSlugs.length > 8 || Boolean(modelFilter) || onlyEnabled) && (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[160px]">
+              <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={modelFilter}
+                onInput={(e) => setModelFilter(e.currentTarget.value)}
+                placeholder={t('Filter models…')}
+                aria-label={t('Filter models…')}
+                className="w-full h-8 pl-8 pr-3 text-xs bg-input border border-border rounded-lg text-foreground placeholder:text-muted-foreground"
+              />
+            </div>
+            <button
+              type="button"
+              aria-pressed={onlyEnabled}
+              onClick={() => setOnlyEnabled((v) => !v)}
+              className={`px-2.5 h-8 rounded-lg text-xs border transition-colors shrink-0 ${
+                onlyEnabled
+                  ? 'border-primary bg-primary/10 text-primary font-medium'
+                  : 'border-border text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              {t('Enabled only')}
+            </button>
+          </div>
+        )}
+        {visibleSlugs.length === 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-xs text-muted-foreground">
+            <span>{t('No matching models')}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setModelFilter('')
+                setOnlyEnabled(false)
+              }}
+              className="text-primary hover:underline"
+            >
+              {t('Clear filter')}
+            </button>
+          </div>
+        ) : (
+          <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-60 overflow-y-auto pr-1">
+            {visibleSlugs.map((slug) => (
+              <li key={slug}>
+                <label className="flex items-center gap-2 text-sm cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={enabled.includes(slug)}
+                    onChange={(event) => toggleModel(slug, event.target.checked)}
+                  />
+                  <span className="font-mono text-xs truncate">chatgptweb/{slug}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        )}
+      </SettingSection>
+
+      <Divider />
+
+      <ChatgptWebSettingsSection
+        config={config}
+        updateConfig={updateConfig}
+        expandedSection={expandedSection}
+        openNonce={openNonce}
+      />
+
+      {onOpenData && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-secondary/35 px-3.5 py-2.5 text-xs">
+          <span className="text-muted-foreground">
+            {t(
+              'History sync, local history backups, protocol checks, and request logs live in Data, History & Diagnostics.',
+            )}
+          </span>
           <button
             type="button"
-            className="text-xs px-2.5 py-1 rounded-md border border-border hover:bg-secondary"
-            onClick={() => void refreshCatalog()}
-            disabled={!signedIn || refreshing}
+            onClick={onOpenData}
+            className="inline-flex items-center gap-1 font-medium text-primary hover:underline shrink-0"
           >
-            {refreshing ? t('Fetching…') : t('Refresh models')}
+            <span>{t('Open Data, History & Diagnostics')}</span>
+            <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
-        {refreshError ? <p className="text-xs text-destructive">{refreshError}</p> : null}
-        <ul className="space-y-1">
-          {modelSlugs.map((slug) => (
-            <li key={slug} className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={enabled.includes(slug)}
-                onChange={(event) => toggleModel(slug, event.target.checked)}
-              />
-              <span className="font-mono text-xs">chatgptweb/{slug}</span>
-            </li>
-          ))}
-        </ul>
-      </SettingSection>
-
-      <Divider />
-
-      <ChatgptWebSettingsSection config={config} updateConfig={updateConfig} />
-
-      <Divider />
-
-      <ProtocolProbeSection />
-
-      <Divider />
-
-      <SettingSection title={t('API Bridge')}>
-        <SettingRow
-          label={t('Local API endpoints for web engines')}
-          hint={t('The bridge itself stays in Privacy, Bridge & Data')}
-        >
-          <button
-            type="button"
-            className="text-xs px-2.5 py-1 rounded-md border border-border hover:bg-secondary"
-            onClick={openAdvancedBridge}
-          >
-            {t('Open API Bridge')}
-          </button>
-        </SettingRow>
-      </SettingSection>
+      )}
     </div>
   )
 }
@@ -138,4 +199,7 @@ export function ChatgptWebTab({ config, updateConfig }) {
 ChatgptWebTab.propTypes = {
   config: PropTypes.object.isRequired,
   updateConfig: PropTypes.func.isRequired,
+  onOpenData: PropTypes.func,
+  expandedSection: PropTypes.string,
+  openNonce: PropTypes.number,
 }

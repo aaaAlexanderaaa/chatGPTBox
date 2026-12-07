@@ -152,7 +152,7 @@ export function functionWithRefinements(fn, instructions, label = 'Additional us
 export function resolveFunctionEngine({ fn, temporaryEngine, siteEngine, config }) {
   const selection = temporaryEngine || fn.engine || siteEngine || config.modelName
   if (!isEnabledEngineSelection(selection, config))
-    throw new Error('This engine is unavailable. Choose an enabled engine in Settings → Engines.')
+    throw new Error('This engine is unavailable. Choose an enabled engine in Settings → Engines & API.')
   return selection
 }
 

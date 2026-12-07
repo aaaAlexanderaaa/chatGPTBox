@@ -19,7 +19,6 @@ export function capturePasteTarget(element) {
     doc,
     url: doc.location.href,
     text: editorText(element),
-    html: field ? '' : element.innerHTML,
     range,
     start: field ? element.selectionStart : range.startOffset,
     end: field ? element.selectionEnd : range.endOffset,
@@ -55,7 +54,7 @@ export function pasteTargetIsCurrent(target) {
     editorText(element) === target.text &&
     selectionIsCurrent(target) &&
     (element.tagName === 'TEXTAREA' ||
-      (element.innerHTML === target.html &&
+      (!element.querySelector('img, video, audio, [contenteditable="false"]') &&
         target.startNode.isConnected &&
         target.endNode.isConnected &&
         range.startContainer === target.startNode &&

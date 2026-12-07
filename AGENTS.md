@@ -80,8 +80,12 @@ Check three perspectives together before choosing design or process depth:
   paths on real accounts without authorization, or silently downgrade models or
   permissions.
 - **Use exact current UI labels**: [SettingsCenter](src/options/SettingsCenter.jsx)
-  owns current settings navigation (`General & Appearance`, `Engines & Models`,
-  `Functions`, `Sites & Integrations`, `Privacy, Bridge & Data`).
+  owns current settings navigation organized into 4 sidebar groups (`Workspace`:
+  `General & Shortcuts`, `Appearance & Interaction`, `Functions`; `Engines`:
+  `Engines & API` plus dynamic sub-pages for enabled engines `ChatGPT Web`,
+  `Gemini Web`, `Grok Web`, `DeepSeek Harness`; `Sites & Privacy`:
+  `Privacy & Redaction`, `Sites & Enhancements`; `Gateway & Data`:
+  `Local API & MCP`, `Data, History & Diagnostics`).
 - **Maintain docs at their owners**: Reconcile guides and plan states at
   closure, and run `npm run docs:check` (`npm run docs:test` when changing the
   checker). Executable commands and Node version live in [CONTRIBUTING.md](CONTRIBUTING.md).

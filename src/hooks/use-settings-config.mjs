@@ -22,8 +22,9 @@ export function useSettingsConfig() {
           .filter(([key]) => key in defaultConfig && key !== 'sessions')
           .map(([key, value]) => [
             key,
-            // A null paste policy is malformed, not an empty/default policy.
-            key === 'chatgptNativePasteTerms' && value.newValue !== undefined
+            // A null paste policy or glossary is malformed, not an empty/default list.
+            (key === 'chatgptNativePasteTerms' || key === 'chatgptNativePasteGlossary') &&
+            value.newValue !== undefined
               ? value.newValue
               : value.newValue ?? defaultConfig[key],
           ]),
@@ -54,7 +55,10 @@ export function useSettingsConfig() {
 
   // Functional setState avoids stale-closure merges
   const updateConfig = async (value) => {
-    if (Object.hasOwn(value, 'chatgptNativePasteTerms')) {
+    if (
+      Object.hasOwn(value, 'chatgptNativePasteTerms') ||
+      Object.hasOwn(value, 'chatgptNativePasteGlossary')
+    ) {
       if (readState !== 'ready')
         throw new Error('Saved rules are unavailable. Reload settings before saving.')
       // Active paste policy comes only from successful storage events. A failed

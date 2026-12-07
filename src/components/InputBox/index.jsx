@@ -126,6 +126,7 @@ export function InputBox({
   }, [draftFlushRef, draftKey])
 
   const [isFocused, setIsFocused] = useState(false)
+  const [sendShortcut, setSendShortcut] = useState('enter')
   const inputRef = useRef(null)
   // Once the user drags the handle, their explicit height wins over auto-grow
   const manuallyResizedRef = useRef(false)
@@ -140,16 +141,16 @@ export function InputBox({
   }, [value])
 
   useEffect(() => {
-    if (enabled)
-      getUserConfig().then((config) => {
-        if (config.focusAfterAnswer) inputRef.current?.focus()
-      })
+    getUserConfig().then((config) => {
+      if (config.sendMessageShortcut) setSendShortcut(config.sendMessageShortcut)
+      if (enabled && config.focusAfterAnswer) inputRef.current?.focus()
+    })
   }, [enabled])
 
   const handleKeyDownOrClick = async (e) => {
     e.stopPropagation()
     if (readOnly && enabled) return
-    if (shouldHandleInputAction(e)) {
+    if (shouldHandleInputAction(e, sendShortcut)) {
       e.preventDefault()
       if (enabled) {
         if (!value || submitting.current) return

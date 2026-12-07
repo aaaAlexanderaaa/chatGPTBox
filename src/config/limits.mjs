@@ -1,5 +1,5 @@
 // Numeric limits and defaults for chatGPTWeb/API server timeouts, token
-// lengths, and conversation polling. Pure constants — no imports.
+// lengths, UI sizing, redaction limits, and conversation polling. Pure constants — no imports.
 
 // Fallback for extension, gateway, and clients that omit a model.
 export const CHATGPT_WEB_DEFAULT_MODEL_SLUG = 'gpt-6-thinking'
@@ -40,3 +40,54 @@ export const MAX_API_SERVER_REQUEST_TIMEOUT_SECONDS = 3600
 export const DEFAULT_API_SERVER_THINKING_TIMEOUT_SECONDS = 2700
 export const MIN_API_SERVER_THINKING_TIMEOUT_SECONDS = 30
 export const MAX_API_SERVER_THINKING_TIMEOUT_SECONDS = 7200
+export const DEFAULT_API_SERVER_PORT = 18080
+export const MIN_API_SERVER_PORT = 1
+export const MAX_API_SERVER_PORT = 65535
+export const DEFAULT_ANSWER_SCROLL_MARGIN = 200
+export const MIN_ANSWER_SCROLL_MARGIN = 0
+export const MAX_ANSWER_SCROLL_MARGIN = 2000
+export const DEFAULT_FLOATING_WINDOW_WIDTH = 450
+export const MIN_FLOATING_WINDOW_WIDTH = 320
+export const MAX_FLOATING_WINDOW_WIDTH = 1200
+export const DEFAULT_FLOATING_WINDOW_HEIGHT = 600
+export const MIN_FLOATING_WINDOW_HEIGHT = 360
+export const MAX_FLOATING_WINDOW_HEIGHT = 1100
+export const DEFAULT_PAGE_CONTEXT_MAX_CHARS = 30000
+export const MIN_PAGE_CONTEXT_MAX_CHARS = 4000
+export const MAX_PAGE_CONTEXT_MAX_CHARS = 200000
+export const DEFAULT_NATIVE_PASTE_SCAN_LIMIT = 100000
+export const MIN_NATIVE_PASTE_SCAN_LIMIT = 5000
+export const MAX_NATIVE_PASTE_SCAN_LIMIT = 200000
+
+export const CONFIG_LIMITS = Object.freeze({
+  apiServerPort: Object.freeze({
+    default: DEFAULT_API_SERVER_PORT,
+    min: MIN_API_SERVER_PORT,
+    max: MAX_API_SERVER_PORT,
+  }),
+  answerScrollMargin: Object.freeze({
+    default: DEFAULT_ANSWER_SCROLL_MARGIN,
+    min: MIN_ANSWER_SCROLL_MARGIN,
+    max: MAX_ANSWER_SCROLL_MARGIN,
+  }),
+  floatingWindowWidth: Object.freeze({
+    default: DEFAULT_FLOATING_WINDOW_WIDTH,
+    min: MIN_FLOATING_WINDOW_WIDTH,
+    max: MAX_FLOATING_WINDOW_WIDTH,
+  }),
+  floatingWindowHeight: Object.freeze({
+    default: DEFAULT_FLOATING_WINDOW_HEIGHT,
+    min: MIN_FLOATING_WINDOW_HEIGHT,
+    max: MAX_FLOATING_WINDOW_HEIGHT,
+  }),
+  pageContextMaxChars: Object.freeze({
+    default: DEFAULT_PAGE_CONTEXT_MAX_CHARS,
+    min: MIN_PAGE_CONTEXT_MAX_CHARS,
+    max: MAX_PAGE_CONTEXT_MAX_CHARS,
+  }),
+  chatgptNativePasteScanLimit: Object.freeze({
+    default: DEFAULT_NATIVE_PASTE_SCAN_LIMIT,
+    min: MIN_NATIVE_PASTE_SCAN_LIMIT,
+    max: MAX_NATIVE_PASTE_SCAN_LIMIT,
+  }),
+})

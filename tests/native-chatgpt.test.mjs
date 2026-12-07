@@ -449,7 +449,7 @@ describe('paste operation privacy, identity and cancellation', () => {
     await Promise.resolve()
     expect(s.insert).toHaveBeenCalledTimes(1)
   })
-  it('allows explicit deselection in review, intercepts Shift+paste shortcuts, and reviews formatted rich text', async () => {
+  it('allows explicit deselection in review, intercepts Shift+paste shortcuts, and respects rich-text policy', async () => {
     const s = setup()
     s.controller.configure(s.enabled)
     s.paste(s.event())
@@ -463,21 +463,32 @@ describe('paste operation privacy, identity and cancellation', () => {
     const script = s.event('script', { isTrusted: false })
     s.paste(script)
     expect(script.preventDefault).not.toHaveBeenCalled()
+
+    // Default 'plain' policy inserts zero-match rich text silently as plain text.
     const rich = s.event('ordinary', {
       clipboardData: { types: ['text/plain', 'text/html'], files: [], getData: () => 'ordinary' },
     })
     s.paste(rich)
-    expect(s.insert).toHaveBeenCalledTimes(1)
+    expect(s.insert).toHaveBeenCalledTimes(2)
+    expect(s.insert).toHaveBeenLastCalledWith(expect.anything(), 'ordinary')
+
+    // Explicit 'review' policy opens PasteReview with formatted: true.
+    s.controller.configure({ ...s.enabled, chatgptNativePasteRichTextPolicy: 'review' })
+    const richReview = s.event('ordinary', {
+      clipboardData: { types: ['text/plain', 'text/html'], files: [], getData: () => 'ordinary' },
+    })
+    s.paste(richReview)
+    expect(s.insert).toHaveBeenCalledTimes(2)
     const richPort = await s.connect()
     expect(richPort.postMessage).toHaveBeenCalledWith(
       expect.objectContaining({ formatted: true, original: 'ordinary' }),
     )
     richPort.onMessage.emit({ action: PasteReviewAction.Apply, selected: [] })
-    expect(s.insert).toHaveBeenCalledWith(expect.anything(), 'ordinary')
+    expect(s.insert).toHaveBeenLastCalledWith(expect.anything(), 'ordinary')
   })
-  it('opens review for >20k paste while blocking >200k pastes upfront', async () => {
+  it('opens review above configured scan limit while blocking >200k pastes upfront', async () => {
     const s = setup()
-    s.controller.configure(s.enabled)
+    s.controller.configure({ ...s.enabled, chatgptNativePasteScanLimit: PASTE_LIMITS.chars })
     const huge = 'x'.repeat(PASTE_LIMITS.maxReviewChars + 1)
     s.paste(s.event(huge))
     expect(s.browser.runtime.sendMessage).not.toHaveBeenCalled()
@@ -489,6 +500,11 @@ describe('paste operation privacy, identity and cancellation', () => {
     )
     port.onMessage.emit({ action: PasteReviewAction.Apply, original: true })
     expect(s.insert).toHaveBeenCalledWith(expect.anything(), big)
+  })
+  it('supports ChatGPT Projects URLs while still excluding custom GPTs', () => {
+    expect(isNativeChatgptUrl('https://chatgpt.com/g/g-p-67890-my-project/project')).toBe(true)
+    expect(isNativeChatgptUrl('https://chatgpt.com/g/g-p-67890-my-project/c/thread-1')).toBe(true)
+    expect(isNativeChatgptUrl('https://chatgpt.com/g/g-custom-gpt')).toBe(false)
   })
 })
 

@@ -1,15 +1,49 @@
 import { defaultConfig, EXCLUDED_TRANSFER_KEYS } from './storage.mjs'
+import { getKeysForDomains } from './schema.mjs'
+import { clampNumericConfig } from './numeric-config.mjs'
 import { PROVIDER_SCHEMA_VERSION, normalizeL1Providers } from './engine-selection.mjs'
 import {
   normalizeNativeModelLockEffort,
   normalizeNativeModelLockSlug,
   normalizeNativeModelLockSource,
+  normalizeNativePasteBuiltins,
+  normalizeNativePasteRichTextPolicy,
+  normalizeNativePasteScanLimit,
 } from './native-chatgpt.mjs'
-import { validatePasteRules } from '../native-chatgpt/paste-rules.mjs'
+import { validatePasteRules, validatePasteGlossary } from '../redaction/rules.mjs'
 
 // Lives outside storage.mjs so importing user config keeps re2js out of
 // shared.js, background.js, and headless site proxy bundles.
-export function sanitizeImportedConfig(imported) {
+
+/**
+ * Build a portable configuration export object.
+ * Strips runtime state, host-local credentials, and (by default) API keys in l1Providers.
+ */
+export function exportConfigPayload(config = {}, { domains = 'all', includeSecrets = false } = {}) {
+  const domainKeys = getKeysForDomains(domains || 'all')
+  const exportable = {}
+  for (const [key, value] of Object.entries(config)) {
+    if (EXCLUDED_TRANSFER_KEYS.has(key)) continue
+    if (!domainKeys.has(key)) continue
+    if (key === 'l1Providers' && Array.isArray(value)) {
+      exportable.l1Providers = includeSecrets
+        ? value
+        : value.map((provider) =>
+            provider && typeof provider === 'object' ? { ...provider, apiKey: '' } : provider,
+          )
+      continue
+    }
+    exportable[key] = value
+  }
+  return exportable
+}
+
+/**
+ * Validate and sanitize an imported config object.
+ * When `existingConfig` is supplied, stripped/empty `apiKey` fields on matching
+ * `l1Providers` preserve the user's already-configured local key instead of wiping it.
+ */
+export function sanitizeImportedConfig(imported, existingConfig = null) {
   if (!imported || typeof imported !== 'object' || Array.isArray(imported)) {
     throw new Error('Config file must contain a JSON object.')
   }
@@ -22,6 +56,24 @@ export function sanitizeImportedConfig(imported) {
   }
   if ('chatgptNativePasteTerms' in filtered) {
     filtered.chatgptNativePasteTerms = validatePasteRules(filtered.chatgptNativePasteTerms)
+  }
+  if ('chatgptNativePasteGlossary' in filtered) {
+    filtered.chatgptNativePasteGlossary = validatePasteGlossary(filtered.chatgptNativePasteGlossary)
+  }
+  if ('chatgptNativePasteBuiltins' in filtered) {
+    filtered.chatgptNativePasteBuiltins = normalizeNativePasteBuiltins(
+      filtered.chatgptNativePasteBuiltins,
+    )
+  }
+  if ('chatgptNativePasteRichTextPolicy' in filtered) {
+    filtered.chatgptNativePasteRichTextPolicy = normalizeNativePasteRichTextPolicy(
+      filtered.chatgptNativePasteRichTextPolicy,
+    )
+  }
+  if ('chatgptNativePasteScanLimit' in filtered) {
+    filtered.chatgptNativePasteScanLimit = normalizeNativePasteScanLimit(
+      filtered.chatgptNativePasteScanLimit,
+    )
   }
   if ('chatgptNativeModelLockSource' in filtered) {
     filtered.chatgptNativeModelLockSource = normalizeNativeModelLockSource(
@@ -38,10 +90,45 @@ export function sanitizeImportedConfig(imported) {
       filtered.chatgptNativeModelLockEffort,
     )
   }
+  if ('sendMessageShortcut' in filtered) {
+    filtered.sendMessageShortcut =
+      filtered.sendMessageShortcut === 'mod+enter' ? 'mod+enter' : 'enter'
+  }
+  if ('geminiWebThinkingLevel' in filtered) {
+    filtered.geminiWebThinkingLevel = ['', 'low', 'medium', 'high'].includes(
+      filtered.geminiWebThinkingLevel,
+    )
+      ? filtered.geminiWebThinkingLevel
+      : ''
+  }
+  if ('themeMode' in filtered && !['auto', 'light', 'dark'].includes(filtered.themeMode)) {
+    filtered.themeMode = defaultConfig.themeMode
+  }
   if ('l1Providers' in filtered) {
-    filtered.l1Providers = normalizeL1Providers(filtered.l1Providers)
+    const normalized = normalizeL1Providers(filtered.l1Providers)
+    const existingKeys = new Map(
+      (Array.isArray(existingConfig?.l1Providers) ? existingConfig.l1Providers : [])
+        .filter((p) => p?.id && p?.apiKey)
+        .map((p) => [p.id, p.apiKey]),
+    )
+    filtered.l1Providers = normalized.map((provider) =>
+      !provider.apiKey && existingKeys.has(provider.id)
+        ? { ...provider, apiKey: existingKeys.get(provider.id) }
+        : provider,
+    )
     filtered.providerSchemaVersion = PROVIDER_SCHEMA_VERSION
   }
+
+  // Clamp any numeric preference fields present in the import payload.
+  const numericDefaults = {}
+  for (const key of Object.keys(filtered)) {
+    if (typeof defaultConfig[key] === 'number') numericDefaults[key] = defaultConfig[key]
+  }
+  if (Object.keys(numericDefaults).length > 0) {
+    const { clampedValues } = clampNumericConfig(filtered, numericDefaults)
+    Object.assign(filtered, clampedValues)
+  }
+
   if (Object.keys(filtered).length === 0) {
     throw new Error('No recognized ChatGPTBox settings found in this file.')
   }

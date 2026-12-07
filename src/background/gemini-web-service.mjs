@@ -53,7 +53,7 @@ export function createGeminiWebService(deps = {}) {
   async function enabled() {
     const config = await getConfig()
     if (config?.geminiWebEnabled !== true)
-      throw notSent('Gemini Web is disabled. Enable it in Settings → Engines & Models.')
+      throw notSent('Gemini Web is disabled. Enable it in Settings → Engines & API.')
     if (!browser.scripting?.executeScript)
       throw notSent(
         'Gemini Web requires browser scripting support with MAIN document execution.',
@@ -136,7 +136,7 @@ export function createGeminiWebService(deps = {}) {
       disconnected = true
     })
     try {
-      await enabled()
+      const config = await enabled()
       if (
         !isGeminiWebModel(session.modelName) ||
         session.isRetry ||
@@ -179,7 +179,7 @@ export function createGeminiWebService(deps = {}) {
           )
         if (!state.accountSalt || !/^[a-f0-9]{64}$/.test(state.accountFingerprint || ''))
           throw notSent(
-            'Check the Gemini page in Settings → Engines & Models → Gemini Web first. This binds the selected account without exporting its identity.',
+            'Check the Gemini page in Settings → Engines → Gemini Web first. This binds the selected account without exporting its identity.',
           )
         activeRuns.set(requestId, control)
         const allocated = await tabRuntime.ensureTab(state, session)
@@ -199,6 +199,7 @@ export function createGeminiWebService(deps = {}) {
       const target = resolveGeminiWebTarget(
         session.modelName,
         session.geminiWebThinkingEffortOverride,
+        config?.geminiWebThinkingLevel,
       )
       const selectionRequirement = {
         modelId: target.modelId,

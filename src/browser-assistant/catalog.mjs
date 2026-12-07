@@ -125,7 +125,9 @@ export function listFunctions(config, { entry, context, includeDisabled = false 
     ...item,
     source: 'custom',
   }))
-  return [...presets, ...builtins, ...legacy, ...saved]
+  const order = Array.isArray(config.browserFunctionOrder) ? config.browserFunctionOrder : []
+  const rank = new Map(order.map((id, idx) => [id, idx]))
+  const list = [...presets, ...builtins, ...legacy, ...saved]
     .map((item) => {
       const value = {
         ...item,
@@ -139,6 +141,14 @@ export function listFunctions(config, { entry, context, includeDisabled = false 
       (item) =>
         (includeDisabled || item.enabled !== false) && (!entry || item.entries.includes(entry)),
     )
+  if (rank.size === 0) return list
+  return list
+    .map((item, originalIndex) => ({
+      item,
+      sortKey: rank.has(item.id) ? rank.get(item.id) : order.length + originalIndex,
+    }))
+    .sort((a, b) => a.sortKey - b.sortKey)
+    .map(({ item }) => item)
 }
 
 export function findFunction(config, id, context) {

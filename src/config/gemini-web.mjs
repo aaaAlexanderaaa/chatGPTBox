@@ -96,7 +96,11 @@ export function isGeminiWebModel(model) {
   )
 }
 
-export function resolveGeminiWebTarget(modelSelection, thinkingEffortOverride = '') {
+export function resolveGeminiWebTarget(
+  modelSelection,
+  thinkingEffortOverride = '',
+  defaultThinkingLevel = '',
+) {
   const rawId = stripGeminiPrefix(modelSelection).toLowerCase()
   const canonicalId = GEMINI_WEB_MODEL_ALIASES[rawId] || rawId
   const entry = GEMINI_WEB_MODEL_CATALOG.find((item) => item.id === canonicalId) || null
@@ -108,7 +112,17 @@ export function resolveGeminiWebTarget(modelSelection, thinkingEffortOverride = 
     }
   }
   const explicitEffort = normalizeGeminiThinkingEffort(thinkingEffortOverride)
-  const desiredEffort = explicitEffort || suffixEffort || entry?.defaultThinkingEffort || ''
+  // Suffixes embedded in a canonical catalog ID (e.g. gemini-4-neon-high) are part
+  // of the model's identifier, not a per-call override — only explicit alias suffixes
+  // like gemini-4-neon-medium override the user's configured default thinking level.
+  const aliasSuffixEffort = rawId !== entry?.id ? suffixEffort : ''
+  const configuredDefault = normalizeGeminiThinkingEffort(defaultThinkingLevel)
+  const desiredEffort =
+    explicitEffort ||
+    aliasSuffixEffort ||
+    configuredDefault ||
+    entry?.defaultThinkingEffort ||
+    ''
   return {
     modelId: entry?.id || canonicalId || GEMINI_WEB_MODEL,
     modelLabel: entry?.label || '',

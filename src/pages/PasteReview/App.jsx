@@ -6,13 +6,18 @@ import {
   PasteReviewAction,
   isPasteJobId,
 } from '../../native-chatgpt/review-contract.mjs'
-import { REDACTION_KINDS, redactPaste } from '../../native-chatgpt/redaction.mjs'
+import {
+  REDACTION_KINDS,
+  redactPaste,
+  validateEditedCandidate,
+} from '../../native-chatgpt/redaction.mjs'
 import { nativeText } from '../../native-chatgpt/strings.mjs'
 import { htmlLangForKey } from '../../config/language-preference.mjs'
 
 export function PasteReview() {
   const [data, setData] = useState(null)
   const [selected, setSelected] = useState([])
+  const [editedText, setEditedText] = useState(null)
   const [status, setStatus] = useState('Connecting to the original document…')
   const [language, setLanguage] = useState(navigator.language)
   const [busy, setBusy] = useState(false)
@@ -22,12 +27,24 @@ export function PasteReview() {
   let candidate = '',
     candidateError = ''
   if (data?.complete) {
+    const reviewOptions = {
+      maxChars: data.maxChars,
+      builtins: data.builtins,
+    }
     try {
-      candidate = redactPaste(data.original, data.matches, selected)
+      candidate = redactPaste(data.original, data.matches, selected, reviewOptions)
     } catch (error) {
       candidateError = error.message
     }
+    if (!candidateError && editedText !== null && editedText !== candidate) {
+      try {
+        validateEditedCandidate(editedText, data.original, data.matches, selected, reviewOptions)
+      } catch (error) {
+        candidateError = error.message
+      }
+    }
   }
+  const effectiveCandidate = editedText !== null ? editedText : candidate
   useEffect(() => {
     document.documentElement.lang = htmlLangForKey(language)
   }, [language])
@@ -51,11 +68,13 @@ export function PasteReview() {
       if (message.action === PasteReviewAction.Review) {
         setData(message)
         setSelected(message.matches.map((item) => item.id))
+        setEditedText(null)
         setStatus('')
       } else if (message.action === PasteReviewAction.Finished) {
         finished.current = true
         setData(null)
         setSelected([])
+        setEditedText(null)
         setStatus(message.message)
         setBusy(false)
       }
@@ -63,6 +82,7 @@ export function PasteReview() {
     const onDisconnect = () => {
       setData(null)
       setSelected([])
+      setEditedText(null)
       if (!finished.current)
         setStatus('This review is no longer available. Close it and paste again.')
       channel.current = null
@@ -117,10 +137,12 @@ export function PasteReview() {
         action: PasteReviewAction.Apply,
         original,
         selected,
+        ...(editedText !== null && !original ? { editedText } : {}),
       })
     } catch {
       setData(null)
       setSelected([])
+      setEditedText(null)
       setStatus('This review is no longer available. Close it and paste again.')
       setBusy(false)
     }
@@ -129,15 +151,26 @@ export function PasteReview() {
     channel.current?.postMessage({ action: PasteReviewAction.Cancel })
     setData(null)
     setSelected([])
+    setEditedText(null)
     window.close()
+  }
+  const openRedactionSettings = () => {
+    const url = Browser.runtime.getURL('options.html?tab=privacy')
+    void Browser.tabs.create({ url }).catch(() => {
+      window.open(url, '_blank', 'noopener,noreferrer')
+    })
   }
   return (
     <main className="paste-review">
-      <header>
-        <span>ChatGPTBox</span>
-        <h1>{t('Paste review')}</h1>
+      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+        <div>
+          <span>ChatGPTBox</span>
+          <h1>{t('Paste review')}</h1>
+        </div>
+        <button type="button" className="paste-review-btn--ghost" onClick={openRedactionSettings}>
+          {t('Manage redaction rules')}
+        </button>
       </header>
-      <p>{t('Checks only the built-in and custom rules listed here.')}</p>
       {status && <p role="status">{t(status)}</p>}
       {data && (
         <>
@@ -164,8 +197,24 @@ export function PasteReview() {
             </section>
             {data.complete && (
               <section>
-                <h2>{t('Text to insert')}</h2>
-                <pre>{candidate}</pre>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <h2>{t('Text to insert')}</h2>
+                  {editedText !== null && (
+                    <button
+                      type="button"
+                      className="paste-review-btn--ghost"
+                      onClick={() => setEditedText(null)}
+                    >
+                      {t('Reset edits')}
+                    </button>
+                  )}
+                </div>
+                <textarea
+                  aria-label={t('Text to insert')}
+                  value={effectiveCandidate}
+                  onInput={(event) => setEditedText(event.currentTarget.value)}
+                  disabled={busy}
+                />
               </section>
             )}
           </div>
@@ -177,16 +226,17 @@ export function PasteReview() {
                   <input
                     type="checkbox"
                     checked={selected.includes(item.id)}
-                    onChange={(event) =>
+                    onChange={(event) => {
+                      setEditedText(null)
                       setSelected(
                         event.currentTarget.checked
                           ? [...selected, item.id]
                           : selected.filter((id) => id !== item.id),
                       )
-                    }
+                    }}
                   />
                   <span>
-                    {t(REDACTION_KINDS[item.kind])}:{' '}
+                    {t(REDACTION_KINDS[item.kind] || item.kind)}:{' '}
                     <code>{data.original.slice(item.start, item.end)}</code>
                     {' → '}
                     <code>{item.replacement || t('(delete)')}</code>

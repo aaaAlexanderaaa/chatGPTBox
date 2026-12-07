@@ -81,7 +81,12 @@ export function BrowserAssistant({
     let disposed = false
     let cached = snapshots.current.get(fn.scope)
     if (!cached || cached.context !== context) {
-      cached = { context, promise: acquireReadingSnapshot(context, fn.scope) }
+      cached = {
+        context,
+        promise: acquireReadingSnapshot(context, fn.scope, {
+          maxChars: Number(config?.pageContextMaxChars) || 30000,
+        }),
+      }
       snapshots.current.set(fn.scope, cached)
     }
     cached.promise.then(
@@ -187,7 +192,7 @@ export function BrowserAssistant({
       // Validate availability against current settings without changing the previewed payload.
       if (!listEnabledEngineSelections(latest).some((item) => item.value === prepared.engine))
         throw new Error(
-          'This engine is unavailable. Choose an enabled engine in Settings → Engines.',
+          'This engine is unavailable. Choose an enabled engine in Settings → Engines & API.',
         )
       setSession(
         initSession({ modelName: prepared.engine, extraCustomModelName: latest.customModelName }),

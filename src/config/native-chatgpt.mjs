@@ -10,6 +10,34 @@ export const NATIVE_MODEL_LOCK_EFFORTS = Object.freeze([
   'max',
 ])
 
+export const REDACTION_BUILTIN_IDS = Object.freeze([
+  'secret',
+  'cloudKey',
+  'jwt',
+  'privateKey',
+  'connString',
+  'email',
+  'phone',
+  'idCard',
+  'bankCard',
+  'privateIp',
+  'internalHost',
+])
+
+export const REDACTION_BUILTIN_DEFAULTS = Object.freeze({
+  secret: true,
+  cloudKey: true,
+  jwt: true,
+  privateKey: true,
+  connString: true,
+  email: true,
+  phone: true,
+  idCard: false,
+  bankCard: false,
+  privateIp: false,
+  internalHost: false,
+})
+
 const MODEL_SLUG_RE = /^[a-z0-9][a-z0-9._:-]{0,63}$/i
 const MODEL_LOCK_EFFORT_SET = new Set(NATIVE_MODEL_LOCK_EFFORTS)
 
@@ -29,6 +57,25 @@ export function normalizeNativeModelLockEffort(value) {
   return MODEL_LOCK_EFFORT_SET.has(trimmed) ? trimmed : ''
 }
 
+export function normalizeNativePasteRichTextPolicy(value) {
+  return value === 'review' ? 'review' : 'plain'
+}
+
+export function normalizeNativePasteBuiltins(value) {
+  const out = { ...REDACTION_BUILTIN_DEFAULTS }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return out
+  for (const id of REDACTION_BUILTIN_IDS) {
+    if (typeof value[id] === 'boolean') out[id] = value[id]
+  }
+  return out
+}
+
+export function normalizeNativePasteScanLimit(value) {
+  const num = Number(value)
+  if (!Number.isFinite(num)) return 100000
+  return Math.max(5000, Math.min(200000, Math.round(num)))
+}
+
 export function resolveNativeModelLockSlugFromConfig(config = {}, fallbackSlug = 'gpt-6-thinking') {
   const source = normalizeNativeModelLockSource(config?.chatgptNativeModelLockSource)
   if (source === 'custom') {
@@ -46,6 +93,10 @@ export const NATIVE_CHATGPT_DEFAULTS = Object.freeze({
   chatgptNativeRewriteEnabled: false,
   chatgptNativePasteEnabled: false,
   chatgptNativePasteTerms: [],
+  chatgptNativePasteGlossary: [],
+  chatgptNativePasteBuiltins: REDACTION_BUILTIN_DEFAULTS,
+  chatgptNativePasteRichTextPolicy: 'plain',
+  chatgptNativePasteScanLimit: 100000,
   chatgptNativeModelLockEnabled: false,
   chatgptNativeModelLockSource: 'follow',
   chatgptNativeModelLockSlug: '',
@@ -58,6 +109,13 @@ export function nativeChatgptConfig(value = {}) {
     chatgptNativePasteEnabled: value.chatgptNativePasteEnabled === true,
     chatgptNativePasteTerms:
       value.chatgptNativePasteTerms === undefined ? [] : value.chatgptNativePasteTerms,
+    chatgptNativePasteGlossary:
+      value.chatgptNativePasteGlossary === undefined ? [] : value.chatgptNativePasteGlossary,
+    chatgptNativePasteBuiltins: normalizeNativePasteBuiltins(value.chatgptNativePasteBuiltins),
+    chatgptNativePasteRichTextPolicy: normalizeNativePasteRichTextPolicy(
+      value.chatgptNativePasteRichTextPolicy,
+    ),
+    chatgptNativePasteScanLimit: normalizeNativePasteScanLimit(value.chatgptNativePasteScanLimit),
     chatgptNativeModelLockEnabled: value.chatgptNativeModelLockEnabled === true,
     chatgptNativeModelLockSource: normalizeNativeModelLockSource(
       value.chatgptNativeModelLockSource,

@@ -2,7 +2,7 @@
 doc_type: architecture
 status: current
 authority: normative
-last_reconciled: 2026-12-05
+last_reconciled: 2026-12-07
 ---
 
 # ChatGPTBox architecture
@@ -23,10 +23,10 @@ local harness remain separate systems.
 | Shared conversation UI | [Components](src/components/), [ConversationCard](src/components/ConversationCard/index.jsx), [conversation runtime](src/hooks/useConversationRuntime.mjs), [layered content styles](src/content-script/styles-new.css), [chart bundle](src/components/MarkdownRender/genui-charts-entry.mjs) | Conversation presentation (`CardHeader`, `ModelPicker`, `DshDecisionCard`), layered CSS (`src/content-script/styles/*.css`), extension-page chart rendering (`genui-charts.js`), and `CONVERSATION_CHAT_PORT` messaging |
 | Browser background | [Background entry](src/background/index.mjs), [message router](src/background/message-router.mjs), [sender trust](src/background/sender-trust.mjs), [dynamic script activator](src/background/dynamic-script-activator.mjs), [providers](src/background/providers/registry.mjs) | Lifecycle wiring, single-router runtime messages (admin messages restricted to extension pages), acyclic provider routing, MV3 opt-in early script registration, proxy-tab and Gemini background services (`gemini-web-{service,journal,tabs,history,maintenance}.mjs`) |
 | Provider transport | [Services](src/services/README.md) | API request adaptation and web-provider protocol/state handling |
-| Configuration | [Config storage](src/config/storage.mjs), [import/export](src/config/import-export.mjs), [engine resolution](src/config/engine-selection.mjs), [ChatGPT Web models](src/config/chatgpt-web-models.mjs), [Grok Web models](src/config/grok-web.mjs) | Defaults, single-write migrations, stored settings, validated backup import, engine selection, and web model catalogs |
+| Configuration | [Config storage](src/config/storage.mjs), [config schema](src/config/schema.mjs), [import/export](src/config/import-export.mjs), [engine resolution](src/config/engine-selection.mjs), [ChatGPT Web models](src/config/chatgpt-web-models.mjs), [Grok Web models](src/config/grok-web.mjs) | Defaults, single-write migrations, single-owner site/domain/runtime key schema, secret-stripped selective export and local-key-preserving import, safe reset, engine selection, and web model catalogs |
 | Browser functions | [Function catalog](src/browser-assistant/catalog.mjs), [functions](src/browser-assistant/functions.mjs) | Shared function identity, presets, legacy-tool projection, validation, portable import/export |
 | Optional engine modules | [Module registry](src/modules/index.mjs), [public module API](src/modules/api.mjs) | DeepSeek Harness module boundary (ChatGPT Web and Grok Web settings live directly under `src/popup/components/`) |
-| Settings and popup | [Settings center](src/options/SettingsCenter.jsx), [popup](src/popup/) | Full configuration and quick controls |
+| Settings and popup | [Settings center](src/options/SettingsCenter.jsx), [search index](src/options/settings-search-index.mjs), [options pages](src/options/pages/), [popup](src/popup/) | Grouped 4-section / 8-page settings center with global search (`⌘K`), `@modified` filter, dynamic enabled-engine sub-items, progressive disclosure drawers, and quick popup controls |
 | Local API gateway | [Server](scripts/api-server.mjs), [gateway modules](scripts/lib/gateway-completions.mjs), [bridge page](src/pages/ApiServer/App.jsx) | Authenticated local HTTP clients connected to the extension over WebSocket, decomposed into focused `scripts/lib/gateway-*.mjs` modules (HTTP utils, bridge session, write operations, completions, ChatGPT routes, Grok routes) |
 | Local MCP server | [Server](scripts/mcp-server.mjs) | Authenticated MCP (`ask_chatgpt`, `ask_engine`, `get_engine_run`), using the local API gateway |
 | Drafts client | [Sources](scripts/drafts/), [shared settings](scripts/drafts/settings.shared.txt), [generator](scripts/sync-drafts-engines.mjs), [local updater](scripts/update-drafts.mjs), [guide/packages](docs/drafts/README.md) | Common actions and shared preferences, readable notes with trailing document state, fixed provider bindings and isolated legacy adapters; optional small launchers load versioned code from Drafts' script library |
@@ -289,10 +289,10 @@ with an unsupported status.
 
 | Responsibility | Owner |
 | --- | --- |
-| Local computation | Fixed detectors and pinned RE2JS in [redaction](src/native-chatgpt/redaction.mjs); rules contain no selectors, credentials or remote transport. Matching, overlap, template grammar and resource limits live there and in the [feature contract](docs/product/browser-assistant.md#experience-design-2026-10-30) |
+| Local computation | 4-layer redaction engine under [src/redaction/](src/redaction/engine.mjs) (`builtins.mjs`, `rules.mjs`, `declarative.mjs`, `engine.mjs`; re-exported by [redaction](src/native-chatgpt/redaction.mjs)): toggleable built-in detector packs (Secrets, PII with CN ID/Luhn checksums, Internal Network), longest-first literal glossary, AI-ready declarative YAML/lines/JSON parser, and pinned RE2JS regex rules. `re2js` stays isolated to `native-chatgpt-early.js`, `PasteReview.js`, and `options.js` (never bundled into `shared.js`, `background.js`, or `content-script.js`) |
 | Input capture and effects | Existing browser-assistant snapshots, preview, replacement and undo; [shared editable text](src/utils/editable-text.mjs) preserves paragraphs/BRs. The separate [paste target](src/native-chatgpt/paste-target.mjs) also protects the native insertion caret |
-| Site interpretation | [Editor adapter](src/native-chatgpt/editor.mjs): exact HTTPS host, main `/` or `/c/...` URL, top document and unique enabled editor. GPTs, authentication and proxy pages are excluded; selectors do not enter shared provider transport |
-| Settings and persistence | `Sites` contains independent default-off controls; `Functions` owns reusable instructions and `Engines` connections. [Native config](src/config/native-chatgpt.mjs) uses the existing config owner, successful-read/write state and dirty-editor conflict handling |
+| Site interpretation | [Editor adapter](src/native-chatgpt/editor.mjs): exact HTTPS host, main `/`, `/c/...`, or ChatGPT Projects `/g/g-p-.../project` & `/g/g-p-.../c/...` URLs, top document and unique enabled editor. Custom GPTs (`/g/g-...` without `g-p-`), authentication and proxy pages are excluded; selectors do not enter shared provider transport |
+| Settings and persistence | `Privacy & Redaction` owns the local paste check toggle, built-in detector packs, glossary/YAML/regex workbench, live test sandbox, and rich-text/scan-limit policy; `Sites & Enhancements` owns Rewrite Draft, Default Model Lock, site adapters, and extractors; `Functions` owns reusable instructions and `Engines & API` connections. [Native config](src/config/native-chatgpt.mjs) stays dependency-free for the early entry |
 | Model/agent execution | Existing runtime, provider services and external harness. The enhancement creates no new tool loop, conversation database or engine; external invocation continues through existing authenticated API/MCP interfaces |
 
 Rules use the existing storage key and support legacy literal-policy reads;
@@ -319,11 +319,17 @@ an unchecked notice; mixed file/text is rejected.
 
 One source document owns one pending operation; a second paste is blocked without
 reading or queuing it, and pastes above 200,000 characters are refused upfront.
-Unmatched plain text up to 20,000 characters inserts automatically as plain text.
-Formatted rich pastes, rule matches, or pastes between 20,001 and 200,000
-characters open the isolated extension review window, where built-in secrets are
-checked by default, individual false positives can be unchecked, and insertion
-always writes plain text (including one-click original plain-text insertion).
+Unmatched plain text up to the configured scan limit (default 100,000 characters,
+configurable 5,000–200,000) inserts automatically as plain text; unmatched rich
+text defaults to silent plain-text insertion with an explicit status notice
+(`chatgptNativePasteRichTextPolicy: 'plain'`), with an opt-in `'review'` mode to
+always open the review window. Rule matches, pastes above the scan limit up to
+200,000 characters, or `'review'`-mode rich text open the isolated extension
+review window, where built-in secrets are checked by default, individual false
+positives can be unchecked, the candidate text can be edited before insertion
+(guarded by the post-redaction secret rescan), and insertion always writes plain
+text. Page-level monotonic counters (`[EMAIL_1]`, `[EMAIL_2]`, reset on URL
+change) keep placeholders readable without storing raw originals in memory.
 Invalid rules or failed reviews never silently fall back to raw insertion.
 Precise rule semantics and limits remain at the owners linked above.
 
@@ -336,7 +342,7 @@ release text. Background capability records and source buffers have bounded
 capacity/lifetimes; closure, navigation, disconnect, timeout and worker restart
 invalidate the handshake rather than recover retained text.
 
-Application rechecks source URL/document, editor instance, content/HTML and saved
+Application rechecks source URL/document, editor instance, editor text and saved
 range endpoints. Edits, caret changes, composition, navigation or policy changes
 invalidate pending effects. Native insertion is attempted once, with no fallback
 after failure or a partial effect. Pagehide cancels and releases pending work;

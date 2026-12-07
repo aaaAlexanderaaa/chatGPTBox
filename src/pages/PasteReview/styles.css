@@ -25,7 +25,7 @@ body {
   margin-bottom: 14px;
 }
 
-.paste-review header > span {
+.paste-review header span {
   display: inline-block;
   font-size: 11px;
   font-weight: 600;
@@ -93,21 +93,33 @@ body {
   box-shadow: var(--shadow-sm);
 }
 
-.paste-review pre {
+.paste-review pre,
+.paste-review textarea {
   margin: 0;
   border: 1px solid var(--border);
   background: var(--secondary);
   color: var(--foreground);
   padding: 12px;
   border-radius: 8px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.paste-review pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   word-break: break-word;
   max-height: 280px;
   overflow: auto;
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  line-height: 1.55;
+}
+
+.paste-review textarea {
+  display: block;
+  width: 100%;
+  min-height: 160px;
+  max-height: 360px;
+  resize: vertical;
 }
 
 .paste-review fieldset {

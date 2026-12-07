@@ -312,6 +312,21 @@ describe('Gemini Web config helpers', () => {
       explicitModel: true,
       thinkingEffort: 'high',
     })
+    // Configured default applies to canonical catalog IDs like gemini-4-neon-high
+    expect(resolveGeminiWebTarget(`geminiweb/${GEMINI_WEB_MODEL}`, '', 'low')).toMatchObject({
+      modelId: 'gemini-4-neon-high',
+      thinkingEffort: 'low',
+    })
+    // Explicit alias suffix still overrides configured default
+    expect(resolveGeminiWebTarget('geminiweb/gemini-4-neon-medium', '', 'low')).toMatchObject({
+      modelId: 'gemini-4-neon-high',
+      thinkingEffort: 'medium',
+    })
+    // Auto ignores configured default thinking level
+    expect(resolveGeminiWebTarget(`geminiweb/${GEMINI_WEB_AUTO_MODEL}`, '', 'low')).toMatchObject({
+      modelId: 'gemini-auto',
+      thinkingEffort: '',
+    })
   })
 
   it('normalizes detected account model labels without inventing unavailable tiers', () => {

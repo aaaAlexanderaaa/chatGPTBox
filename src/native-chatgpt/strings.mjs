@@ -109,6 +109,18 @@ export const nativeChatgptMessages = {
     'Checking locally…': '正在本机检查…',
     'Review this paste in the extension window.': '请在扩展窗口确认本次粘贴。',
     'No rule matched. Text inserted.': '规则未命中，已插入文本。',
+    'Inserted as plain text (formatting removed).': '规则未命中，已按纯文本插入（已移除格式）。',
+    'Manage redaction rules': '管理脱敏规则',
+    'Reset edits': '还原生成结果',
+    'Cloud or service key': '云服务密钥',
+    'JWT token': 'JWT 令牌',
+    'PEM private key': 'PEM 私钥',
+    'Credentialed connection URL': '含凭据连接串',
+    'Mainland China ID card': '中国大陆身份证号',
+    'Payment card number': '银行卡号',
+    'Private IP address': '私网 IP 地址',
+    'Internal hostname': '内网主机名',
+    'Glossary term': '词表映射',
     'Paste cancelled.': '已取消粘贴。',
     'The input changed. Paste again.': '输入位置或内容已改变，请重新粘贴。',
     'Paste review expired. Paste again.': '粘贴审查已过期，请重新粘贴。',
@@ -305,12 +317,33 @@ export const nativeChatgptMessages = {
     'Desktop Chromium only. Reload ChatGPT after toggling or updating. Checks intercepted paste events using the built-in and custom rules below; websites with clipboard-read permission can still read the clipboard separately.':
       '僅支援桌面 Chromium，切換或更新後請重新整理 ChatGPT。依下方內建與自訂規則檢查攔下的貼上事件；網站若有剪貼簿讀取權限，仍可單獨讀取。',
     'ChatGPT website enhancements': 'ChatGPT 官網增強',
+    'Works on chatgpt.com independently of the ChatGPT Web engine and gateway.':
+      '獨立增強 chatgpt.com，不要求啟用 ChatGPT 網頁引擎或閘道。',
     'Rewrite draft': '改寫草稿',
+    'Show a draft-rewrite entry beside the native ChatGPT input. Uses your existing Functions and chosen engine.':
+      '在官網輸入框旁顯示改寫入口，沿用現有功能與你選擇的 AI 連線。',
     'Local paste check': '本機貼上檢查',
+    'Checks normal text paste in the main ChatGPT editor. Matches require confirmation in an extension window.':
+      '檢查主對話輸入框中的普通文字貼上。命中後在擴充功能視窗確認，再插入。',
+    'The input changed. Open the assistant again.': '輸入框已變更，請重新開啟助手。',
+    'Could not open the assistant. Reload the page and try again.':
+      '無法開啟助手，請重新整理頁面後重試。',
     'Ready: local paste check.': '本機貼上檢查已就緒。',
     'Checking locally…': '正在本機檢查…',
     'Review this paste in the extension window.': '請在擴充功能視窗確認本次貼上。',
     'No rule matched. Text inserted.': '規則未命中，已插入文字。',
+    'Inserted as plain text (formatting removed).': '規則未命中，已依純文字插入（已移除格式）。',
+    'Manage redaction rules': '管理脫敏規則',
+    'Reset edits': '還原產生結果',
+    'Cloud or service key': '雲端服務金鑰',
+    'JWT token': 'JWT 權杖',
+    'PEM private key': 'PEM 私鑰',
+    'Credentialed connection URL': '含憑證連線字串',
+    'Mainland China ID card': '中國大陸身分證號',
+    'Payment card number': '銀行卡號',
+    'Private IP address': '私網 IP 位址',
+    'Internal hostname': '內網主機名',
+    'Glossary term': '詞表對照',
     'Paste cancelled.': '已取消貼上。',
     'The input changed. Paste again.': '輸入位置或內容已變更，請重新貼上。',
     'Paste review expired. Paste again.': '貼上審查已過期，請重新貼上。',
@@ -417,11 +450,25 @@ export const nativeChatgptMessages = {
     'Could not select the locked thinking effort.': '未能選取目標思考強度檔位。',
   },
 }
+const SCAN_LIMIT_EXCEEDED_RE =
+  /^Paste exceeds ([0-9,]+) characters and was not scanned\. Split it into smaller parts, or insert the original plain text once below\.$/
+
 export function nativeText(language = 'en') {
   const key = /^zh(?:Hant|-hant|-tw|-hk)/i.test(language)
     ? 'zhHant'
     : /^zh/i.test(language)
     ? 'zh'
     : 'en'
-  return (text) => nativeChatgptMessages[key][text] || text
+  return (text) => {
+    if (nativeChatgptMessages[key][text]) return nativeChatgptMessages[key][text]
+    if (key !== 'en' && typeof text === 'string') {
+      const limitMatch = text.match(SCAN_LIMIT_EXCEEDED_RE)
+      if (limitMatch) {
+        return key === 'zhHant'
+          ? `貼上文字超過 ${limitMatch[1]} 個字元，未執行規則掃描。請分段貼上，或在下方僅本次插入原文純文字。`
+          : `粘贴文本超过 ${limitMatch[1]} 个字符，未执行规则扫描。请分段粘贴，或在下方仅此次插入原文纯文本。`
+      }
+    }
+    return text
+  }
 }
