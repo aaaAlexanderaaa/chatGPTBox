@@ -697,3 +697,76 @@ it('also shows a pre-start configuration rejection for an unpersisted retry', as
   expect(responses.find((message) => message.error)?.requestToken).toBe(request.requestToken)
   expect(request.session.conversationRecords).toEqual(seed.conversationRecords)
 })
+
+it('coalesces rapid mid-stream answer frames while flushing the first token immediately and preserving final text on timer and done', async () => {
+  let activePort
+  let activeSession
+  execute.mockImplementation(async (session, port) => {
+    activeSession = session
+    activePort = port
+    port.postMessage({ started: true })
+    // Leading token renders synchronously; rapid burst inside 64ms coalesces.
+    port.postMessage({ answer: 'Chunk 1', done: false, session: null })
+    port.postMessage({ answer: 'Chunk 1 Chunk 2', done: false, session: null })
+    port.postMessage({ answer: 'Chunk 1 Chunk 2 Chunk 3', done: false, session: null })
+    await new Promise((resolve) => {
+      activePort.__finish = resolve
+    })
+  })
+  await mount(initial(), undefined, undefined, false)
+  await submit('Stream test')
+  expect(root.textContent).toContain('Chunk 1')
+  // Immediately before the 64ms throttle window elapses, intermediate burst is still buffered.
+  expect(root.textContent).not.toContain('Chunk 3')
+
+  // After the throttle window elapses, the latest coalesced mid-stream text flushes automatically.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 90))
+  })
+  expect(root.textContent).toContain('Chunk 1 Chunk 2 Chunk 3')
+
+  // A subsequent burst immediately followed by terminal done flushes synchronously before finalizing.
+  await act(async () => {
+    activePort.postMessage({
+      answer: 'Chunk 1 Chunk 2 Chunk 3 Chunk 4',
+      done: false,
+      session: null,
+    })
+    activePort.postMessage({ done: true, outcome: 'completed', session: activeSession })
+    activePort.__finish()
+    await tick()
+  })
+  await settle()
+  expect(root.textContent).toContain('Chunk 1 Chunk 2 Chunk 3 Chunk 4')
+})
+
+it('flushes buffered mid-stream tokens before reporting an unexpected port disconnect', async () => {
+  let finishExecute
+  execute.mockImplementation(async (_session, port) => {
+    port.postMessage({ started: true })
+    port.postMessage({ answer: 'First visible token', done: false, session: null })
+    // Rapid second chunk buffered inside the 64ms throttle window.
+    port.postMessage({
+      answer: 'First visible token + buffered tail',
+      done: false,
+      session: null,
+    })
+    await new Promise((resolve) => {
+      finishExecute = resolve
+    })
+  })
+  await mount(initial(), undefined, undefined, false)
+  await submit('Disconnect test')
+  expect(root.textContent).toContain('First visible token')
+  expect(root.textContent).not.toContain('buffered tail')
+
+  // Simulate unexpected service worker / port disconnect before 64ms timer fires.
+  await act(async () => {
+    lastClient.disconnect()
+    finishExecute()
+    await tick()
+  })
+  await settle()
+  expect(root.textContent).toContain('First visible token + buffered tail')
+  expect(root.textContent).toContain('The connection closed before completion could be confirmed.')
+})

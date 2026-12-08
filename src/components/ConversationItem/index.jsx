@@ -11,7 +11,7 @@ import { cn } from '../../utils/cn.mjs'
  * ConversationItem - A single message in the conversation
  * Uses content-script scoped styles (no Tailwind dependency in injected UI)
  */
-export function ConversationItem({ type, content, descName, onRetry }) {
+export function ConversationItem({ type, content, descName, onRetry, isStreaming = false }) {
   const { t } = useTranslation()
   const [showActions, setShowActions] = useState(false)
 
@@ -45,7 +45,7 @@ export function ConversationItem({ type, content, descName, onRetry }) {
         {/* Message Content */}
         <div className="flex-1 min-w-0">
           <div className="prose prose-sm max-w-none">
-            <MarkdownRender>{content}</MarkdownRender>
+            <MarkdownRender streaming={isStreaming}>{content}</MarkdownRender>
           </div>
 
           {/* Action buttons - show on hover */}
@@ -107,6 +107,7 @@ ConversationItem.propTypes = {
   content: PropTypes.string.isRequired,
   descName: PropTypes.string,
   onRetry: PropTypes.func,
+  isStreaming: PropTypes.bool,
 }
 
 export default memo(ConversationItem)

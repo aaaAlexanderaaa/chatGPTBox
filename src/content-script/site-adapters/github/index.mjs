@@ -1,10 +1,16 @@
 import { captureContext, captureReadingSnapshot } from '../../../browser-assistant/context.mjs'
 import { limitedFetch } from '../../../utils'
 import { cropText } from '../../../utils/crop-text.mjs'
+import { setManagedInterval } from '../../managed-listeners.mjs'
 import { config } from '../index.mjs'
 import { logAdapterError, safeAdapter } from '../_helpers.mjs'
 
+const isPatchablePath = () =>
+  /\/(?:commit|compare)\//.test(location.pathname) ||
+  /\/pull\/\d+\/commits\/[0-9a-f]+(?:\/|$)/i.test(location.pathname)
+
 const getPatchUrl = async () => {
+  if (!isPatchablePath()) return ''
   const patchUrl = location.origin + location.pathname + '.patch'
   const response = await fetch(patchUrl, { method: 'HEAD' }).catch(() => ({}))
   if (response.ok) return patchUrl
@@ -46,6 +52,7 @@ export default {
     try {
       let oldUrl = location.href
       const checkUrlChange = async () => {
+        if (document.hidden) return
         if (location.href !== oldUrl) {
           oldUrl = location.href
           if (isPull() || isIssue()) {
@@ -59,7 +66,7 @@ export default {
           }
         }
       }
-      window.setInterval(checkUrlChange, 500)
+      setManagedInterval(checkUrlChange, 500)
     } catch (e) {
       logAdapterError('github.init', e)
     }

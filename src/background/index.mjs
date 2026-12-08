@@ -32,6 +32,7 @@ import {
   stopChatgptWebConversationCacheSyncWithFallback,
   reconcileChatgptWebHydrateStateWithFallback,
   handleProxyResponsePort,
+  registerChatgptProxyTabWatcher,
 } from './chatgpt-proxy-service.mjs'
 import { handleGrokProxyResponsePort } from './grok-proxy-service.mjs'
 import { registerGrokProbe } from './grok-probe-service.mjs'
@@ -237,6 +238,7 @@ try {
   if (typeof chrome !== 'undefined' && chrome.sidePanel) {
     Browser.tabs.onUpdated.addListener(async (tabId, info, tab) => {
       if (!tab?.url) return
+      if (!info?.url && info?.status !== 'loading') return
       try {
         // eslint-disable-next-line no-undef
         await chrome.sidePanel.setOptions({
@@ -306,6 +308,7 @@ registerProtocolProbe({
 // Wire the port-based chat execution path (content scripts open a port and
 // stream the conversation through registerPortListener's executor).
 registerPortListener(async (session, port, config) => await executeApi(session, port, config))
+registerChatgptProxyTabWatcher()
 registerWebRequestRules()
 void startModuleBackgrounds()
 registerCommands()

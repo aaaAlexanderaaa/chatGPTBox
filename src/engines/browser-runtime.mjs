@@ -260,6 +260,7 @@ export async function executeWebEngineSession(session, port, config, suppliedCal
           error: _error,
           accepted: _accepted,
           started: _started,
+          session: _session,
           ...display
         } = packet
         void _answer
@@ -269,31 +270,60 @@ export async function executeWebEngineSession(session, port, config, suppliedCal
         void _error
         void _accepted
         void _started
+        void _session
         if (Object.keys(display).length) send(display)
       },
     })
     runId = receipt.runId
     if (port.__stopRequested) await service.cancel(runId, caller)
+    let lastEmittedSessionKey = ''
+    const sessionProjectionKey = (projected) =>
+      JSON.stringify([
+        projected.conversationId || '',
+        projected.parentMessageId || '',
+        projected.messageId || '',
+        projected.wsRequestId || '',
+        projected.previousResponseID || '',
+        projected.engineRunId || '',
+        typeof projected.engineConversationRef === 'string'
+          ? projected.engineConversationRef
+          : projected.engineConversationRef?.id || '',
+        projected.engineConversationRevision ?? '',
+        projected.modelName || '',
+        projected.aiName || '',
+        projected.remoteBindingGeneration ?? '',
+      ])
     detach = await service.subscribe(runId, caller, (value) => {
       if (finished) return
+      if (value.conversationRef) {
+        latestSession = {
+          ...latestSession,
+          engineConversationRef: value.conversationRef,
+          engineConversationRevision: value.conversationRevision,
+        }
+      }
       const projected = {
         ...latestSession,
         engineRunId: runId,
-        ...(value.conversationRef
-          ? {
-              engineConversationRef: value.conversationRef,
-              engineConversationRevision: value.conversationRevision,
-            }
-          : {}),
       }
+      const nextSessionKey = sessionProjectionKey(projected)
       if (!started && value.submission === 'accepted') {
         started = true
+        lastEmittedSessionKey = nextSessionKey
         send({ started: true, accepted: true, session: projected })
       }
-      if (value.preview && value.phase !== 'settled')
-        send({ answer: value.preview.content, session: projected, done: false })
+      if (value.preview && value.phase !== 'settled') {
+        const sessionChanged = nextSessionKey !== lastEmittedSessionKey
+        if (sessionChanged) lastEmittedSessionKey = nextSessionKey
+        send({
+          answer: value.preview.content,
+          session: sessionChanged ? projected : null,
+          done: false,
+        })
+      }
       if (value.phase === 'settled') {
         finished = true
+        lastEmittedSessionKey = nextSessionKey
         const success = value.outcome === 'completed' && value.result
         send({
           answer: success ? value.result.content : value.preview?.content || '',

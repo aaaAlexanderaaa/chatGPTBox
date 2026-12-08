@@ -1,5 +1,11 @@
 // Runtime controller for locking ChatGPT's default model and thinking effort on new chats.
-import { isNativeChatgptPage, nativeChatgptEditor } from './editor.mjs'
+import {
+  isMutationOnlyOwnExtensionNodes,
+  isNativeChatgptHostPage,
+  isNativeChatgptPage,
+  listenNativeChatgptRouteChanges,
+  nativeChatgptEditor,
+} from './editor.mjs'
 import { getOrCreateNativeEnhancementDock } from './enhancement-dock.mjs'
 import {
   isExistingChatgptConversationUrl,
@@ -19,6 +25,8 @@ import {
 } from './page-model-driver.mjs'
 
 const RETRY_DELAYS_MS = [260, 650, 1200, 2000]
+const MOUNT_RETRY_DELAYS_MS = [300, 800, 1800]
+const SETTLED_MUTATION_DELAY_MS = 200
 
 export function installNativeModelLock({
   doc = document,
@@ -27,7 +35,7 @@ export function installNativeModelLock({
   onUpdateConfig,
   onOpenSettings,
 }) {
-  if (!isNativeChatgptPage(doc)) {
+  if (!isNativeChatgptHostPage(doc)) {
     return {
       configure() {},
       applyNow: async () => {},
@@ -44,12 +52,17 @@ export function installNativeModelLock({
   let composing = false
   let running = false
   let rerunRequested = false
+  let rerunForce = false
   let sessionId = 0
   let lastHref = doc.location.href
+  let lastEditor = null
   let manualOverrideSession = -1
   let attemptsForSession = 0
   let confirmedEffortForSession = null
   let retryTimer = null
+  let settledTimer = null
+  let mountRetryTimer = null
+  let mountRetryCount = 0
   let rafScheduled = null
 
   let state = {
@@ -61,9 +74,9 @@ export function installNativeModelLock({
     message: '',
   }
 
-  const emitUi = () => {
+  const emitUi = (editorArg = undefined) => {
     if (stopped) return
-    dock.syncAnchor(nativeChatgptEditor(doc))
+    dock.syncAnchor(editorArg)
     ui.update({ config: currentConfig, state, translator: currentT })
   }
 
@@ -74,11 +87,38 @@ export function installNativeModelLock({
     }
   }
 
+  const clearSettledTimer = () => {
+    if (settledTimer !== null) {
+      win.clearTimeout(settledTimer)
+      settledTimer = null
+    }
+  }
+
+  const clearMountRetryTimer = () => {
+    if (mountRetryTimer !== null) {
+      win.clearTimeout(mountRetryTimer)
+      mountRetryTimer = null
+    }
+  }
+
+  const scheduleMountRetry = () => {
+    if (stopped || mountRetryTimer !== null) return
+    const delay = MOUNT_RETRY_DELAYS_MS[mountRetryCount]
+    if (typeof delay !== 'number') return
+    mountRetryCount += 1
+    mountRetryTimer = win.setTimeout(() => {
+      mountRetryTimer = null
+      if (!stopped) scheduleRefresh({ immediate: true })
+    }, delay)
+  }
+
   const resetForNewChatSession = () => {
     sessionId += 1
     manualOverrideSession = -1
     attemptsForSession = 0
     confirmedEffortForSession = null
+    rerunForce = false
+    pendingScheduledForce = false
     clearRetryTimer()
   }
 
@@ -99,13 +139,32 @@ export function installNativeModelLock({
     if (stopped) return
     if (running) {
       rerunRequested = true
+      if (force) rerunForce = true
       return
     }
     const resolved = resolveEffectiveModelLock(currentConfig)
     const href = doc.location.href
+    const supportedRoute = isNativeChatgptPage(doc)
+    if (!supportedRoute) {
+      clearRetryTimer()
+      clearMountRetryTimer()
+      mountRetryCount = 0
+      lastEditor = null
+      ui.closePopover()
+      state = { ...state, status: 'idle-existing', isNewChat: false, message: '' }
+      emitUi(null)
+      return
+    }
     const isNewChat = isNewChatgptChatUrl(href)
     const isExistingChat = isExistingChatgptConversationUrl(href)
     const editor = nativeChatgptEditor(doc)
+    lastEditor = editor
+    if (editor) {
+      clearMountRetryTimer()
+      mountRetryCount = 0
+    } else {
+      scheduleMountRetry()
+    }
     const observed = observePageModelState(doc, editor)
 
     state = {
@@ -119,7 +178,7 @@ export function installNativeModelLock({
     if (!resolved.enabled) {
       clearRetryTimer()
       state = { ...state, status: 'disabled', message: '' }
-      emitUi()
+      emitUi(editor)
       return
     }
 
@@ -131,14 +190,14 @@ export function installNativeModelLock({
         isNewChat: false,
         message: 'Sign in on chatgpt.com to apply model lock.',
       }
-      emitUi()
+      emitUi(editor)
       return
     }
 
     if (isExistingChat || !isNewChat || observed.hasTurns) {
       clearRetryTimer()
       state = { ...state, status: 'idle-existing', isNewChat: false, message: '' }
-      emitUi()
+      emitUi(editor)
       return
     }
 
@@ -151,12 +210,12 @@ export function installNativeModelLock({
 
     if (manualOverrideSession === sessionId) {
       state = { ...state, status: 'manual-override', message: '' }
-      emitUi()
+      emitUi(editor)
       return
     }
 
     if (composing || (observed.hasOpenNativeMenu && !force)) {
-      emitUi()
+      emitUi(editor)
       return
     }
 
@@ -166,7 +225,7 @@ export function installNativeModelLock({
         status: 'checking',
         message: 'Waiting for ChatGPT model selector…',
       }
-      emitUi()
+      emitUi(editor)
       return
     }
 
@@ -187,7 +246,7 @@ export function installNativeModelLock({
     if (modelMatch === 'exact' && effortAlreadyMatched) {
       clearRetryTimer()
       state = { ...state, status: 'locked', message: '' }
-      emitUi()
+      emitUi(editor)
       return
     }
 
@@ -200,14 +259,14 @@ export function installNativeModelLock({
             ? 'Locked model was not found in the ChatGPT model menu.'
             : 'Locked thinking effort could not be confirmed on this page.',
       }
-      emitUi()
+      emitUi(editor)
       return
     }
 
     running = true
     attemptsForSession += 1
     state = { ...state, status: 'applying', message: '' }
-    emitUi()
+    emitUi(editor)
 
     try {
       let modelConfirmed = modelMatch === 'exact'
@@ -291,7 +350,9 @@ export function installNativeModelLock({
 
       if (stopped || activeSession !== sessionId || manualOverrideSession === activeSession) return
 
-      const finalObserved = observePageModelState(doc, nativeChatgptEditor(doc))
+      const finalEditor = nativeChatgptEditor(doc)
+      lastEditor = finalEditor
+      const finalObserved = observePageModelState(doc, finalEditor)
       const finalModelMatch = matchesModelLabel(finalObserved.modelLabel, resolved.modelSlug)
       const finalModelOk =
         finalModelMatch === 'exact' ||
@@ -331,7 +392,7 @@ export function installNativeModelLock({
             'Could not confirm the locked model on this page. Try Retry or update the target.',
         }
       }
-      emitUi()
+      emitUi(finalEditor)
     } catch {
       if (!stopped && activeSession === sessionId) {
         state = {
@@ -345,8 +406,10 @@ export function installNativeModelLock({
     } finally {
       running = false
       if (rerunRequested && !stopped) {
+        const nextForce = rerunForce
         rerunRequested = false
-        scheduleRefresh()
+        rerunForce = false
+        scheduleRefresh({ immediate: true, force: nextForce })
       }
     }
   }
@@ -354,25 +417,70 @@ export function installNativeModelLock({
   const checkUrlTransition = () => {
     const href = doc.location.href
     if (href === lastHref) return false
-    const wasNew = isNewChatgptChatUrl(lastHref)
+    const prevHref = lastHref
+    const wasNew = isNewChatgptChatUrl(prevHref)
     const isNowNew = isNewChatgptChatUrl(href)
+    let prevPath = ''
+    let nextPath = ''
+    try {
+      prevPath = new URL(prevHref).pathname.replace(/\/+$/, '') || '/'
+      nextPath = new URL(href).pathname.replace(/\/+$/, '') || '/'
+    } catch {
+      prevPath = prevHref
+      nextPath = href
+    }
     lastHref = href
-    if (isNowNew && !wasNew) {
+    clearSettledTimer()
+    clearMountRetryTimer()
+    mountRetryCount = 0
+    if (isNowNew && (!wasNew || prevPath !== nextPath)) {
       resetForNewChatSession()
     } else if (!isNowNew) {
+      sessionId += 1
+      rerunForce = false
+      pendingScheduledForce = false
       clearRetryTimer()
     }
     return true
   }
 
-  const scheduleRefresh = () => {
-    if (stopped || rafScheduled !== null) return
-    rafScheduled = win.requestAnimationFrame(() => {
-      rafScheduled = null
+  let pendingScheduledForce = false
+
+  const scheduleRefresh = ({ immediate = false, force = false } = {}) => {
+    if (stopped) return
+    if (force) pendingScheduledForce = true
+    const waitingForMountRetry =
+      !lastEditor?.isConnected &&
+      (mountRetryTimer !== null || mountRetryCount >= MOUNT_RETRY_DELAYS_MS.length)
+    const needsImmediate =
+      immediate ||
+      force ||
+      doc.location.href !== lastHref ||
+      (state.status === 'checking' && retryTimer === null) ||
+      state.status === 'applying' ||
+      (!waitingForMountRetry && (!lastEditor?.isConnected || !dock.root.isConnected))
+    if (needsImmediate) {
+      clearSettledTimer()
+      if (rafScheduled !== null) return
+      rafScheduled = win.requestAnimationFrame(() => {
+        rafScheduled = null
+        const runForce = pendingScheduledForce
+        pendingScheduledForce = false
+        if (stopped) return
+        checkUrlTransition()
+        void evaluateAndApply({ force: runForce })
+      })
+      return
+    }
+    if (rafScheduled !== null || settledTimer !== null) return
+    settledTimer = win.setTimeout(() => {
+      settledTimer = null
+      const runForce = pendingScheduledForce
+      pendingScheduledForce = false
       if (stopped) return
       checkUrlTransition()
-      void evaluateAndApply({ force: false })
-    })
+      void evaluateAndApply({ force: runForce })
+    }, SETTLED_MUTATION_DELAY_MS)
   }
 
   const ui = createNativeModelLockUi({
@@ -387,7 +495,7 @@ export function installNativeModelLock({
   const triggerNewChatReset = () => {
     resetForNewChatSession()
     win.setTimeout(() => {
-      if (!stopped) scheduleRefresh()
+      if (!stopped) scheduleRefresh({ immediate: true })
     }, 150)
   }
 
@@ -405,6 +513,8 @@ export function installNativeModelLock({
     ) {
       manualOverrideSession = sessionId
       rerunRequested = false
+      rerunForce = false
+      pendingScheduledForce = false
       clearRetryTimer()
       state = { ...state, status: 'manual-override', message: '' }
       emitUi()
@@ -429,6 +539,8 @@ export function installNativeModelLock({
     ) {
       manualOverrideSession = sessionId
       rerunRequested = false
+      rerunForce = false
+      pendingScheduledForce = false
       clearRetryTimer()
       state = { ...state, status: 'manual-override', message: '' }
       emitUi()
@@ -440,22 +552,21 @@ export function installNativeModelLock({
     if (!composing) scheduleRefresh()
   }
 
-  const onPopState = () => {
+  const onRouteChange = () => {
     checkUrlTransition()
-    scheduleRefresh()
+    scheduleRefresh({ immediate: true })
   }
 
   const observer = new win.MutationObserver((records) => {
     if (stopped) return
-    const relevant = records.some(
-      (record) =>
-        !dock.root.contains(record.target) &&
-        !record.target?.closest?.('[data-chatgptbox-model-lock-popover]'),
-    )
-    if (relevant) scheduleRefresh()
+    if (isMutationOnlyOwnExtensionNodes(records) && !(lastEditor?.isConnected && !dock.root.isConnected))
+      return
+    if (!isNativeChatgptPage(doc) && doc.location.href === lastHref) return
+    scheduleRefresh()
   })
 
-  if (doc.documentElement) {
+  const observeDocument = () => {
+    if (!doc.documentElement) return
     observer.observe(doc.documentElement, {
       childList: true,
       subtree: true,
@@ -463,22 +574,73 @@ export function installNativeModelLock({
       attributeFilter: [
         'aria-label',
         'aria-expanded',
+        'aria-hidden',
         'data-testid',
         'data-selected-reasoning-effort',
         'disabled',
         'hidden',
+        'inert',
       ],
     })
   }
+  observeDocument()
 
   doc.addEventListener('pointerdown', onPointerDown, true)
   doc.addEventListener('click', onClick, true)
   doc.addEventListener('keydown', onKeyDown, true)
   doc.addEventListener('compositionstart', onComposition, true)
   doc.addEventListener('compositionend', onComposition, true)
-  win.addEventListener('popstate', onPopState)
+  const stopRouteListener = listenNativeChatgptRouteChanges(win, onRouteChange)
+  const onLoad = () => scheduleRefresh({ immediate: true })
+  if (doc.readyState !== 'complete') win.addEventListener('load', onLoad, { once: true })
 
-  emitUi()
+  const disposeController = () => {
+    if (stopped) return
+    stopped = true
+    clearRetryTimer()
+    clearSettledTimer()
+    clearMountRetryTimer()
+    if (rafScheduled !== null) {
+      win.cancelAnimationFrame(rafScheduled)
+      rafScheduled = null
+    }
+    observer.disconnect()
+    doc.removeEventListener('pointerdown', onPointerDown, true)
+    doc.removeEventListener('click', onClick, true)
+    doc.removeEventListener('keydown', onKeyDown, true)
+    doc.removeEventListener('compositionstart', onComposition, true)
+    doc.removeEventListener('compositionend', onComposition, true)
+    stopRouteListener()
+    win.removeEventListener('load', onLoad)
+    win.removeEventListener('pagehide', onPageHide)
+    win.removeEventListener('pageshow', onPageShow)
+    ui.dispose()
+  }
+
+  const onPageHide = (event) => {
+    if (!event?.persisted) {
+      disposeController()
+      return
+    }
+    clearRetryTimer()
+    clearSettledTimer()
+    clearMountRetryTimer()
+    if (rafScheduled !== null) {
+      win.cancelAnimationFrame(rafScheduled)
+      rafScheduled = null
+    }
+    observer.disconnect()
+  }
+
+  const onPageShow = (event) => {
+    if (stopped || !event?.persisted) return
+    observeDocument()
+    scheduleRefresh({ immediate: true })
+  }
+
+  win.addEventListener('pagehide', onPageHide)
+  win.addEventListener('pageshow', onPageShow)
+
   void evaluateAndApply({ force: false })
 
   return {
@@ -503,22 +665,6 @@ export function installNativeModelLock({
     },
     applyNow: (opts) => evaluateAndApply({ force: opts?.force !== false }),
     isPopoverOpen: () => ui.isPopoverOpen(),
-    dispose() {
-      if (stopped) return
-      stopped = true
-      clearRetryTimer()
-      if (rafScheduled !== null) {
-        win.cancelAnimationFrame(rafScheduled)
-        rafScheduled = null
-      }
-      observer.disconnect()
-      doc.removeEventListener('pointerdown', onPointerDown, true)
-      doc.removeEventListener('click', onClick, true)
-      doc.removeEventListener('keydown', onKeyDown, true)
-      doc.removeEventListener('compositionstart', onComposition, true)
-      doc.removeEventListener('compositionend', onComposition, true)
-      win.removeEventListener('popstate', onPopState)
-      ui.dispose()
-    },
+    dispose: disposeController,
   }
 }

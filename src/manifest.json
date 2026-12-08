@@ -63,20 +63,7 @@
         "file://*/*"
       ],
       "js": [
-        "shared.js",
         "content-script.js"
-      ],
-      "css": [
-        "shared.css",
-        "content-script.css"
-      ]
-    },
-    {
-      "matches": [
-        "https://chatgpt.com/*"
-      ],
-      "js": [
-        "chatgpt-proxy.js"
       ]
     },
     {

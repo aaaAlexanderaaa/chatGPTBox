@@ -18,6 +18,7 @@ import {
   registerLocalSessionMutationOwner,
 } from '../services/local-session.mjs'
 import { setNativePasteEnabled } from './native-paste-activation.mjs'
+import { ensureContentUiForSender } from './content-ui-injector.mjs'
 import { getUserConfig, setUserConfig } from '../config/storage.mjs'
 import { openUrl } from '../utils/open-url'
 import { refreshMenu } from './menus.mjs'
@@ -124,6 +125,7 @@ export function createMessageRouter() {
     },
     [RuntimeMessage.SetNativePasteEnabled]: (message, sender) =>
       setNativePasteEnabled(message, sender),
+    [RuntimeMessage.EnsureContentUi]: (_message, sender) => ensureContentUiForSender(sender),
     [RuntimeMessage.OpenNativePasteReview]: (message, sender) =>
       openNativePasteReview(message, sender),
     [RuntimeMessage.AuthenticateNativePasteReview]: (message, sender) =>

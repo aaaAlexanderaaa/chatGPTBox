@@ -69,6 +69,8 @@ export function useConversationRuntime({ initialSession, t, hasInitialQuestion =
   // useEffect in ConversationCard that ran after every render).
   const itemsRef = useRef(items)
   itemsRef.current = items
+  const tRef = useRef(t)
+  tRef.current = t
 
   /**
    * Replace or append-to the last answer/error item.
@@ -111,12 +113,9 @@ export function useConversationRuntime({ initialSession, t, hasInitialQuestion =
    * state updates happen via the setters. Delegates to the pure applyInbound
    * reducer so the same logic is unit-tested without React.
    */
-  const dispatchInbound = useCallback(
-    (msg) => {
-      setState((previous) => applyInbound(previous, msg, t))
-    },
-    [t],
-  )
+  const dispatchInbound = useCallback((msg) => {
+    setState((previous) => applyInbound(previous, msg, tRef.current))
+  }, [])
 
   /**
    * Build a retry function for the given session. The caller supplies `send`,

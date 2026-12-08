@@ -14,6 +14,8 @@ import {
   insertNativePaste,
 } from '../src/native-chatgpt/paste-target.mjs'
 import { installNativePaste } from '../src/native-chatgpt/paste-controller.mjs'
+import { installNativeDraftEntry } from '../src/native-chatgpt/draft-entry.mjs'
+import { installNativeModelLock } from '../src/native-chatgpt/model-lock-controller.mjs'
 import {
   PASTE_REVIEW_PORT,
   PasteReviewAction,
@@ -166,6 +168,53 @@ describe('native scope and explicit rules', () => {
     doc.querySelector('[data-composer-body]').removeAttribute('aria-hidden')
     dom.window.history.replaceState({}, '', '/?chatgptbox_proxy=1')
     expect(nativeChatgptEditor(doc)).toBeNull()
+  })
+  it('ignores hidden fallback, ancestor-hidden, dialog, and 1x1 sr-only duplicate textareas while rejecting two visible editors', () => {
+    const proseMarkup =
+      '<form><div data-composer-body><div data-composer-input><div class="ProseMirror" data-composer-markdown role="textbox" aria-multiline="true" contenteditable="true"><p>Draft</p></div></div></div></form>'
+    const dom = new JSDOM(
+      '<main>' +
+        proseMarkup +
+        '<textarea id="prompt-textarea" style="display: none"></textarea>' +
+        '<div style="display: none"><textarea id="mobile-composer-prompt"></textarea></div>' +
+        '<div role="dialog"><textarea id="prompt-textarea"></textarea></div>' +
+        '</main>',
+      { url: 'https://chatgpt.com/', pretendToBeVisual: true },
+    )
+    cleanups.push(() => dom.window.close())
+    const doc = dom.window.document
+    const prose = doc.querySelector('[data-composer-markdown]')
+    expect(nativeChatgptEditor(doc)).toBe(prose)
+
+    // In a real viewport layout, a 1x1 sr-only fallback textarea beside a visible editor is ignored.
+    const srFallback = doc.createElement('textarea')
+    srFallback.id = 'mobile-composer-prompt'
+    doc.querySelector('main').append(srFallback)
+    vi.spyOn(doc.documentElement, 'getBoundingClientRect').mockReturnValue({
+      width: 1280,
+      height: 800,
+    })
+    vi.spyOn(prose, 'getBoundingClientRect').mockReturnValue({ width: 640, height: 48 })
+    vi.spyOn(srFallback, 'getBoundingClientRect').mockReturnValue({ width: 1, height: 1 })
+    expect(nativeChatgptEditor(doc)).toBe(prose)
+
+    // Two genuinely visible main editors remain ambiguous and return null.
+    vi.spyOn(srFallback, 'getBoundingClientRect').mockReturnValue({ width: 640, height: 48 })
+    expect(nativeChatgptEditor(doc)).toBeNull()
+
+    // A single-axis collapsed fallback (width > 1, height === 0) is also ignored.
+    vi.spyOn(srFallback, 'getBoundingClientRect').mockReturnValue({ width: 640, height: 0 })
+    expect(nativeChatgptEditor(doc)).toBe(prose)
+  })
+  it('accepts contenteditable="" empty-attribute editors', () => {
+    const dom = new JSDOM(
+      '<main><form><div id="prompt-textarea" contenteditable><p>Draft</p></div></form></main>',
+      { url: 'https://chatgpt.com/', pretendToBeVisual: true },
+    )
+    cleanups.push(() => dom.window.close())
+    expect(nativeChatgptEditor(dom.window.document)).toBe(
+      dom.window.document.getElementById('prompt-textarea'),
+    )
   })
   it('accepts only explicit opt-in and preserves invalid policy for fail-closed validation', () => {
     expect(
@@ -501,10 +550,262 @@ describe('paste operation privacy, identity and cancellation', () => {
     port.onMessage.emit({ action: PasteReviewAction.Apply, original: true })
     expect(s.insert).toHaveBeenCalledWith(expect.anything(), big)
   })
-  it('supports ChatGPT Projects URLs while still excluding custom GPTs', () => {
+  it('supports ChatGPT Projects URLs while still excluding custom GPTs and dedicated proxy tabs only', () => {
     expect(isNativeChatgptUrl('https://chatgpt.com/g/g-p-67890-my-project/project')).toBe(true)
     expect(isNativeChatgptUrl('https://chatgpt.com/g/g-p-67890-my-project/c/thread-1')).toBe(true)
     expect(isNativeChatgptUrl('https://chatgpt.com/g/g-custom-gpt')).toBe(false)
+    expect(isNativeChatgptUrl('https://chatgpt.com/?chatgptbox_proxy=1')).toBe(false)
+    expect(isNativeChatgptUrl('https://chatgpt.com/?chatgptbox_proxy=0')).toBe(true)
+  })
+  it('survives BFCache pagehide(persisted:true) and resumes on pageshow(persisted:true)', async () => {
+    const dom = new JSDOM(
+      '<main><form><textarea id="prompt-textarea">Hello</textarea></form></main>',
+      { url: 'https://chatgpt.com/', pretendToBeVisual: true },
+    )
+    cleanups.push(() => dom.window.close())
+    const doc = dom.window.document
+    const browser = {
+      runtime: { id: 'unit', onConnect: callbacks(), onMessage: callbacks(), sendMessage: vi.fn() },
+    }
+    const pasteCtrl = installNativePaste({ doc, browser, insert: vi.fn() })
+    cleanups.push(pasteCtrl.dispose)
+    pasteCtrl.configure({ chatgptNativePasteEnabled: true, chatgptNativePasteTerms: [] })
+
+    const disposeDraft = installNativeDraftEntry({
+      doc,
+      enabled: true,
+      t: (s) => s,
+      onRewrite: vi.fn(),
+    })
+    cleanups.push(disposeDraft)
+
+    await vi.waitFor(() => {
+      expect(doc.querySelector('[data-chatgptbox-native-dock]')).not.toBeNull()
+      expect(doc.querySelector('[data-chatgptbox-native-paste]')).not.toBeNull()
+    })
+
+    // Enter BFCache (persisted: true): controllers must pause instead of permanently disposing.
+    dom.window.dispatchEvent(new dom.window.PageTransitionEvent('pagehide', { persisted: true }))
+    dom.window.dispatchEvent(new dom.window.PageTransitionEvent('pageshow', { persisted: true }))
+
+    // Theme changes and dock re-anchoring must still work after BFCache restore.
+    doc.documentElement.classList.add('dark')
+    await vi.waitFor(() => {
+      expect(doc.querySelector('[data-chatgptbox-native-dock]')?.dataset.theme).toBe('dark')
+    })
+    doc.querySelector('[data-chatgptbox-native-paste]').remove()
+    await vi.waitFor(() => {
+      expect(doc.querySelector('[data-chatgptbox-native-paste]')).not.toBeNull()
+    })
+  })
+  it('activates after SPA navigation from login/custom-GPT into main chat, unmounts on leave, and ignores idle streaming text', async () => {
+    const dom = new JSDOM('<main><form><input id="login-email" /></form></main>', {
+      url: 'https://chatgpt.com/auth/login',
+      pretendToBeVisual: true,
+    })
+    cleanups.push(() => dom.window.close())
+    const doc = dom.window.document
+    const add = vi.spyOn(dom.window, 'addEventListener')
+    const raf = vi.spyOn(dom.window, 'requestAnimationFrame')
+    const browser = {
+      runtime: {
+        id: 'unit',
+        onConnect: callbacks(),
+        onMessage: callbacks(),
+        sendMessage: vi.fn().mockResolvedValue({
+          proof: '11111111-1111-4111-8111-111111111111',
+          reviewTabId: 7,
+          reviewUrl: 'chrome-extension://unit/PasteReview.html?job=private',
+        }),
+      },
+    }
+    const insert = vi.fn()
+    const controller = installNativePaste({ doc, browser, insert })
+    cleanups.push(controller.dispose)
+    controller.configure({ chatgptNativePasteEnabled: true, chatgptNativePasteTerms: [] })
+
+    // On /auth/login: zero status chip DOM, login input paste untouched.
+    expect(doc.querySelector('[data-chatgptbox-native-paste]')).toBeNull()
+    const paste = add.mock.calls.find(([name]) => name === 'paste')[1]
+    const loginPaste = {
+      isTrusted: true,
+      cancelable: true,
+      target: doc.getElementById('login-email'),
+      preventDefault: vi.fn(),
+      stopImmediatePropagation: vi.fn(),
+      clipboardData: { types: ['text/plain'], files: [], getData: vi.fn(() => 'demo@example.com') },
+    }
+    paste(loginPaste)
+    expect(loginPaste.preventDefault).not.toHaveBeenCalled()
+
+    // SPA navigation to main chat '/' + composer mount activates paste status & interception.
+    dom.window.history.pushState({}, '', '/')
+    doc.querySelector('main').innerHTML =
+      '<article><p id="stream-text">Hello</p></article><form><div id="prompt-textarea" contenteditable="true"><p>draft</p></div></form>'
+    await vi.waitFor(() => {
+      expect(doc.querySelector('[data-chatgptbox-native-paste]')).not.toBeNull()
+    })
+
+    // Streaming characterData inside assistant message while idle must not schedule rAF refreshes.
+    raf.mockClear()
+    const streamNode = doc.getElementById('stream-text').firstChild
+    streamNode.nodeValue = 'Hello world'
+    streamNode.nodeValue = 'Hello world again'
+    await new Promise((r) => setTimeout(r, 30))
+    expect(raf).not.toHaveBeenCalled()
+
+    // Sensitive paste on main editor is intercepted.
+    const editor = doc.getElementById('prompt-textarea')
+    editor.focus()
+    const range = doc.createRange()
+    range.selectNodeContents(editor)
+    range.collapse(false)
+    dom.window.getSelection().removeAllRanges()
+    dom.window.getSelection().addRange(range)
+    const chatPaste = {
+      isTrusted: true,
+      cancelable: true,
+      target: editor,
+      preventDefault: vi.fn(),
+      stopImmediatePropagation: vi.fn(),
+      clipboardData: { types: ['text/plain'], files: [], getData: vi.fn(() => 'demo@example.com') },
+    }
+    paste(chatPaste)
+    expect(chatPaste.preventDefault).toHaveBeenCalled()
+    expect(browser.runtime.sendMessage).toHaveBeenCalledTimes(1)
+
+    // SPA navigation away to custom GPT unmounts status chip.
+    dom.window.history.pushState({}, '', '/g/g-custom-gpt')
+    doc.querySelector('main').innerHTML = '<form><textarea id="prompt-textarea"></textarea></form>'
+    await vi.waitFor(() => {
+      expect(doc.querySelector('[data-chatgptbox-native-paste]')).toBeNull()
+    })
+  })
+  it('stays permanently excluded on dedicated proxy tabs', () => {
+    const dom = new JSDOM('<main><form><textarea id="prompt-textarea"></textarea></form></main>', {
+      url: 'https://chatgpt.com/?chatgptbox_proxy=1',
+      pretendToBeVisual: true,
+    })
+    cleanups.push(() => dom.window.close())
+    const browser = {
+      runtime: { id: 'unit', onConnect: callbacks(), onMessage: callbacks(), sendMessage: vi.fn() },
+    }
+    const controller = installNativePaste({ doc: dom.window.document, browser, insert: vi.fn() })
+    cleanups.push(controller.dispose)
+    controller.configure({ chatgptNativePasteEnabled: true, chatgptNativePasteTerms: [] })
+    expect(dom.window.document.querySelector('[data-chatgptbox-native-paste]')).toBeNull()
+  })
+  it('coexists with enhancement dock (draft + model lock) in deterministic sibling order without a re-anchor loop', async () => {
+    const dom = new JSDOM(
+      '<header><button type="button" aria-haspopup="menu" aria-label="Model selector, current model is GPT-6 Thinking">GPT-6 Thinking</button></header>' +
+        '<main><form><textarea id="prompt-textarea">Hello</textarea><button type="button" class="__composer-pill" aria-haspopup="menu">Extra High</button></form></main>',
+      { url: 'https://chatgpt.com/', pretendToBeVisual: true },
+    )
+    cleanups.push(() => dom.window.close())
+    const doc = dom.window.document
+    const browser = {
+      runtime: { id: 'unit', onConnect: callbacks(), onMessage: callbacks(), sendMessage: vi.fn() },
+    }
+    const pasteCtrl = installNativePaste({ doc, browser, insert: vi.fn() })
+    cleanups.push(pasteCtrl.dispose)
+    pasteCtrl.configure({ chatgptNativePasteEnabled: true, chatgptNativePasteTerms: [] })
+
+    const disposeDraft = installNativeDraftEntry({
+      doc,
+      enabled: true,
+      t: (s) => s,
+      onRewrite: vi.fn(),
+    })
+    cleanups.push(disposeDraft)
+
+    const lockCtrl = installNativeModelLock({
+      doc,
+      config: {
+        chatgptNativeModelLockEnabled: true,
+        chatgptNativeModelLockSource: 'follow',
+        modelName: 'chatgptweb/gpt-6-thinking',
+        chatgptWebThinkingEffort: 'xhigh',
+      },
+      t: (s) => s,
+      onUpdateConfig: vi.fn(),
+      onOpenSettings: vi.fn(),
+    })
+    cleanups.push(lockCtrl.dispose)
+
+    const form = doc.querySelector('form')
+    await vi.waitFor(() => {
+      const dock = doc.querySelector('[data-chatgptbox-native-dock]')
+      const paste = doc.querySelector('[data-chatgptbox-native-paste]')
+      expect(dock).not.toBeNull()
+      expect(paste).not.toBeNull()
+      expect(form.nextElementSibling).toBe(dock)
+      expect(dock.nextElementSibling).toBe(paste)
+    })
+
+    // Let JSDOM's one-shot load/DOMContentLoaded settle, then verify zero rAF ping-pong loop.
+    await vi.waitFor(() => {
+      expect(doc.readyState).toBe('complete')
+    })
+    await new Promise((r) => setTimeout(r, 30))
+    const raf = vi.spyOn(dom.window, 'requestAnimationFrame')
+    await new Promise((r) => setTimeout(r, 100))
+    expect(raf).not.toHaveBeenCalled()
+    expect(form.nextElementSibling).toBe(doc.querySelector('[data-chatgptbox-native-dock]'))
+    expect(doc.querySelector('[data-chatgptbox-native-dock]').nextElementSibling).toBe(
+      doc.querySelector('[data-chatgptbox-native-paste]'),
+    )
+
+    // Host removing dock and paste chips while form stays mounted must re-attach both cleanly.
+    doc.querySelector('[data-chatgptbox-native-dock]').remove()
+    doc.querySelector('[data-chatgptbox-native-paste]').remove()
+    await vi.waitFor(() => {
+      const dock = doc.querySelector('[data-chatgptbox-native-dock]')
+      const paste = doc.querySelector('[data-chatgptbox-native-paste]')
+      expect(dock).not.toBeNull()
+      expect(paste).not.toBeNull()
+      expect(form.nextElementSibling).toBe(dock)
+      expect(dock.nextElementSibling).toBe(paste)
+    })
+
+    // Streaming DOM insertions outside the composer must not wake draft-entry rAF refresh.
+    await new Promise((r) => setTimeout(r, 30))
+    raf.mockClear()
+    const article = doc.createElement('article')
+    doc.querySelector('main').prepend(article)
+    for (let i = 0; i < 5; i++) {
+      const p = doc.createElement('p')
+      p.textContent = `stream chunk ${i}`
+      article.appendChild(p)
+    }
+    await new Promise((r) => setTimeout(r, 260))
+    expect(raf).not.toHaveBeenCalled()
+  })
+  it('does not self-anchor loop when no editor is present on a supported route', async () => {
+    const dom = new JSDOM('<main><div id="app">Loading</div></main>', {
+      url: 'https://chatgpt.com/',
+      pretendToBeVisual: true,
+    })
+    cleanups.push(() => dom.window.close())
+    const doc = dom.window.document
+    const browser = {
+      runtime: { id: 'unit', onConnect: callbacks(), onMessage: callbacks(), sendMessage: vi.fn() },
+    }
+    const controller = installNativePaste({ doc, browser, insert: vi.fn() })
+    cleanups.push(controller.dispose)
+    controller.configure({ chatgptNativePasteEnabled: true, chatgptNativePasteTerms: [] })
+
+    await new Promise((r) => setTimeout(r, 40))
+    const raf = vi.spyOn(dom.window, 'requestAnimationFrame')
+    await new Promise((r) => setTimeout(r, 80))
+    expect(raf).not.toHaveBeenCalled()
+    const chip = doc.querySelector('[data-chatgptbox-native-paste]')
+    expect(chip).not.toBeNull()
+
+    // Host removing fallback-anchored status chip while no editor exists must re-attach it.
+    chip.remove()
+    await vi.waitFor(() => {
+      expect(doc.querySelector('[data-chatgptbox-native-paste]')).not.toBeNull()
+    })
   })
 })
 

@@ -156,6 +156,22 @@ describe('handlePortError', () => {
     handlePortError({}, port, new Error('Acknowledgement lost'))
     expect(port.postMessage).toHaveBeenLastCalledWith({ error: 'Acknowledgement lost' })
   })
+  it('clears cached accessToken on UNAUTHORIZED even when chatgptWebNotDispatched is true', () => {
+    const setSpy = vi.spyOn(Browser.storage.local, 'set').mockResolvedValue(undefined)
+    const port = { postMessage: vi.fn() }
+    const error = Object.assign(new Error('Unauthorized session'), {
+      code: 'UNAUTHORIZED',
+      chatgptWebNotDispatched: true,
+    })
+    handlePortError({}, port, error)
+    expect(setSpy).toHaveBeenCalledWith(expect.objectContaining({ accessToken: '' }))
+    expect(port.postMessage).toHaveBeenLastCalledWith({
+      error: 'Unauthorized session',
+      errorCode: 'UNAUTHORIZED',
+      dispatched: false,
+    })
+    setSpy.mockRestore()
+  })
   it('maps captcha failures to a Bing-free key', () => {
     const port = fakePort()
     handlePortError({}, port, new Error('CaptchaChallenge from provider'))

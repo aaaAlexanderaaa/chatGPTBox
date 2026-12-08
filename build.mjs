@@ -54,7 +54,14 @@ async function runWebpack(isWithoutKatex, minimal, callback) {
         import: './src/pages/PasteReview/index.jsx',
         dependOn: 'shared',
       },
+      // Lightweight <all_urls> trigger shell (self-contained, zero CSS/UI deps).
+      // Heavy page UI (shared.js + content-script-ui.js + shared.css + content-script.css)
+      // is injected on demand via background EnsureContentUi only when activated.
       'content-script': {
+        import: './src/content-script/shell.mjs',
+        chunkLoading: false,
+      },
+      'content-script-ui': {
         import: './src/content-script/index.jsx',
         dependOn: 'shared',
       },
@@ -177,6 +184,7 @@ async function runWebpack(isWithoutKatex, minimal, callback) {
             /node_modules/,
             /\/chatgpt-web\/(page-integrity|runtime-inspection)\.mjs$/,
             /\/gemini-web\/dom-driver\.mjs$/,
+            /\/protocol-probe\/collect\.mjs$/,
           ],
           resolve: {
             fullySpecified: false,
@@ -308,9 +316,10 @@ async function finishOutput(outputDirSuffix) {
 
     { src: 'build/shared.js', dst: 'shared.js' },
     { src: 'build/shared.css', dst: 'shared.css' },
-    { src: 'build/content-script.css', dst: 'content-script.css' }, // shared page chrome
+    { src: 'build/content-script-ui.css', dst: 'content-script.css' }, // shared page chrome
 
     { src: 'build/content-script.js', dst: 'content-script.js' },
+    { src: 'build/content-script-ui.js', dst: 'content-script-ui.js' },
     { src: 'build/chatgpt-proxy.js', dst: 'chatgpt-proxy.js' },
     { src: 'build/grok-proxy.js', dst: 'grok-proxy.js' },
 

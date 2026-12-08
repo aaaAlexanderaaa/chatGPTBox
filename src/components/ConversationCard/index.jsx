@@ -38,6 +38,33 @@ import { ConversationItemData } from './conversation-item.mjs'
 import { CardHeader } from './CardHeader.jsx'
 import { DshDecisionCard, DshWorkspacePicker } from './DshDecisionCard.jsx'
 
+const STREAM_FLUSH_MS = 64
+
+function monotonicNow() {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now()
+}
+
+function isThrottleableStreamPacket(msg) {
+  return Boolean(
+    msg &&
+      typeof msg === 'object' &&
+      typeof msg.answer === 'string' &&
+      !msg.done &&
+      !msg.error &&
+      !msg.session &&
+      !msg.accepted &&
+      !msg.started &&
+      !msg.preparing &&
+      !Object.prototype.hasOwnProperty.call(msg, 'finalContent') &&
+      !Object.prototype.hasOwnProperty.call(msg, 'outcome') &&
+      !('dshStatus' in msg) &&
+      !('dshDecision' in msg) &&
+      !('dshSessionId' in msg),
+  )
+}
+
 const STATUS_BANNER_STYLE = {
   margin: '4px 15px 0',
   padding: '6px 10px',
@@ -81,6 +108,14 @@ function ConversationCard(props) {
   const pendingAdmission = useRef(null)
   const clearingConversation = useRef(false)
   const activeRequestToken = useRef(null)
+  const resetStreamThrottleRef = useRef(null)
+  const flushPendingStreamRef = useRef(null)
+  const onCloseRef = useRef(props.onClose)
+  const disconnectOnUnmountRef = useRef(props.disconnectOnUnmount)
+  const reconnectAttemptsRef = useRef(0)
+  const lastDisconnectAtRef = useRef(0)
+  onCloseRef.current = props.onClose
+  disconnectOnUnmountRef.current = props.disconnectOnUnmount
   const [dshStatus, setDshStatus] = useState('')
   const [engineMemoryNote, setEngineMemoryNote] = useState('')
 
@@ -311,6 +346,7 @@ function ConversationCard(props) {
     if (!session) return false
     if (clearingConversation.current) return false
     pendingAdmission.current?.finish(false)
+    resetStreamThrottleRef.current?.()
     const requestToken = uuidv4()
     activeRequestToken.current = requestToken
     dispatchInbound({ preparing: true })
@@ -363,7 +399,15 @@ function ConversationCard(props) {
   }
 
   useEffect(() => {
+    let disposed = false
+    let reconnectTimer = null
+
     const portListener = () => {
+      if (disposed) return
+      // Flush any latest buffered streaming chunk before clearing the token and
+      // marking the turn failed on unexpected disconnect (e.g. MV3 worker restart).
+      flushPendingStreamRef.current?.()
+      resetStreamThrottleRef.current?.()
       initialDispatchGeneration.current += 1
       activeRequestToken.current = null
       pendingAdmission.current?.finish(false)
@@ -371,45 +415,128 @@ function ConversationCard(props) {
         error:
           'The connection closed before completion could be confirmed. Keep the question and inspect the original conversation before retrying.',
       })
-      setPort(Browser.runtime.connect({ name: CONVERSATION_CHAT_PORT }))
+      const now = Date.now()
+      if (now - lastDisconnectAtRef.current > 5000) {
+        reconnectAttemptsRef.current = 0
+      }
+      lastDisconnectAtRef.current = now
+      const attempt = reconnectAttemptsRef.current
+      reconnectAttemptsRef.current = attempt + 1
+      const tryReconnect = () => {
+        if (disposed) return
+        if (typeof Browser.runtime?.connect !== 'function') return
+        try {
+          setPort(Browser.runtime.connect({ name: CONVERSATION_CHAT_PORT }))
+        } catch {
+          // Extension context invalidated or runtime unavailable; stop reconnecting.
+        }
+      }
+      if (attempt === 0) {
+        tryReconnect()
+      } else if (attempt < 5) {
+        const delay = Math.min(500 * 2 ** (attempt - 1), 8000)
+        reconnectTimer = setTimeout(() => {
+          reconnectTimer = null
+          tryReconnect()
+        }, delay)
+      }
       setIsReady(true)
     }
 
-    const closeChatsMessageListener = (message) => {
-      if (message.type === RuntimeMessage.CloseChats) {
-        port.disconnect()
-        Browser.runtime.onMessage.removeListener(closeChatsMessageListener)
-        window.removeEventListener('keydown', closeChatsEscListener)
-        if (props.onClose) props.onClose()
-      }
-    }
-    const closeChatsEscListener = async (e) => {
-      if (e.key === 'Escape' && (await getUserConfig()).allowEscToCloseAll) {
-        closeChatsMessageListener({ type: RuntimeMessage.CloseChats })
-      }
-    }
-
-    if (props.closeable) {
-      Browser.runtime.onMessage.addListener(closeChatsMessageListener)
-      window.addEventListener('keydown', closeChatsEscListener)
-    }
     port.onDisconnect.addListener(portListener)
     return () => {
-      pendingAdmission.current?.finish(false)
-      if (props.closeable) {
-        Browser.runtime.onMessage.removeListener(closeChatsMessageListener)
-        window.removeEventListener('keydown', closeChatsEscListener)
+      disposed = true
+      if (reconnectTimer !== null) {
+        clearTimeout(reconnectTimer)
+        reconnectTimer = null
       }
+      pendingAdmission.current?.finish(false)
       port.onDisconnect.removeListener(portListener)
-      if (props.disconnectOnUnmount) port.disconnect()
+      if (disconnectOnUnmountRef.current) port.disconnect()
     }
   }, [port])
 
   useEffect(() => {
+    if (!props.closeable) return () => {}
+    let disposed = false
+    const closeChatsMessageListener = (message) => {
+      if (disposed) return
+      if (message.type === RuntimeMessage.CloseChats) {
+        disposed = true
+        port.disconnect()
+        Browser.runtime.onMessage.removeListener(closeChatsMessageListener)
+        window.removeEventListener('keydown', closeChatsEscListener)
+        if (onCloseRef.current) onCloseRef.current()
+      }
+    }
+    const closeChatsEscListener = async (e) => {
+      if (e.key === 'Escape' && (await getUserConfig()).allowEscToCloseAll) {
+        if (disposed) return
+        closeChatsMessageListener({ type: RuntimeMessage.CloseChats })
+      }
+    }
+
+    Browser.runtime.onMessage.addListener(closeChatsMessageListener)
+    window.addEventListener('keydown', closeChatsEscListener)
+    return () => {
+      disposed = true
+      Browser.runtime.onMessage.removeListener(closeChatsMessageListener)
+      window.removeEventListener('keydown', closeChatsEscListener)
+    }
+  }, [port, props.closeable])
+
+  useEffect(() => {
+    let pendingStreamMsg = null
+    let streamTimer = null
+    let lastStreamDispatchAt = -Infinity
+
+    const resetStreamThrottle = () => {
+      if (streamTimer !== null) {
+        clearTimeout(streamTimer)
+        streamTimer = null
+      }
+      pendingStreamMsg = null
+      lastStreamDispatchAt = -Infinity
+    }
+    resetStreamThrottleRef.current = resetStreamThrottle
+
+    const flushPendingStream = () => {
+      if (streamTimer !== null) {
+        clearTimeout(streamTimer)
+        streamTimer = null
+      }
+      if (!pendingStreamMsg) return
+      const next = pendingStreamMsg
+      pendingStreamMsg = null
+      const activeToken = activeRequestToken.current
+      if (next?.requestToken && next.requestToken !== activeToken) return
+      if (activeToken && !next?.requestToken) return
+      lastStreamDispatchAt = monotonicNow()
+      dispatchInbound(next)
+    }
+    flushPendingStreamRef.current = flushPendingStream
+
     const listener = (msg) => {
+      reconnectAttemptsRef.current = 0
       const activeToken = activeRequestToken.current
       if (msg?.requestToken && msg.requestToken !== activeToken) return
       if (activeToken && !msg?.requestToken) return
+      if (isThrottleableStreamPacket(msg)) {
+        const now = monotonicNow()
+        const elapsed = now - lastStreamDispatchAt
+        if (streamTimer === null && elapsed >= STREAM_FLUSH_MS) {
+          lastStreamDispatchAt = now
+          dispatchInbound(msg)
+        } else {
+          pendingStreamMsg = msg
+          if (streamTimer === null) {
+            const delay = Math.min(STREAM_FLUSH_MS, Math.max(0, STREAM_FLUSH_MS - elapsed))
+            streamTimer = setTimeout(flushPendingStream, delay)
+          }
+        }
+        return
+      }
+      flushPendingStream()
       if (msg && typeof msg === 'object' && 'dshStatus' in msg) {
         setDshStatus(msg.dshStatus?.text || '')
       }
@@ -437,9 +564,16 @@ function ConversationCard(props) {
     }
     port.onMessage.addListener(listener)
     return () => {
+      resetStreamThrottle()
+      if (resetStreamThrottleRef.current === resetStreamThrottle) {
+        resetStreamThrottleRef.current = null
+      }
+      if (flushPendingStreamRef.current === flushPendingStream) {
+        flushPendingStreamRef.current = null
+      }
       port.onMessage.removeListener(listener)
     }
-  }, [port, dispatchInbound, setSession, props.persistedSession])
+  }, [port, dispatchInbound, setSession])
 
   const getRetryFn = (s) => buildRetry(s, postMessage)
 
@@ -530,9 +664,11 @@ function ConversationCard(props) {
     clearingConversation.current = true
     try {
       await postMessage({ stop: true })
+      resetStreamThrottleRef.current?.()
       const newSession = clearSessionConversation(session)
       if (props.persistedSession) await updateSession(newSession)
       activeRequestToken.current = null
+      resetStreamThrottleRef.current?.()
       if (isUsingChatgptWebModel(session) && session.conversationId) {
         Browser.runtime
           .sendMessage({
@@ -667,6 +803,12 @@ function ConversationCard(props) {
                   type={data.type}
                   descName={data.type === 'answer' && session.aiName}
                   onRetry={idx === conversationItemData.length - 1 ? retryFn : null}
+                  isStreaming={
+                    !isReady &&
+                    idx === conversationItemData.length - 1 &&
+                    data.type === 'answer' &&
+                    !data.done
+                  }
                 />
               </div>
             ),

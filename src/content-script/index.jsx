@@ -1,3 +1,7 @@
+// On-demand heavy page UI bundle (loaded via EnsureContentUi alongside shared.js,
+// shared.css, and content-script.css). Owns Preact rendering for FloatingToolbar,
+// DecisionCard, BrowserAssistant, WebJumpBackNotification, and site adapters.
+
 import './styles-new.css'
 import { unmountComponentAtNode } from 'react-dom'
 import { render } from 'preact'
@@ -8,25 +12,22 @@ import { getPreferredLanguageKey, getUserConfig } from '../config/storage.mjs'
 import {
   createElementAtPosition,
   endsWithQuestionMark,
-  getClientPosition,
   getPossibleElementByQuerySelector,
   matchSiteName,
   resolveEngineForSite,
 } from '../utils'
 import { cropText } from '../utils/crop-text.mjs'
 import FloatingToolbar from '../components/FloatingToolbar'
-import Browser from 'webextension-polyfill'
 import { getPreferredLanguage } from '../config/language.mjs'
 import '../_locales/i18n-react'
 import { changeLanguage } from 'i18next'
 import { initSession } from '../services/init-session.mjs'
-import { addManagedListener, installPageLifecycleTeardown } from './managed-listeners.mjs'
 import WebJumpBackNotification from '../components/WebJumpBackNotification'
-import { RuntimeMessage } from '../protocol/messages.mjs'
-import { captureContext, selectedInputText } from '../browser-assistant/context.mjs'
+import { captureContext } from '../browser-assistant/input-context.mjs'
 import { openBrowserAssistant } from '../browser-assistant/launch.jsx'
 import { getSelectionString } from '../config/engine-selection.mjs'
 import { findFunction } from '../browser-assistant/catalog.mjs'
+import { installPageLifecycleTeardown } from './managed-listeners.mjs'
 
 /**
  * The engine selection for conversations born on this page: the site's
@@ -40,9 +41,9 @@ function engineForCurrentPage(userConfig) {
 
 /**
  * @param {string} siteName
- * @param {SiteConfig} siteConfig
+ * @param {SiteConfig} targetSiteConfig
  */
-async function mountComponent(siteName, siteConfig) {
+async function mountComponent(siteName, targetSiteConfig) {
   if (siteName === 'github' && location.href.includes('/wiki')) {
     return
   }
@@ -51,17 +52,17 @@ async function mountComponent(siteName, siteConfig) {
 
   if (!userConfig.alwaysFloatingSidebar) {
     const retry = 10
-    let oldUrl = location.href
+    const oldUrl = location.href
     for (let i = 1; i <= retry; i++) {
       if (location.href !== oldUrl) {
         console.log(`SiteAdapters Retry ${i}/${retry}: stop`)
         return
       }
       const e =
-        (siteConfig &&
-          (getPossibleElementByQuerySelector(siteConfig.sidebarContainerQuery) ||
-            getPossibleElementByQuerySelector(siteConfig.appendContainerQuery) ||
-            getPossibleElementByQuerySelector(siteConfig.resultsContainerQuery))) ||
+        (targetSiteConfig &&
+          (getPossibleElementByQuerySelector(targetSiteConfig.sidebarContainerQuery) ||
+            getPossibleElementByQuerySelector(targetSiteConfig.appendContainerQuery) ||
+            getPossibleElementByQuerySelector(targetSiteConfig.resultsContainerQuery))) ||
         getPossibleElementByQuerySelector([userConfig.prependQuery]) ||
         getPossibleElementByQuerySelector([userConfig.appendQuery])
       if (e) {
@@ -83,7 +84,7 @@ async function mountComponent(siteName, siteConfig) {
 
   let question
   if (userConfig.inputQuery) question = await getInput([userConfig.inputQuery])
-  if (!question && siteConfig) question = await getInput(siteConfig.inputQuery)
+  if (!question && targetSiteConfig) question = await getInput(targetSiteConfig.inputQuery)
 
   document.querySelectorAll('.chatgptbox-container,#chatgptbox-container').forEach((e) => {
     if (e.closest('[data-chatgptbox-assistant]')) return
@@ -133,7 +134,7 @@ async function mountComponent(siteName, siteConfig) {
         extraCustomModelName: userConfig.customModelName,
       })}
       question={question}
-      siteConfig={siteConfig}
+      siteConfig={targetSiteConfig}
       container={container}
     />,
     container,
@@ -168,6 +169,7 @@ async function getInput(inputQuery) {
 }
 
 let toolbarContainer
+let toolbarOpenSeq = 0
 const unmountAndRemoveToolbar = (container) => {
   if (!container) return
   try {
@@ -179,15 +181,15 @@ const unmountAndRemoveToolbar = (container) => {
   container.remove()
 }
 const deleteToolbar = () => {
+  toolbarOpenSeq += 1
   if (toolbarContainer && toolbarContainer.className === 'chatgptbox-toolbar-container') {
     unmountAndRemoveToolbar(toolbarContainer)
     toolbarContainer = undefined
   }
 }
 
-const createSelectionTools = async (toolbarContainer, selection, context) => {
-  toolbarContainer.className = 'chatgptbox-toolbar-container'
-  const userConfig = await getUserConfig()
+const renderSelectionTools = (container, selection, context, userConfig) => {
+  container.className = 'chatgptbox-toolbar-container'
   render(
     <FloatingToolbar
       session={initSession({
@@ -195,13 +197,14 @@ const createSelectionTools = async (toolbarContainer, selection, context) => {
         extraCustomModelName: userConfig.customModelName,
       })}
       selection={selection}
-      container={toolbarContainer}
+      container={container}
       dockable={true}
       closeable={true}
       functionContext={context}
       showFunctionPicker={userConfig.browserAssistantEnabled !== false}
       onOpenAssistant={(functionId) => {
-        unmountAndRemoveToolbar(toolbarContainer)
+        deleteToolbar()
+        if (container.isConnected) unmountAndRemoveToolbar(container)
         openBrowserAssistant({
           context: context || captureContext({ selection }),
           config: userConfig,
@@ -211,144 +214,50 @@ const createSelectionTools = async (toolbarContainer, selection, context) => {
         })
       }}
     />,
-    toolbarContainer,
+    container,
   )
 }
 
-async function prepareForSelectionTools() {
-  addManagedListener(document, 'mouseup', (e) => {
-    if (e.target?.closest?.('[data-chatgptbox-assistant]')) return
-    if (toolbarContainer && toolbarContainer.contains(e.target)) return
-    const selectionElement =
-      window.getSelection()?.rangeCount > 0 &&
-      window.getSelection()?.getRangeAt(0).endContainer.parentElement
-    if (toolbarContainer && selectionElement && toolbarContainer.contains(selectionElement)) return
+function initContentUi() {
+  if (globalThis.__chatgptboxContentUi) return globalThis.__chatgptboxContentUi
+  installPageLifecycleTeardown()
 
-    deleteToolbar()
-    setTimeout(async () => {
-      const selection =
-        selectedInputText(e.target) ||
-        window
-          .getSelection()
-          ?.toString()
-          ?.trim()
-          ?.replace(/^-+|-+$/g, '')
-      if (selection) {
-        const context = captureContext({ target: e.target, selection })
-        let position
+  const i18nInit = getPreferredLanguageKey()
+    .then((lang) => changeLanguage(lang))
+    .catch(() => {})
 
-        const config = await getUserConfig()
-        if (!config.selectionToolsNextToInputBox) position = { x: e.pageX + 20, y: e.pageY + 20 }
-        else {
-          const inputElement =
-            e.target?.closest?.('input, textarea') ||
-            selectionElement?.querySelector?.('input, textarea')
-          if (inputElement) {
-            position = getClientPosition(inputElement)
-            position = {
-              x: position.x + window.scrollX + inputElement.offsetWidth + 50,
-              y: e.pageY + 30,
-            }
-          } else {
-            position = { x: e.pageX + 20, y: e.pageY + 20 }
-          }
-        }
-        toolbarContainer = createElementAtPosition(position.x, position.y)
-        await createSelectionTools(toolbarContainer, selection, context)
-      }
-    })
-  })
-  addManagedListener(
-    document,
-    'mousedown',
-    (e) => {
-      if (toolbarContainer && toolbarContainer.contains(e.target)) return
-
+  const api = {
+    hasToolbar() {
+      return Boolean(toolbarContainer)
+    },
+    containsTarget(target) {
+      return Boolean(toolbarContainer && target && toolbarContainer.contains(target))
+    },
+    deleteToolbar,
+    handlePointerDownOutside(target) {
+      if (toolbarContainer && target && toolbarContainer.contains(target)) return
+      toolbarOpenSeq += 1
       document
         .querySelectorAll('.chatgptbox-toolbar-container')
         .forEach((container) => unmountAndRemoveToolbar(container))
-      if (toolbarContainer && toolbarContainer.className === 'chatgptbox-toolbar-container')
+      if (toolbarContainer && toolbarContainer.className === 'chatgptbox-toolbar-container') {
         toolbarContainer = undefined
-    },
-    true,
-  )
-  addManagedListener(document, 'keydown', (e) => {
-    if (
-      toolbarContainer &&
-      !toolbarContainer.contains(e.target) &&
-      (e.target.nodeName === 'INPUT' || e.target.nodeName === 'TEXTAREA')
-    ) {
-      setTimeout(() => {
-        if (!window.getSelection()?.toString()?.trim()) deleteToolbar()
-      })
-    }
-  })
-}
-
-async function prepareForSelectionToolsTouch() {
-  addManagedListener(document, 'touchend', (e) => {
-    if (e.target?.closest?.('[data-chatgptbox-assistant]')) return
-    if (toolbarContainer && toolbarContainer.contains(e.target)) return
-    if (
-      toolbarContainer &&
-      window.getSelection()?.rangeCount > 0 &&
-      toolbarContainer.contains(window.getSelection()?.getRangeAt(0).endContainer.parentElement)
-    )
-      return
-
-    deleteToolbar()
-    setTimeout(() => {
-      const selection =
-        selectedInputText(e.target) ||
-        window
-          .getSelection()
-          ?.toString()
-          ?.trim()
-          ?.replace(/^-+|-+$/g, '')
-      if (selection) {
-        toolbarContainer = createElementAtPosition(
-          e.changedTouches[0].pageX + 20,
-          e.changedTouches[0].pageY + 20,
-        )
-        createSelectionTools(
-          toolbarContainer,
-          selection,
-          captureContext({ target: e.target, selection }),
-        )
       }
-    })
-  })
-  addManagedListener(
-    document,
-    'touchstart',
-    (e) => {
-      if (toolbarContainer && toolbarContainer.contains(e.target)) return
-
-      document
-        .querySelectorAll('.chatgptbox-toolbar-container')
-        .forEach((container) => unmountAndRemoveToolbar(container))
-      if (toolbarContainer && toolbarContainer.className === 'chatgptbox-toolbar-container')
-        toolbarContainer = undefined
     },
-    true,
-  )
-}
-
-let menuX, menuY
-
-async function prepareForRightClickMenu() {
-  let assistantContext
-  addManagedListener(document, 'contextmenu', (e) => {
-    menuX = e.clientX
-    menuY = e.clientY
-    assistantContext = captureContext({ target: e.target })
-  })
-
-  Browser.runtime.onMessage.addListener((message) => {
-    if (message.type !== RuntimeMessage.CreateChat) return undefined
-
-    return (async () => {
-      const data = message.data
+    async openSelectionToolbar({ position, selection, context }) {
+      const seq = ++toolbarOpenSeq
+      await i18nInit
+      const userConfig = await getUserConfig()
+      if (seq !== toolbarOpenSeq) return
+      if (toolbarContainer && toolbarContainer.className === 'chatgptbox-toolbar-container') {
+        unmountAndRemoveToolbar(toolbarContainer)
+        toolbarContainer = undefined
+      }
+      toolbarContainer = createElementAtPosition(position.x, position.y)
+      renderSelectionTools(toolbarContainer, selection, context, userConfig)
+    },
+    async handleCreateChat(data, { menuX = 0, menuY = 0, assistantContext = null } = {}) {
+      await i18nInit
       let prompt = ''
       const userConfig = await getUserConfig()
 
@@ -394,105 +303,61 @@ async function prepareForRightClickMenu() {
         />,
         container,
       )
-    })()
-  })
-}
-
-async function prepareForStaticCard() {
-  const userConfig = await getUserConfig()
-  let siteName = null
-
-  if (userConfig.useSiteRegexOnly) {
-    try {
-      const matches = location.hostname.match(userConfig.siteRegex)
-      if (matches) siteName = matches[0]
-    } catch {
-      // Invalid user regex syntax, skip
-    }
-  } else {
-    // Test user regex first (if provided)
-    if (userConfig.siteRegex) {
-      try {
-        const userMatches = location.hostname.match(userConfig.siteRegex)
-        if (userMatches) siteName = userMatches[0]
-      } catch {
-        // Invalid user regex syntax, continue with built-in
+    },
+    async openNativeRewrite(context) {
+      await i18nInit
+      const userConfig = await getUserConfig()
+      return openBrowserAssistant({
+        context,
+        config: userConfig,
+        functionId: 'preset.rewrite',
+        autoRun: false,
+        siteEngine: getSelectionString(engineForCurrentPage(userConfig)),
+      })
+    },
+    async mountStaticSite(siteName) {
+      await i18nInit
+      const userConfig = await getUserConfig()
+      if (
+        userConfig.siteAdapters.includes(siteName) &&
+        !userConfig.activeSiteAdapters.includes(siteName)
+      )
+        return
+      let initSuccess = true
+      if (siteName in siteConfig) {
+        const siteAction = siteConfig[siteName].action
+        if (siteAction && siteAction.init) {
+          initSuccess = await siteAction.init(location.hostname, userConfig, getInput, mountComponent)
+        }
       }
-    }
-    // Then test built-in site keys with proper word boundaries
-    if (!siteName) {
-      const siteKeys = Object.keys(siteConfig).map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-      const builtInRegex = new RegExp(`(?:^|\\.)(${siteKeys.join('|')})(?:\\.|$)`)
-      const builtInMatches = location.hostname.match(builtInRegex)
-      if (builtInMatches) siteName = builtInMatches[1]
-    }
-  }
-
-  if (siteName) {
-    if (
-      userConfig.siteAdapters.includes(siteName) &&
-      !userConfig.activeSiteAdapters.includes(siteName)
-    )
-      return
-
-    let initSuccess = true
-    if (siteName in siteConfig) {
-      const siteAction = siteConfig[siteName].action
-      if (siteAction && siteAction.init) {
-        initSuccess = await siteAction.init(location.hostname, userConfig, getInput, mountComponent)
+      if (initSuccess) await mountComponent(siteName, siteConfig[siteName])
+    },
+    async mountJumpBackNotification() {
+      await i18nInit
+      if (
+        location.hostname === 'chatgpt.com' &&
+        document.querySelector('button[data-testid=login-button]')
+      ) {
+        console.log('chatgpt not logged in')
+        return
       }
-    }
-
-    if (initSuccess) mountComponent(siteName, siteConfig[siteName])
+      const div = document.createElement('div')
+      document.body.append(div)
+      render(
+        <WebJumpBackNotification
+          container={div}
+          chatgptMode={location.hostname === 'chatgpt.com'}
+        />,
+        div,
+      )
+    },
+    changeLanguage(lang) {
+      if (lang) void changeLanguage(lang)
+    },
   }
+
+  globalThis.__chatgptboxContentUi = api
+  return api
 }
 
-async function prepareForJumpBackNotification() {
-  if (
-    location.hostname === 'chatgpt.com' &&
-    document.querySelector('button[data-testid=login-button]')
-  ) {
-    console.log('chatgpt not logged in')
-    return
-  }
-
-  const url = new URL(window.location.href)
-  if (url.searchParams.has('chatgptbox_notification')) {
-    const div = document.createElement('div')
-    document.body.append(div)
-    render(
-      <WebJumpBackNotification container={div} chatgptMode={location.hostname === 'chatgpt.com'} />,
-      div,
-    )
-  }
-}
-
-async function run() {
-  if (window.__chatgptbox_cs_loaded) return
-  window.__chatgptbox_cs_loaded = true
-  installPageLifecycleTeardown()
-
-  await changeLanguage(await getPreferredLanguageKey())
-  globalThis.__chatgptboxOpenNativeRewrite = (context, userConfig) =>
-    openBrowserAssistant({
-      context,
-      config: userConfig,
-      functionId: 'preset.rewrite',
-      autoRun: false,
-      siteEngine: getSelectionString(engineForCurrentPage(userConfig)),
-    })
-  Browser.runtime.onMessage.addListener((message) => {
-    if (message.type === RuntimeMessage.ChangeLang) {
-      const data = message.data
-      changeLanguage(data.lang)
-    }
-  })
-
-  prepareForSelectionTools()
-  prepareForSelectionToolsTouch()
-  prepareForStaticCard()
-  prepareForRightClickMenu()
-  prepareForJumpBackNotification()
-}
-
-run()
+initContentUi()

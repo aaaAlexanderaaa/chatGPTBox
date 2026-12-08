@@ -119,32 +119,46 @@ async function prepareForForegroundRequests() {
   }
 }
 
+let preparePromise = null
+function ensurePrepared() {
+  if (!preparePromise) {
+    preparePromise = prepareForForegroundRequests().catch((err) => {
+      preparePromise = null
+      throw err
+    })
+  }
+  return preparePromise
+}
+
 async function run() {
   if (window.__chatgptbox_chatgpt_proxy_loaded) return
   window.__chatgptbox_chatgpt_proxy_loaded = true
 
-  Browser.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  Browser.runtime.onMessage.addListener((message) => {
     if (message.type === RuntimeMessage.ChatgptProxyRequest) {
-      handleChatgptProxyRequest(message.data.session, message.data.requestId)
-      return false
+      void ensurePrepared()
+        .catch(() => {})
+        .then(() => handleChatgptProxyRequest(message.data.session, message.data.requestId))
+        .catch((err) => console.debug('handleChatgptProxyRequest failed:', err))
+      return Promise.resolve({ ok: true, accepted: true })
     } else if (message.type === RuntimeMessage.ChatgptProxyControlRequest) {
-      void handleChatgptProxyControlRequest(message.data?.action, message.data?.payload)
-        .then((data) => sendResponse({ ok: true, data }))
-        .catch((error) => sendResponse({ ok: false, error: error?.message || String(error) }))
-      return true
+      return ensurePrepared()
+        .catch(() => {})
+        .then(() => handleChatgptProxyControlRequest(message.data?.action, message.data?.payload))
+        .then((data) => ({ ok: true, data }))
+        .catch((error) => ({ ok: false, error: error?.message || String(error) }))
     } else if (message.type === RuntimeMessage.ProtocolProbeCollect) {
       const payload = collectProtocolProbeSnapshotPayload(
         message.data?.trigger || 'collect_request',
       )
-      sendResponse(
+      return Promise.resolve(
         payload ? { ok: true, data: payload } : { ok: false, error: 'no spec for this host' },
       )
-      return false
     }
   })
 
   overwriteAccessToken().catch((e) => console.debug('overwriteAccessToken failed:', e))
-  await prepareForForegroundRequests()
+  void ensurePrepared().catch((e) => console.debug('prepareForForegroundRequests failed:', e))
 }
 
 run()

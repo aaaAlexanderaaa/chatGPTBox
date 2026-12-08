@@ -38,7 +38,8 @@ export function getOrCreateNativeEnhancementDock(doc = document) {
 
   const syncTheme = () => {
     if (disposed) return
-    root.dataset.theme = detectChatgptPageTheme(doc)
+    const nextTheme = detectChatgptPageTheme(doc)
+    if (root.dataset.theme !== nextTheme) root.dataset.theme = nextTheme
   }
 
   const renderSlots = () => {
@@ -63,7 +64,7 @@ export function getOrCreateNativeEnhancementDock(doc = document) {
     }
   }
 
-  const syncAnchor = (editorOverride = null) => {
+  const syncAnchor = (editorOverride = undefined) => {
     if (disposed) return false
     syncTheme()
     if (slots.size === 0) {
@@ -72,14 +73,14 @@ export function getOrCreateNativeEnhancementDock(doc = document) {
       return false
     }
     renderSlots()
-    const editor = editorOverride || nativeChatgptEditor(doc)
+    const editor = editorOverride === undefined ? nativeChatgptEditor(doc) : editorOverride
     const anchor = editor?.closest?.('form') || editor || null
     if (!anchor || !anchor.isConnected) {
       root.remove()
       lastAnchor = null
       return false
     }
-    if (lastAnchor !== anchor || !root.isConnected) {
+    if (lastAnchor !== anchor || !root.isConnected || anchor.nextElementSibling !== root) {
       lastAnchor = anchor
       anchor.after(root)
     }
@@ -87,14 +88,43 @@ export function getOrCreateNativeEnhancementDock(doc = document) {
   }
 
   const themeObserver = new win.MutationObserver(syncTheme)
-  if (doc.documentElement) {
-    themeObserver.observe(doc.documentElement, {
-      attributes: true,
-      attributeFilter: ['class', 'data-theme', 'style'],
-    })
-  }
   const mediaQuery = win.matchMedia?.('(prefers-color-scheme: dark)') || null
-  mediaQuery?.addEventListener?.('change', syncTheme)
+  let themeWatching = false
+
+  const startThemeWatch = () => {
+    if (disposed || themeWatching) return
+    themeWatching = true
+    if (doc.documentElement) {
+      themeObserver.observe(doc.documentElement, {
+        attributes: true,
+        attributeFilter: ['class', 'data-theme', 'style'],
+      })
+    }
+    mediaQuery?.addEventListener?.('change', syncTheme)
+  }
+
+  const stopThemeWatch = () => {
+    if (!themeWatching) return
+    themeWatching = false
+    themeObserver.disconnect()
+    mediaQuery?.removeEventListener?.('change', syncTheme)
+  }
+
+  const onPageHide = (event) => {
+    if (!event?.persisted) {
+      dock.dispose()
+    } else {
+      stopThemeWatch()
+    }
+  }
+  const onPageShow = (event) => {
+    if (!disposed && event?.persisted && slots.size > 0) {
+      startThemeWatch()
+      syncTheme()
+    }
+  }
+  win.addEventListener('pagehide', onPageHide)
+  win.addEventListener('pageshow', onPageShow)
 
   const dock = {
     root,
@@ -107,11 +137,13 @@ export function getOrCreateNativeEnhancementDock(doc = document) {
     registerSlot({ id, order = 50, element }) {
       if (disposed || !id || !element) return () => {}
       slots.set(id, { id, order, element })
+      startThemeWatch()
       syncAnchor()
       return () => {
         if (slots.get(id)?.element === element) {
           slots.delete(id)
           if (slots.size === 0) {
+            stopThemeWatch()
             root.remove()
             lastAnchor = null
           } else {
@@ -124,8 +156,9 @@ export function getOrCreateNativeEnhancementDock(doc = document) {
     dispose() {
       if (disposed) return
       disposed = true
-      themeObserver.disconnect()
-      mediaQuery?.removeEventListener?.('change', syncTheme)
+      stopThemeWatch()
+      win.removeEventListener('pagehide', onPageHide)
+      win.removeEventListener('pageshow', onPageShow)
       slots.clear()
       root.remove()
       lastAnchor = null

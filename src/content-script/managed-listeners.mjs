@@ -6,33 +6,52 @@
 // On bfcache entry (`event.persisted === true`) teardown is skipped so the
 // page keeps functioning when restored via back/forward.
 //
-// Wrap a timer/listener with the managed variants ONLY if it may outlive
-// its handler — long-running polls (`setInterval`), document-level
-// `addEventListener`. One-shot `setTimeout` calls inside an event handler
-// that fires once per user action don't need wrapping.
+// Shared on globalThis so the lightweight shell bundle (`content-script.js`)
+// and the on-demand UI bundle (`content-script-ui.js`, which houses site
+// adapters) register into one lifecycle registry with one `pagehide` handler.
 
-const registry = {
-  listeners: new Set(),
-  intervals: new Set(),
+const GLOBAL_REGISTRY_KEY = '__chatgptboxManagedListeners'
+
+function getSharedRegistry() {
+  let state = globalThis[GLOBAL_REGISTRY_KEY]
+  if (!state) {
+    state = {
+      listeners: new Set(),
+      intervals: new Set(),
+      installed: false,
+    }
+    globalThis[GLOBAL_REGISTRY_KEY] = state
+  }
+  return state
 }
 
 export function addManagedListener(target, event, handler, options) {
   target.addEventListener(event, handler, options)
-  registry.listeners.add({ target, event, handler, options })
+  const entry = { target, event, handler, options }
+  getSharedRegistry().listeners.add(entry)
+  return () => {
+    try {
+      target.removeEventListener(event, handler, options)
+    } catch {
+      /* ignore */
+    }
+    getSharedRegistry().listeners.delete(entry)
+  }
 }
 
 export function setManagedInterval(fn, ms) {
   const id = setInterval(fn, ms)
-  registry.intervals.add(id)
+  getSharedRegistry().intervals.add(id)
   return id
 }
 
 export function clearManagedInterval(id) {
   clearInterval(id)
-  registry.intervals.delete(id)
+  getSharedRegistry().intervals.delete(id)
 }
 
 export function teardownChatGptBoxListeners() {
+  const registry = getSharedRegistry()
   for (const { target, event, handler, options } of registry.listeners) {
     try {
       target.removeEventListener(event, handler, options)
@@ -45,10 +64,10 @@ export function teardownChatGptBoxListeners() {
   registry.intervals.clear()
 }
 
-let installed = false
 export function installPageLifecycleTeardown() {
-  if (installed) return
-  installed = true
+  const registry = getSharedRegistry()
+  if (registry.installed) return
+  registry.installed = true
   window.addEventListener('pagehide', (event) => {
     // bfcache entry: page may return via pageshow — don't tear down.
     if (event.persisted) return

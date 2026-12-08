@@ -5,8 +5,9 @@ import { useTranslation } from 'react-i18next'
 import { ArrowRight, Search } from 'lucide-react'
 import { SettingSection, Divider } from './SettingComponents.jsx'
 import { ChatgptWebSettingsSection } from './ChatgptWebSettingsSection.jsx'
-import { refreshChatGptWebModelList } from '../../services/model-lists.mjs'
 import { CHATGPT_WEB_DEFAULT_MODEL_SLUG } from '../../config/limits.mjs'
+import { EngineMethod } from '../../engines/contract.mjs'
+import { RuntimeMessage } from '../../protocol/messages.mjs'
 
 export function ChatgptWebTab({
   config,
@@ -37,7 +38,23 @@ export function ChatgptWebTab({
     setRefreshing(true)
     setRefreshError('')
     try {
-      const models = await refreshChatGptWebModelList({ accessToken: config.accessToken })
+      const reply = await Browser.runtime.sendMessage({
+        type: RuntimeMessage.EngineRequest,
+        data: {
+          method: EngineMethod.Models,
+          payload: { engineId: 'chatgptweb', query: { refresh: true } },
+        },
+      })
+      if (!reply?.ok) {
+        throw new Error(
+          reply?.error?.message ||
+            t('Could not fetch ChatGPT Web models. Type a model id if needed.'),
+        )
+      }
+      const models = (reply.value?.items || []).map((item) => item?.id).filter(Boolean)
+      if (models.length === 0) {
+        throw new Error(t('Could not fetch ChatGPT Web models. Type a model id if needed.'))
+      }
       updateConfig({
         chatgptWebAccountModels: models,
         chatgptWebEnabledModels: enabled.filter((slug) => models.includes(slug)),
@@ -92,7 +109,7 @@ export function ChatgptWebTab({
               type="button"
               className="text-xs px-3 py-1.5 rounded-lg border border-border hover:bg-secondary disabled:opacity-50"
               onClick={() => void refreshCatalog()}
-              disabled={!signedIn || refreshing}
+              disabled={refreshing}
             >
               {refreshing ? t('Fetching…') : t('Refresh models')}
             </button>

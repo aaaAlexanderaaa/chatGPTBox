@@ -243,21 +243,79 @@ export const defaultConfig = {
   ...getModuleConfigDefaults(),
 }
 
+const CONFIG_STORAGE_KEYS = [...Object.keys(defaultConfig), 'customScriptMigrationDone']
+const CONFIG_STORAGE_KEY_SET = new Set(CONFIG_STORAGE_KEYS)
+
+let cachedUserConfig = null
+let cachedConfigGetter = null
+let inflightUserConfig = null
+let configCacheEpoch = 0
+let boundOnChangedTarget = null
+
+export function invalidateUserConfigCache() {
+  configCacheEpoch += 1
+  cachedUserConfig = null
+  inflightUserConfig = null
+}
+
+function cloneUserConfig(config) {
+  if (typeof structuredClone === 'function') return structuredClone(config)
+  return JSON.parse(JSON.stringify(config))
+}
+
+function bindConfigCacheInvalidation() {
+  const onChanged = Browser.storage?.onChanged || Browser.storage?.local?.onChanged
+  if (typeof onChanged?.addListener !== 'function') return false
+  if (boundOnChangedTarget === onChanged) return true
+  try {
+    onChanged.addListener((changes, area) => {
+      if (area && area !== 'local') return
+      if (!changes || typeof changes !== 'object') {
+        invalidateUserConfigCache()
+        return
+      }
+      if (Object.keys(changes).some((key) => CONFIG_STORAGE_KEY_SET.has(key))) {
+        invalidateUserConfigCache()
+      }
+    })
+    boundOnChangedTarget = onChanged
+    return true
+  } catch {
+    return false
+  }
+}
+
 /**
  * get user config from local storage
  * @returns {Promise<UserConfig>}
  */
 export async function getUserConfig() {
-  const options = await Browser.storage.local.get(Object.keys(defaultConfig))
-  const migrationMeta = await Browser.storage.local.get({
-    customScriptMigrationDone: false,
-  })
-  if (options.customChatGptWebApiUrl === 'https://chat.openai.com')
-    options.customChatGptWebApiUrl = 'https://chatgpt.com'
-  const storedProviderSchemaVersion = options.providerSchemaVersion
-  const config = defaults(options, defaultConfig)
-  Object.assign(config, nativeChatgptConfig(config))
-  const migrationPatch = {}
+  const getter = Browser.storage?.local?.get
+  if (cachedConfigGetter !== getter) {
+    cachedConfigGetter = getter
+    invalidateUserConfigCache()
+  }
+  const canCache = bindConfigCacheInvalidation()
+  if (canCache && cachedUserConfig) {
+    return cloneUserConfig(cachedUserConfig)
+  }
+  if (inflightUserConfig) {
+    const resolved = await inflightUserConfig
+    return cloneUserConfig(resolved)
+  }
+
+  const startEpoch = configCacheEpoch
+  const loadPromise = (async () => {
+    const raw = await Browser.storage.local.get(CONFIG_STORAGE_KEYS)
+    const options = raw && typeof raw === 'object' ? { ...raw } : {}
+    const customScriptMigrationDone = Boolean(options.customScriptMigrationDone)
+    delete options.customScriptMigrationDone
+    if (options.customChatGptWebApiUrl === 'https://chat.openai.com')
+      options.customChatGptWebApiUrl = 'https://chatgpt.com'
+    const storedProviderSchemaVersion = options.providerSchemaVersion
+    const config = defaults(options, defaultConfig)
+    Object.assign(config, nativeChatgptConfig(config))
+    const migrationPatch = {}
 
   // Provider schema v2 is a cut, not a vendor-config migration. Old
   // enabledProviders / customApiModes / per-vendor API keys stay in storage
@@ -394,7 +452,7 @@ export async function getUserConfig() {
   // Strip the removed 'custom script' extractor field and coerce its method to 'auto'.
   // The dynamic-script extraction path was unsafe and has been removed.
   // Gated behind a one-shot flag so we don't re-walk the array on every load.
-  if (!migrationMeta.customScriptMigrationDone) {
+  if (!customScriptMigrationDone) {
     await migrateArrayField(
       config,
       'customContentExtractors',
@@ -479,11 +537,24 @@ export async function getUserConfig() {
     migrationPatch.activeSiteAdapters = config.activeSiteAdapters
   }
 
-  if (Object.keys(migrationPatch).length > 0) {
-    await Browser.storage.local.set(migrationPatch)
-  }
+    if (Object.keys(migrationPatch).length > 0) {
+      await Browser.storage.local.set(migrationPatch)
+    }
 
-  return config
+    return config
+  })()
+
+  inflightUserConfig = loadPromise
+  try {
+    const config = await loadPromise
+    const snapshot = cloneUserConfig(config)
+    if (canCache && cachedConfigGetter === getter && configCacheEpoch === startEpoch) {
+      cachedUserConfig = snapshot
+    }
+    return cloneUserConfig(snapshot)
+  } finally {
+    if (inflightUserConfig === loadPromise) inflightUserConfig = null
+  }
 }
 
 /**
@@ -491,7 +562,12 @@ export async function getUserConfig() {
  * @param {Partial<UserConfig>} value
  */
 export async function setUserConfig(value) {
-  await Browser.storage.local.set(value)
+  invalidateUserConfigCache()
+  try {
+    await Browser.storage.local.set(value)
+  } finally {
+    invalidateUserConfigCache()
+  }
 }
 
 export async function getPreferredLanguageKey() {

@@ -217,6 +217,7 @@ export function createNativeModelLockUi({
   let customSlugMode = false
   let composing = false
   let disposed = false
+  let lastIconLocked = true
 
   const unregisterSlot = dock.registerSlot({ id: 'model-lock', order: 10, element: slot })
 
@@ -260,6 +261,7 @@ export function createNativeModelLockUi({
     if (disposed || open) return
     open = true
     popover.dataset.theme = dock.getTheme()
+    renderPopover()
     popover.hidden = false
     if (!popover.isConnected && doc.body) doc.body.append(popover)
     trigger.setAttribute('aria-expanded', 'true')
@@ -271,16 +273,9 @@ export function createNativeModelLockUi({
     }
   }
 
-  const renderState = () => {
+  const computeRenderModel = () => {
     const resolved = resolveEffectiveModelLock(latestConfig)
     const tone = statusTone({ enabled: resolved.enabled, status: latestState.status })
-    const nextIcon = createLockSvg(doc, resolved.enabled && latestState.status !== 'manual-override')
-    iconEl.replaceWith(nextIcon)
-    iconEl = nextIcon
-
-    trigger.dataset.status = tone
-    dotEl.dataset.status = tone
-
     const effortShort = resolved.effectiveEffort
       ? formatThinkingEffortShortLabel(
           resolved.configuredEffort === 'xhigh' ? 'xhigh' : resolved.effectiveEffort,
@@ -290,25 +285,41 @@ export function createNativeModelLockUi({
     const targetSummary = effortShort
       ? `${resolved.modelLabel} · ${effortShort}`
       : resolved.modelLabel
+    return { resolved, tone, targetSummary }
+  }
 
-    if (!resolved.enabled) {
-      pillLabel.textContent = t('Model lock off')
-    } else if (latestState.status === 'applying' || latestState.status === 'checking') {
-      pillLabel.textContent = `${t('Locking')}: ${targetSummary}`
-    } else if (latestState.status === 'manual-override') {
-      pillLabel.textContent = `${t('Manual')}: ${latestState.observedModel || t('Other')}`
-    } else if (latestState.status === 'idle-existing') {
-      pillLabel.textContent = `${t('New chat')}: ${targetSummary}`
-    } else if (latestState.status === 'unavailable' || latestState.status === 'mismatch') {
-      pillLabel.textContent = `${t('Lock check failed')}: ${targetSummary}`
-    } else {
-      pillLabel.textContent = targetSummary
+  const renderTrigger = ({ resolved, tone, targetSummary }) => {
+    const nextIconLocked = resolved.enabled && latestState.status !== 'manual-override'
+    if (nextIconLocked !== lastIconLocked) {
+      const nextIcon = createLockSvg(doc, nextIconLocked)
+      iconEl.replaceWith(nextIcon)
+      iconEl = nextIcon
+      lastIconLocked = nextIconLocked
     }
 
-    trigger.setAttribute(
-      'aria-label',
-      `${t('Default model lock')}: ${pillLabel.textContent}`,
-    )
+    if (trigger.dataset.status !== tone) trigger.dataset.status = tone
+    if (dotEl.dataset.status !== tone) dotEl.dataset.status = tone
+
+    let nextPillText
+    if (!resolved.enabled) {
+      nextPillText = t('Model lock off')
+    } else if (latestState.status === 'applying' || latestState.status === 'checking') {
+      nextPillText = `${t('Locking')}: ${targetSummary}`
+    } else if (latestState.status === 'manual-override') {
+      nextPillText = `${t('Manual')}: ${latestState.observedModel || t('Other')}`
+    } else if (latestState.status === 'idle-existing') {
+      nextPillText = `${t('New chat')}: ${targetSummary}`
+    } else if (latestState.status === 'unavailable' || latestState.status === 'mismatch') {
+      nextPillText = `${t('Lock check failed')}: ${targetSummary}`
+    } else {
+      nextPillText = targetSummary
+    }
+    if (pillLabel.textContent !== nextPillText) pillLabel.textContent = nextPillText
+
+    const nextAriaLabel = `${t('Default model lock')}: ${nextPillText}`
+    if (trigger.getAttribute('aria-label') !== nextAriaLabel) {
+      trigger.setAttribute('aria-label', nextAriaLabel)
+    }
 
     const showQuickRelock =
       resolved.enabled &&
@@ -316,42 +327,53 @@ export function createNativeModelLockUi({
       (latestState.status === 'manual-override' ||
         latestState.status === 'unavailable' ||
         latestState.status === 'mismatch')
-    quickRelock.hidden = !showQuickRelock
-    quickRelock.textContent =
-      latestState.status === 'manual-override' ? t('Re-lock') : t('Retry')
+    if (quickRelock.hidden !== !showQuickRelock) quickRelock.hidden = !showQuickRelock
+    const nextRelockText = latestState.status === 'manual-override' ? t('Re-lock') : t('Retry')
+    if (quickRelock.textContent !== nextRelockText) quickRelock.textContent = nextRelockText
+  }
+
+  const renderPopover = (model = computeRenderModel()) => {
+    const { resolved, tone, targetSummary } = model
 
     // Popover copy & controls
-    titleEl.textContent = t('Default model lock')
+    const setText = (el, next) => {
+      if (el.textContent !== next) el.textContent = next
+    }
+    setText(titleEl, t('Default model lock'))
     switchBtn.setAttribute('aria-checked', String(resolved.enabled))
     switchBtn.setAttribute('aria-label', t('Lock default model on chatgpt.com'))
 
-    statusBox.dataset.status = tone
-    targetKey.textContent = t('Locked target')
-    targetVal.textContent = targetSummary
-    pageKey.textContent = t('Current page')
+    if (statusBox.dataset.status !== tone) statusBox.dataset.status = tone
+    setText(targetKey, t('Locked target'))
+    setText(targetVal, targetSummary)
+    setText(pageKey, t('Current page'))
     const pageModel = latestState.observedModel || t('Not detected yet')
     const pageEffort = latestState.observedEffortLabel || ''
-    pageVal.textContent = pageEffort ? `${pageModel} · ${pageEffort}` : pageModel
+    setText(pageVal, pageEffort ? `${pageModel} · ${pageEffort}` : pageModel)
 
+    let nextStatusNote
     if (!resolved.enabled) {
-      statusNote.textContent = t('Turn on to keep new chats on your chosen model and effort.')
+      nextStatusNote = t('Turn on to keep new chats on your chosen model and effort.')
     } else if (latestState.status === 'locked') {
-      statusNote.textContent = t('Active on new chats. Current page matches your locked model.')
+      nextStatusNote = t('Active on new chats. Current page matches your locked model.')
+    } else if (latestState.message) {
+      nextStatusNote = t(latestState.message)
     } else if (latestState.status === 'idle-existing') {
-      statusNote.textContent = t(
+      nextStatusNote = t(
         'Existing conversation stays untouched. Lock applies automatically on your next new chat.',
       )
     } else if (latestState.status === 'manual-override') {
-      statusNote.textContent = t(
+      nextStatusNote = t(
         'Paused for this draft after your manual switch. Next new chat will lock again.',
       )
     } else if (latestState.status === 'applying' || latestState.status === 'checking') {
-      statusNote.textContent = t('Syncing ChatGPT model and thinking effort…')
-    } else if (latestState.message) {
-      statusNote.textContent = t(latestState.message)
+      nextStatusNote = t('Syncing ChatGPT model and thinking effort…')
     } else {
-      statusNote.textContent = t('Could not confirm the locked model on this page. Try Retry or update the target.')
+      nextStatusNote = t(
+        'Could not confirm the locked model on this page. Try Retry or update the target.',
+      )
     }
+    setText(statusNote, nextStatusNote)
 
     followBtn.textContent = t('Follow ChatGPTBox')
     customBtn.textContent = t('Custom for site')
@@ -432,6 +454,12 @@ export function createNativeModelLockUi({
     if (open) positionPopover()
   }
 
+  const renderState = () => {
+    const model = computeRenderModel()
+    renderTrigger(model)
+    if (open) renderPopover(model)
+  }
+
   // Event listeners
   trigger.addEventListener('click', (event) => {
     event.stopPropagation()
@@ -504,7 +532,7 @@ export function createNativeModelLockUi({
 
   customSlugSave.addEventListener('click', saveCustomSlug)
   customSlugInput.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && !composing) {
+    if (event.key === 'Enter' && !composing && !event.isComposing) {
       event.preventDefault()
       saveCustomSlug()
     }
@@ -570,6 +598,9 @@ export function createNativeModelLockUi({
     },
     isPopoverOpen() {
       return open
+    },
+    closePopover() {
+      closePopover(false)
     },
     dispose() {
       if (disposed) return

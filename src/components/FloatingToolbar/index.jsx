@@ -271,7 +271,8 @@ function FloatingToolbar(props) {
         canRunFunction(item, context) &&
         (props.onOpenAssistant || item.legacyKey || item.source === 'legacy'),
     )
-    if (!available.length && !props.onOpenAssistant) return <div />
+    if (!available.length && (!props.onOpenAssistant || props.showFunctionPicker === false))
+      return <div />
 
     const tools = []
     const pushTool = ({ key, iconKey, name, genPrompt }) => {

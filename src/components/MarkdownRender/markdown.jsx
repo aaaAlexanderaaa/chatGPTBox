@@ -6,218 +6,54 @@ import './genui.css'
 // fonts through shared.css. Strip raw /node_modules font URLs before injecting
 // KaTeX layout rules into Shadow DOM roots.
 export const katexShadowCss = katexRawCss.replace(/@font-face\s*\{[^}]*\}\s*/g, '')
-import ReactMarkdown from 'react-markdown'
+
 import rehypeRaw from 'rehype-raw'
 import rehypeHighlight from 'rehype-highlight'
 import rehypeKatex from 'rehype-katex'
 import remarkMath from 'remark-math'
 import remarkGfm from 'remark-gfm'
 import remarkBreaks from 'remark-breaks'
-import { Pre } from './Pre'
-import { Hyperlink } from './Hyperlink'
 import { sanitizeMarkdownTree } from './sanitize-markdown-tree.mjs'
-import { GenuiChart } from './GenuiChart'
-import { memo, useState } from 'react'
-import { useTranslation } from 'react-i18next'
+import { createMarkdownRender } from './markdown-shared.jsx'
 
-// eslint-disable-next-line
-const ThinkComponent = ({ node, children, ...props }) => {
-  const { t } = useTranslation()
-  const [isExpanded, setIsExpanded] = useState(true)
-  const isEmpty =
-    !children ||
-    (Array.isArray(children) &&
-      // eslint-disable-next-line
-      (children.length === 0 ||
-        // eslint-disable-next-line
-        (children.length === 1 && typeof children[0] === 'string' && children[0].trim() === '')))
+const REMARK_PLUGINS = [remarkMath, remarkGfm, remarkBreaks]
 
-  const toggleExpanded = () => {
-    setIsExpanded(!isExpanded)
-  }
+// Runs sanitizeMarkdownTree last; this pipeline is allowed to keep KaTeX's
+// inline layout styles because it actually renders math.
+const REHYPE_PLUGINS_FINAL = [
+  rehypeKatex,
+  rehypeRaw,
+  [
+    rehypeHighlight,
+    {
+      detect: true,
+      ignoreMissing: true,
+    },
+  ],
+  [sanitizeMarkdownTree, { allowKatexStyles: true }],
+]
 
-  return isEmpty ? (
-    <></>
-  ) : (
-    <div
-      style={{
-        marginBottom: '16px',
-        borderRadius: '12px',
-        border: '1px solid #e2e8f0',
-        boxShadow: '0 2px 8px rgba(0, 0, 0, 0.06)',
-        overflow: 'hidden',
-        transition: 'all 0.3s ease',
-      }}
-    >
-      <div
-        onClick={toggleExpanded}
-        style={{
-          cursor: 'pointer',
-          padding: '12px 16px',
-          borderBottom: isExpanded ? '1px solid rgba(255, 255, 255, 0.2)' : 'none',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          fontSize: '14px',
-          fontWeight: '500',
-          transition: 'all 0.3s ease',
-          position: 'relative',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span
-            style={{
-              display: 'inline-block',
-              width: '6px',
-              height: '6px',
-              borderRadius: '50%',
-              animation: isExpanded ? 'pulse 2s infinite' : 'none',
-            }}
-          />
-          <span style={{ fontSize: '13px', letterSpacing: '0.5px' }}>
-            💭 {t('Thinking Content')}
-          </span>
-        </div>
-        <div
-          style={{
-            transform: isExpanded ? 'rotate(180deg)' : 'rotate(0deg)',
-            transition: 'transform 0.3s ease',
-            fontSize: '12px',
-          }}
-        >
-          ▼
-        </div>
-      </div>
-      <div
-        style={{
-          maxHeight: isExpanded ? '1000px' : '0',
-          overflow: 'hidden',
-          transition: 'max-height 0.4s ease, padding 0.3s ease',
-          padding: isExpanded ? '16px 20px' : '0 20px',
-          borderTop: isExpanded ? '1px solid #e2e8f0' : 'none',
-        }}
-      >
-        <div
-          style={{
-            whiteSpace: 'pre-wrap',
-            fontSize: '13px',
-            lineHeight: '1.6',
-            fontFamily: '"SF Mono", "Monaco", "Inconsolata", "Roboto Mono", monospace',
-            opacity: isExpanded ? 1 : 0,
-            transition: 'opacity 0.3s ease 0.1s',
-          }}
-        >
-          {children}
-        </div>
-      </div>
-      <style>{`
-        @keyframes pulse {
-          0%, 100% { opacity: 1; }
-          50% { opacity: 0.5; }
-        }
-      `}</style>
-    </div>
-  )
-}
+// During token-by-token streaming, skip highlight.js full-grammar language
+// auto-detection (`detect: false`) for unlabeled fences; explicit language
+// fences still highlight, and final render switches back to REHYPE_PLUGINS_FINAL.
+const REHYPE_PLUGINS_STREAMING = [
+  rehypeKatex,
+  rehypeRaw,
+  [
+    rehypeHighlight,
+    {
+      detect: false,
+      ignoreMissing: true,
+    },
+  ],
+  [sanitizeMarkdownTree, { allowKatexStyles: true }],
+]
 
-export function MarkdownRender(props) {
-  return (
-    <div dir="auto">
-      <ReactMarkdown
-        allowedElements={[
-          'div',
-          'p',
-          'span',
+const { MarkdownRender, MemoMarkdownRender } = createMarkdownRender({
+  remarkPlugins: REMARK_PLUGINS,
+  rehypeFinal: REHYPE_PLUGINS_FINAL,
+  rehypeStreaming: REHYPE_PLUGINS_STREAMING,
+})
 
-          'video',
-          'img',
-
-          'abbr',
-          'acronym',
-          'b',
-          'blockquote',
-          'code',
-          'em',
-          'i',
-          'li',
-          'ol',
-          'ul',
-          'strong',
-          'table',
-          'tr',
-          'td',
-          'th',
-
-          'details',
-          'summary',
-          'kbd',
-          'samp',
-          'sub',
-          'sup',
-          'ins',
-          'del',
-          'var',
-          'q',
-          'dl',
-          'dt',
-          'dd',
-          'ruby',
-          'rt',
-          'rp',
-
-          'br',
-          'hr',
-
-          'h1',
-          'h2',
-          'h3',
-          'h4',
-          'h5',
-          'h6',
-
-          'thead',
-          'tbody',
-          'tfoot',
-          'u',
-          's',
-          'a',
-          'pre',
-          'cite',
-
-          'think',
-        ]}
-        unwrapDisallowed={true}
-        remarkPlugins={[remarkMath, remarkGfm, remarkBreaks]}
-        rehypePlugins={[
-          rehypeKatex,
-          rehypeRaw,
-          [
-            rehypeHighlight,
-            {
-              detect: true,
-              ignoreMissing: true,
-            },
-          ],
-          // Runs last, and is the only pipeline allowed to keep KaTeX's inline
-          // layout styles — this one actually renders math.
-          [sanitizeMarkdownTree, { allowKatexStyles: true }],
-        ]}
-        components={{
-          div: GenuiChart,
-          a: Hyperlink,
-          pre: Pre,
-          think: ThinkComponent,
-        }}
-        {...props}
-      >
-        {props.children.replace('</think>', '\n\n</think>\n\n')}
-      </ReactMarkdown>
-    </div>
-  )
-}
-
-MarkdownRender.propTypes = {
-  ...ReactMarkdown.propTypes,
-}
-
-export default memo(MarkdownRender)
+export { MarkdownRender }
+export default MemoMarkdownRender

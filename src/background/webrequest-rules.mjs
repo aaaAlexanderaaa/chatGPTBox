@@ -135,7 +135,7 @@ export function registerWebRequestRules() {
         }
       },
       {
-        urls: ['https://*.openai.com/*', 'https://*.chatgpt.com/*'],
+        urls: ['https://*.openai.com/*public_key*', 'https://*.chatgpt.com/*public_key*'],
         types: ['xmlhttprequest'],
       },
       ['requestBody'],

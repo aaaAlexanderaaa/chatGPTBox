@@ -11,15 +11,8 @@ export async function getChatGptAccessToken() {
   if (userConfig.accessToken) {
     return userConfig.accessToken
   } else {
-    const cookie = (await Browser.cookies.getAll({ url: 'https://chatgpt.com/' }))
-      .map((cookie) => {
-        return `${cookie.name}=${cookie.value}`
-      })
-      .join('; ')
     const resp = await fetch('https://chatgpt.com/api/auth/session', {
-      headers: {
-        Cookie: cookie,
-      },
+      credentials: 'include',
     })
     if (resp.status === 403) {
       throw new Error('CLOUDFLARE')
@@ -35,6 +28,14 @@ export async function getChatGptAccessToken() {
 
 export function handlePortError(session, port, err) {
   console.error(err)
+  const isUnauthorized =
+    err?.code === 'UNAUTHORIZED' ||
+    err?.message === 'UNAUTHORIZED' ||
+    (typeof err?.message === 'string' &&
+      ['authentication token has expired'].some((m) => err.message.includes(m)))
+  if (isUnauthorized) {
+    void setAccessToken('').catch(() => {})
+  }
   if (
     err.chatgptWebNotDispatched === true ||
     err.dispatched === false ||
@@ -57,8 +58,7 @@ export function handlePortError(session, port, err) {
         port.postMessage({ error: t('Exceeded quota') + '\n\n' + err.message })
       else if (['Rate limit reached'].some((m) => err.message.includes(m)))
         port.postMessage({ error: t('Rate limit') + '\n\n' + err.message })
-      else if (['authentication token has expired'].some((m) => err.message.includes(m)))
-        port.postMessage({ error: 'UNAUTHORIZED' })
+      else if (isUnauthorized) port.postMessage({ error: 'UNAUTHORIZED' })
       else port.postMessage({ error: err.message })
     }
   } else {

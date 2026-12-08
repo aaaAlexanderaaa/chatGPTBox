@@ -1,5 +1,6 @@
 import { waitForElementToExistAndSelect } from '../../../utils'
 import { cropText } from '../../../utils/crop-text.mjs'
+import { setManagedInterval } from '../../managed-listeners.mjs'
 import { config } from '../index.mjs'
 import { logAdapterError, safeAdapter } from '../_helpers.mjs'
 
@@ -13,13 +14,14 @@ export default {
         location.pathname + `?p=${new URLSearchParams(location.search).get('p') || 1}`
       let oldPath = getVideoPath()
       const checkPathChange = async () => {
+        if (document.hidden) return
         const newPath = getVideoPath()
         if (newPath !== oldPath) {
           oldPath = newPath
           mountComponent('bilibili', config.bilibili)
         }
       }
-      window.setInterval(checkPathChange, 500)
+      setManagedInterval(checkPathChange, 500)
     } catch (e) {
       logAdapterError('bilibili.init', e)
     }

@@ -259,10 +259,9 @@ function createProtocolProbeRuntime(injected = {}) {
 
   async function collectFromTab(tabId) {
     if (!tabId) return null
-    // Deferred (medium, no current impact): keep in view, do not fix yet.
-    // Primary collect is the content-script message. This fallback serializes
-    // collectPageScriptSnapshotInPage; the built bundle closes over Babel
-    // helpers, and the MV3 catch never reaches tabs.executeScript.
+    // collect.mjs is excluded from Babel helpers in build.mjs so
+    // collectPageScriptSnapshotInPage serializes cleanly for executeScript on
+    // ordinary chatgpt.com tabs (which do not statically load chatgpt-proxy.js).
     try {
       if (deps.scriptingApi?.executeScript) {
         const results = await deps.scriptingApi.executeScript({

@@ -1,4 +1,5 @@
 import Browser from 'webextension-polyfill'
+import { invalidateUserConfigCache } from '../config/storage.mjs'
 import { createDynamicScriptActivator } from './dynamic-script-activator.mjs'
 import { isExtensionPageSender } from './sender-trust.mjs'
 
@@ -35,6 +36,7 @@ export function createNativePasteActivation(browser) {
       ...patch,
       [ERROR]: FAILURE,
     })
+    invalidateUserConfigCache()
   }
 
   const sync = () =>
@@ -43,7 +45,10 @@ export function createNativePasteActivation(browser) {
       try {
         const config = await browser.storage.local.get({ [ENABLED]: false })
         await activator.ensure(config[ENABLED] === true)
-        if (config[ENABLED] === true) await browser.storage.local.set({ [ERROR]: '' })
+        if (config[ENABLED] === true) {
+          await browser.storage.local.set({ [ERROR]: '' })
+          invalidateUserConfigCache()
+        }
       } catch (error) {
         await recordFailure().catch(() => {})
         throw new Error(FAILURE, { cause: error })
@@ -65,6 +70,7 @@ export function createNativePasteActivation(browser) {
         try {
           await activator.ensure(enabled)
           await browser.storage.local.set({ [ENABLED]: enabled, [ERROR]: '' })
+          invalidateUserConfigCache()
           return { enabled, reloadRequired: true }
         } catch (error) {
           await recordFailure().catch(() => {})

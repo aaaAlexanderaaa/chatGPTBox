@@ -1,5 +1,5 @@
 // Lifecycle wrapper for ChatGPT native model lock: storage sync, BFCache, and zero-DOM default-off.
-import { isNativeChatgptPage } from './editor.mjs'
+import { isNativeChatgptHostPage } from './editor.mjs'
 import { installNativeModelLock } from './model-lock-controller.mjs'
 
 const WATCHED_STORAGE_KEYS = [
@@ -21,7 +21,7 @@ export function installNativeModelLockLifecycle({
   t,
   onOpenSettings,
 }) {
-  if (!isNativeChatgptPage(doc)) return () => {}
+  if (!isNativeChatgptHostPage(doc)) return () => {}
   const win = doc.defaultView
   let controller = null
   let epoch = 0

@@ -267,4 +267,61 @@ describe('native draft entry uses the existing assistant context', () => {
     dispose()
     dom.window.close()
   })
+  it('mounts after SPA navigation from custom GPT to main chat, re-anchors after sibling insertion, and ignores streaming outside editor', async () => {
+    const { JSDOM } = await import('jsdom')
+    const dom = new JSDOM(
+      '<main><form><textarea id="prompt-textarea">GPT</textarea></form></main>',
+      {
+        url: 'https://chatgpt.com/g/g-custom-gpt',
+        pretendToBeVisual: true,
+      },
+    )
+    const doc = dom.window.document
+    const raf = vi.spyOn(dom.window, 'requestAnimationFrame')
+    dispose = installNativeDraftEntry({
+      doc,
+      enabled: true,
+      t: (text) => text,
+      onRewrite: vi.fn(),
+    })
+
+    // Dormant on custom GPT route: zero dock DOM.
+    expect(doc.querySelector('[data-chatgptbox-native-dock]')).toBeNull()
+
+    // SPA navigation to main chat mounts the dock automatically.
+    dom.window.history.pushState({}, '', '/')
+    doc.querySelector('main').innerHTML =
+      '<article><p id="assistant-stream">Streaming</p></article><form><textarea id="prompt-textarea">Hello</textarea></form>'
+    await vi.waitFor(() => {
+      expect(doc.querySelector('[data-chatgptbox-native-draft] button')).not.toBeNull()
+    })
+
+    // If React inserts a sibling between form and dock, the dock re-anchors directly after form.
+    const form = doc.querySelector('form')
+    const dock = doc.querySelector('[data-chatgptbox-native-dock]')
+    const divider = doc.createElement('div')
+    form.after(divider)
+    await vi.waitFor(() => {
+      expect(form.nextElementSibling).toBe(dock)
+    })
+
+    // Assistant text streaming outside editor must not trigger rAF refreshes.
+    raf.mockClear()
+    const streamText = doc.getElementById('assistant-stream').firstChild
+    streamText.nodeValue = 'Streaming chunk 1'
+    streamText.nodeValue = 'Streaming chunk 2'
+    await new Promise((r) => setTimeout(r, 30))
+    expect(raf).not.toHaveBeenCalled()
+
+    // Navigating away to custom GPT removes the dock cleanly.
+    dom.window.history.pushState({}, '', '/g/g-custom-gpt')
+    doc.querySelector('main').innerHTML =
+      '<form><textarea id="prompt-textarea">GPT</textarea></form>'
+    await vi.waitFor(() => {
+      expect(doc.querySelector('[data-chatgptbox-native-dock]')).toBeNull()
+    })
+
+    dispose()
+    dom.window.close()
+  })
 })

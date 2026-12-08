@@ -1,6 +1,13 @@
 import { nativeChatgptConfig } from '../config/native-chatgpt.mjs'
 import { RuntimeMessage } from '../protocol/messages.mjs'
-import { nativeChatgptEditor, isNativeChatgptPage } from './editor.mjs'
+import {
+  nativeChatgptEditor,
+  isMutationOnlyOwnExtensionNodes,
+  isNativeChatgptHostPage,
+  isNativeChatgptPage,
+  isOwnNativeExtensionNode,
+  listenNativeChatgptRouteChanges,
+} from './editor.mjs'
 import { capturePasteTarget, pasteTargetIsCurrent, insertNativePaste } from './paste-target.mjs'
 import { PASTE_LIMITS, scanPaste, redactPaste, validateEditedCandidate } from './redaction.mjs'
 import {
@@ -13,7 +20,7 @@ import { nativeText } from './strings.mjs'
 
 export function installNativePaste({ doc = document, browser, insert = insertNativePaste }) {
   const win = doc.defaultView
-  if (!isNativeChatgptPage(doc)) return { configure() {}, suspend() {}, dispose() {} }
+  if (!isNativeChatgptHostPage(doc)) return { configure() {}, suspend() {}, dispose() {} }
   let config = null,
     pending = null,
     stopped = false,
@@ -24,7 +31,34 @@ export function installNativePaste({ doc = document, browser, insert = insertNat
   let t = nativeText(win.navigator.language),
     message = '',
     scheduled = null,
-    lastAnchor = null
+    settledTimer = null,
+    lastAnchor = null,
+    lastEditor = null
+  const SETTLED_MUTATION_DELAY_MS = 200
+  const clearSettledTimer = () => {
+    if (settledTimer !== null) {
+      win.clearTimeout(settledTimer)
+      settledTimer = null
+    }
+  }
+  const findBodyFallbackAnchor = () => {
+    let node = doc.body?.lastElementChild || null
+    while (node && (node === root || isOwnNativeExtensionNode(node))) {
+      node = node.previousElementSibling
+    }
+    return node
+  }
+  const resolveAnchor = (editor) => {
+    const base = editor?.closest('form') || editor || null
+    if (base) {
+      const sibling = base.nextElementSibling
+      if (sibling && sibling !== root && sibling.matches?.('[data-chatgptbox-native-dock]')) {
+        return sibling
+      }
+      return base
+    }
+    return findBodyFallbackAnchor()
+  }
   const root = doc.createElement('div')
   root.className = 'chatgptbox-native-actions'
   root.setAttribute('data-chatgptbox-native-paste', '')
@@ -39,15 +73,32 @@ export function installNativePaste({ doc = document, browser, insert = insertNat
   }
   const refresh = () => {
     scheduled = null
-    if (stopped || config?.chatgptNativePasteEnabled === false || !doc.body) {
+    if (
+      stopped ||
+      config?.chatgptNativePasteEnabled === false ||
+      !doc.body ||
+      !isNativeChatgptPage(doc)
+    ) {
       root.remove()
+      lastAnchor = null
       return
     }
     const editor = nativeChatgptEditor(doc)
-    const anchor = editor?.closest('form') || editor || doc.body.lastElementChild
-    if (anchor && (lastAnchor !== anchor || !root.isConnected)) {
-      lastAnchor = anchor
-      anchor.after(root)
+    lastEditor = editor
+    if (!editor && doc.readyState === 'loading') {
+      root.remove()
+      lastAnchor = null
+      return
+    }
+    const anchor = resolveAnchor(editor)
+    if (anchor && anchor !== root) {
+      if (lastAnchor !== anchor || !root.isConnected || anchor.nextElementSibling !== root) {
+        lastAnchor = anchor
+        anchor.after(root)
+      }
+    } else if (!root.isConnected && doc.body) {
+      lastAnchor = null
+      doc.body.append(root)
     }
     const value = t(
       !editor && config?.chatgptNativePasteEnabled
@@ -63,9 +114,20 @@ export function installNativePaste({ doc = document, browser, insert = insertNat
     if (cancel.textContent !== t('Cancel')) cancel.textContent = t('Cancel')
     cancel.hidden = !pending
   }
-  const schedule = () => {
-    if (!stopped && config?.chatgptNativePasteEnabled !== false && !scheduled)
-      scheduled = win.requestAnimationFrame(refresh)
+  const schedule = ({ settled = false } = {}) => {
+    if (stopped || config?.chatgptNativePasteEnabled === false) return
+    if (settled) {
+      if (scheduled || settledTimer !== null) return
+      settledTimer = win.setTimeout(() => {
+        settledTimer = null
+        if (!stopped && config?.chatgptNativePasteEnabled !== false && !scheduled) {
+          scheduled = win.requestAnimationFrame(refresh)
+        }
+      }, SETTLED_MUTATION_DELAY_MS)
+      return
+    }
+    clearSettledTimer()
+    if (!scheduled) scheduled = win.requestAnimationFrame(refresh)
   }
   const finish = (job, result, ok = false) => {
     if (!job || pending !== job) return
@@ -387,9 +449,63 @@ export function installNativePaste({ doc = document, browser, insert = insertNat
   doc.addEventListener('input', edited, true)
   doc.addEventListener('pointerdown', selectionChanged, true)
   doc.addEventListener('keydown', keyChanged, true)
-  win.addEventListener('popstate', changed)
-  win.addEventListener('hashchange', changed)
-  const observer = new win.MutationObserver(changed)
+  const stopRouteListener = listenNativeChatgptRouteChanges(win, changed)
+  const onDomReady = () => schedule()
+  if (doc.readyState === 'loading') {
+    doc.addEventListener('DOMContentLoaded', onDomReady, { once: true })
+  }
+  const onMutations = (records) => {
+    if (
+      isMutationOnlyOwnExtensionNodes(records) &&
+      !(config?.chatgptNativePasteEnabled && isNativeChatgptPage(doc) && !root.isConnected)
+    )
+      return
+    const routeChanged = doc.location.href !== counterUrl
+    if (!pending && !composing && !routeChanged && !isNativeChatgptPage(doc)) return
+    if (
+      !pending &&
+      !composing &&
+      !routeChanged &&
+      records.every((record) => record.type === 'characterData')
+    ) {
+      return
+    }
+    if (
+      !pending &&
+      !composing &&
+      !routeChanged &&
+      lastEditor?.isConnected &&
+      root.isConnected
+    ) {
+      const expectedAnchor = resolveAnchor(lastEditor)
+      if (expectedAnchor && expectedAnchor.nextElementSibling === root) {
+        const composerForm = lastEditor.closest?.('form') || lastEditor
+        const relevant = records.some((record) => {
+          if (composerForm.contains(record.target)) return true
+          if (record.type === 'childList') {
+            for (const node of record.addedNodes || []) {
+              if (
+                node?.nodeType === 1 &&
+                (node.matches?.(
+                  '#prompt-textarea, textarea#mobile-composer-prompt, form, [data-composer-markdown], [contenteditable]',
+                ) ||
+                  node.querySelector?.(
+                    '#prompt-textarea, textarea#mobile-composer-prompt, [data-composer-markdown]',
+                  ))
+              ) {
+                return true
+              }
+            }
+          }
+          return false
+        })
+        if (relevant) schedule({ settled: true })
+        return
+      }
+    }
+    changed()
+  }
+  const observer = new win.MutationObserver(onMutations)
   observer.observe(doc, { subtree: true, childList: true, characterData: true })
   const configure = (value) => {
     if (stopped) return
@@ -413,16 +529,38 @@ export function installNativePaste({ doc = document, browser, insert = insertNat
     config = null
     show('Local check is starting. Paste again shortly.')
   }
+  const onPageHide = (event) => {
+    if (!event?.persisted) {
+      dispose()
+      return
+    }
+    abort('Review cancelled or target changed.')
+    clearSettledTimer()
+    if (scheduled) {
+      win.cancelAnimationFrame(scheduled)
+      scheduled = 0
+    }
+    observer.disconnect()
+  }
+  const onPageShow = (event) => {
+    if (stopped || !event?.persisted) return
+    if (config?.chatgptNativePasteEnabled) {
+      observer.observe(doc, { subtree: true, childList: true, characterData: true })
+    }
+    schedule()
+  }
   const dispose = () => {
     if (stopped) return
     abort('Review cancelled or target changed.')
     stopped = true
+    clearSettledTimer()
     if (scheduled) win.cancelAnimationFrame(scheduled)
     observer.disconnect()
     win.removeEventListener('paste', onPaste, true)
-    win.removeEventListener('popstate', changed)
-    win.removeEventListener('hashchange', changed)
-    win.removeEventListener('pagehide', dispose)
+    stopRouteListener()
+    doc.removeEventListener('DOMContentLoaded', onDomReady)
+    win.removeEventListener('pagehide', onPageHide)
+    win.removeEventListener('pageshow', onPageShow)
     doc.removeEventListener('input', edited, true)
     doc.removeEventListener('compositionstart', composition, true)
     doc.removeEventListener('compositionend', composition, true)
@@ -432,6 +570,7 @@ export function installNativePaste({ doc = document, browser, insert = insertNat
     browser.runtime.onMessage.removeListener(onCancellation)
     root.remove()
   }
-  win.addEventListener('pagehide', dispose, { once: true })
+  win.addEventListener('pagehide', onPageHide)
+  win.addEventListener('pageshow', onPageShow)
   return { configure, suspend, dispose }
 }

@@ -2,7 +2,7 @@
 doc_type: architecture
 status: current
 authority: normative
-last_reconciled: 2026-12-07
+last_reconciled: 2026-12-08
 ---
 
 # ChatGPTBox architecture
@@ -18,8 +18,8 @@ local harness remain separate systems.
 
 | Boundary | Source owner | Responsibility |
 | --- | --- | --- |
-| Page entry and context | [Content script](src/content-script/index.jsx), [browser assistant](src/browser-assistant/) | Page/selection/input capture, function invocation, annotations and guarded input replacement |
-| Origin-scoped site entries | [ChatGPT proxy entry](src/content-script/chatgpt-proxy-entry.mjs), [ChatGPT native UI](src/native-chatgpt/site-entry.mjs), [Grok proxy entry](src/content-script/grok-proxy-entry.mjs) | Loaded only on `https://chatgpt.com/*` and `https://grok.com/*` for proxy transport and ChatGPT on-page enhancements |
+| Page entry and context | [Content shell](src/content-script/shell.mjs), [Content UI](src/content-script/index.jsx), [UI injector](src/background/content-ui-injector.mjs), [browser assistant](src/browser-assistant/) | Lightweight `<all_urls>` trigger shell (`content-script.js`, zero CSS) that loads `shared.css`/`content-script.css`/`shared.js`/`content-script-ui.js` on demand via `EnsureContentUi` for selection toolbars, context menus, active site adapters, and browser assistant workflows |
+| Origin-scoped site entries | [ChatGPT proxy entry](src/content-script/chatgpt-proxy-entry.mjs), [ChatGPT native UI](src/native-chatgpt/site-entry.mjs), [Grok proxy entry](src/content-script/grok-proxy-entry.mjs) | `chatgpt-proxy.js` injects dynamically only into dedicated `?chatgptbox_proxy=1` proxy tabs; `native-chatgpt-ui.js` loads on `https://chatgpt.com/*` with minimal native-only dependencies; `grok-proxy.js` loads on `https://grok.com/*` |
 | Shared conversation UI | [Components](src/components/), [ConversationCard](src/components/ConversationCard/index.jsx), [conversation runtime](src/hooks/useConversationRuntime.mjs), [layered content styles](src/content-script/styles-new.css), [chart bundle](src/components/MarkdownRender/genui-charts-entry.mjs) | Conversation presentation (`CardHeader`, `ModelPicker`, `DshDecisionCard`), layered CSS (`src/content-script/styles/*.css`), extension-page chart rendering (`genui-charts.js`), and `CONVERSATION_CHAT_PORT` messaging |
 | Browser background | [Background entry](src/background/index.mjs), [message router](src/background/message-router.mjs), [sender trust](src/background/sender-trust.mjs), [dynamic script activator](src/background/dynamic-script-activator.mjs), [providers](src/background/providers/registry.mjs) | Lifecycle wiring, single-router runtime messages (admin messages restricted to extension pages), acyclic provider routing, MV3 opt-in early script registration, proxy-tab and Gemini background services (`gemini-web-{service,journal,tabs,history,maintenance}.mjs`) |
 | Provider transport | [Services](src/services/README.md) | API request adaptation and web-provider protocol/state handling |
@@ -291,7 +291,7 @@ with an unsupported status.
 | --- | --- |
 | Local computation | 4-layer redaction engine under [src/redaction/](src/redaction/engine.mjs) (`builtins.mjs`, `rules.mjs`, `declarative.mjs`, `engine.mjs`; re-exported by [redaction](src/native-chatgpt/redaction.mjs)): toggleable built-in detector packs (Secrets, PII with CN ID/Luhn checksums, Internal Network), longest-first literal glossary, AI-ready declarative YAML/lines/JSON parser, and pinned RE2JS regex rules. `re2js` stays isolated to `native-chatgpt-early.js`, `PasteReview.js`, and `options.js` (never bundled into `shared.js`, `background.js`, or `content-script.js`) |
 | Input capture and effects | Existing browser-assistant snapshots, preview, replacement and undo; [shared editable text](src/utils/editable-text.mjs) preserves paragraphs/BRs. The separate [paste target](src/native-chatgpt/paste-target.mjs) also protects the native insertion caret |
-| Site interpretation | [Editor adapter](src/native-chatgpt/editor.mjs): exact HTTPS host, main `/`, `/c/...`, or ChatGPT Projects `/g/g-p-.../project` & `/g/g-p-.../c/...` URLs, top document and unique enabled editor. Custom GPTs (`/g/g-...` without `g-p-`), authentication and proxy pages are excluded; selectors do not enter shared provider transport |
+| Site interpretation | [Editor adapter](src/native-chatgpt/editor.mjs): exact HTTPS host, top document, and SPA-aware activation for main `/`, `/c/...`, or ChatGPT Projects `/g/g-p-.../project` & `/g/g-p-.../c/...` URLs; filters hidden/disabled/dialog fallback inputs before requiring a unique visible main editor. Custom GPTs (`/g/g-...` without `g-p-`), authentication and proxy pages stay excluded; selectors do not enter shared provider transport |
 | Settings and persistence | `Privacy & Redaction` owns the local paste check toggle, built-in detector packs, glossary/YAML/regex workbench, live test sandbox, and rich-text/scan-limit policy; `Sites & Enhancements` owns Rewrite Draft, Default Model Lock, site adapters, and extractors; `Functions` owns reusable instructions and `Engines & API` connections. [Native config](src/config/native-chatgpt.mjs) stays dependency-free for the early entry |
 | Model/agent execution | Existing runtime, provider services and external harness. The enhancement creates no new tool loop, conversation database or engine; external invocation continues through existing authenticated API/MCP interfaces |
 

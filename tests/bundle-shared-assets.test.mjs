@@ -3,6 +3,14 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { BUILTIN_SITE_KEYS } from '../src/config/schema.mjs'
+import { config as siteAdapterConfig } from '../src/content-script/site-adapters/index.mjs'
+import { listFunctions } from '../src/browser-assistant/catalog.mjs'
+import { FUNCTION_PRESETS } from '../src/browser-assistant/functions.mjs'
+import {
+  ALL_BUILTIN_SELECTION_KEYS,
+  SELECTION_TOOLBAR_PRESETS,
+} from '../src/content-script/shell.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -19,9 +27,11 @@ describe('production bundle sharing invariants', () => {
     )
   })
 
-  it('packages shared.css next to shared.js', () => {
+  it('packages shared.css next to shared.js and emits content-script-ui assets', () => {
     const build = read('build.mjs')
     expect(build).toMatch(/src:\s*'build\/shared\.css',\s*dst:\s*'shared\.css'/)
+    expect(build).toMatch(/src:\s*'build\/content-script-ui\.css',\s*dst:\s*'content-script\.css'/)
+    expect(build).toMatch(/src:\s*'build\/content-script-ui\.js',\s*dst:\s*'content-script-ui\.js'/)
   })
 
   it('keeps KaTeX woff2 inlined for content-script CSS', () => {
@@ -36,16 +46,40 @@ describe('production bundle sharing invariants', () => {
     )
   })
 
-  it('injects shared.css in both manifests before content-script.css', () => {
+  it('keeps <all_urls> static content_scripts on the lightweight shell without shared JS or CSS', () => {
     for (const relative of ['src/manifest.json', 'src/manifest.v2.json']) {
       const manifest = JSON.parse(read(relative))
-      const css = manifest.content_scripts.find((entry) =>
+      const allUrlsEntry = manifest.content_scripts.find((entry) =>
         entry.js.includes('content-script.js'),
-      ).css
-      expect(css).toContain('shared.css')
-      expect(css).toContain('content-script.css')
-      expect(css.indexOf('shared.css')).toBeLessThan(css.indexOf('content-script.css'))
+      )
+      expect(allUrlsEntry?.js).toEqual(['content-script.js'])
+      expect(allUrlsEntry?.css).toBeUndefined()
     }
+    const buildSrc = read('build.mjs')
+    expect(buildSrc).toMatch(/'content-script':\s*\{[^}]*shell\.mjs[^}]*chunkLoading:\s*false/s)
+    expect(buildSrc).toMatch(/'content-script-ui':\s*\{[^}]*dependOn:\s*'shared'/s)
+  })
+
+  it('injects shared.css before content-script.css and shared.js before content-script-ui.js on demand', () => {
+    const injector = read('src/background/content-ui-injector.mjs')
+    expect(injector).toContain("['shared.css', 'content-script.css']")
+    expect(injector).toContain("['shared.js', 'content-script-ui.js']")
+  })
+
+  it('keeps BUILTIN_SITE_KEYS synchronized with site-adapters config keys for the thin shell', () => {
+    expect([...BUILTIN_SITE_KEYS].sort()).toEqual(Object.keys(siteAdapterConfig).sort())
+  })
+
+  it('keeps shell selection tool keys and presets synchronized with browser-assistant catalog', () => {
+    const catalogBuiltinKeys = listFunctions({}, { includeDisabled: true })
+      .filter((item) => item.legacyKey)
+      .map((item) => item.legacyKey)
+    expect([...ALL_BUILTIN_SELECTION_KEYS].sort()).toEqual(catalogBuiltinKeys.sort())
+
+    const expectedPresets = FUNCTION_PRESETS.filter((item) => item.id !== 'preset.selection').map(
+      ({ id, scope }) => ({ id, scope }),
+    )
+    expect(SELECTION_TOOLBAR_PRESETS).toEqual(expectedPresets)
   })
 
   it('keeps native paste opt-in dynamically registered and never injects or registers model-lock early URL script', () => {
@@ -67,21 +101,24 @@ describe('production bundle sharing invariants', () => {
     expect(read('build.mjs')).not.toContain('native-chatgpt-model-early')
   })
 
-  it('scopes ChatGPT and Grok proxy scripts to their own origins without double-injecting shared.js', () => {
+  it('does not statically inject chatgpt-proxy.js into ordinary chatgpt.com tabs and scopes grok-proxy to grok.com', () => {
     for (const relative of ['src/manifest.json', 'src/manifest.v2.json']) {
       const manifest = JSON.parse(read(relative))
       const chatgptEntry = manifest.content_scripts.find((entry) =>
         entry.js.includes('chatgpt-proxy.js'),
       )
       const grokEntry = manifest.content_scripts.find((entry) => entry.js.includes('grok-proxy.js'))
-      expect(chatgptEntry?.matches).toEqual(['https://chatgpt.com/*'])
-      expect(chatgptEntry?.js).toEqual(['chatgpt-proxy.js'])
+      expect(chatgptEntry).toBeUndefined()
       expect(grokEntry?.matches).toEqual(['https://grok.com/*'])
       expect(grokEntry?.js).toEqual(['grok-proxy.js'])
     }
+    expect(read('src/background/chatgpt-proxy-service.mjs')).toContain(
+      'registerChatgptProxyTabWatcher',
+    )
+    expect(read('src/background/index.mjs')).toContain('registerChatgptProxyTabWatcher()')
   })
 
-  it('proxy fallback injectors load only their self-contained domain-scoped proxy script', () => {
+  it('keeps proxy injectors self-contained and excludes protocol-probe collect.mjs from Babel helpers', () => {
     expect(read('src/background/chatgpt-proxy-service.mjs')).toMatch(
       /files:\s*\[['"]chatgpt-proxy\.js['"]\]/,
     )
@@ -91,6 +128,15 @@ describe('production bundle sharing invariants', () => {
     const buildSrc = read('build.mjs')
     expect(buildSrc).toMatch(/'chatgpt-proxy':\s*\{[^}]*chunkLoading:\s*false/s)
     expect(buildSrc).toMatch(/'grok-proxy':\s*\{[^}]*chunkLoading:\s*false/s)
+    expect(buildSrc).toContain('protocol-probe\\/collect\\.mjs')
+  })
+
+  it('keeps native-chatgpt-ui free of storage.mjs and youtube/reading context modules', () => {
+    const siteEntry = read('src/native-chatgpt/site-entry.mjs')
+    const draftEntry = read('src/native-chatgpt/draft-entry.mjs')
+    expect(siteEntry).not.toMatch(/from\s+['"][^'"]*config\/storage/)
+    expect(draftEntry).toContain('browser-assistant/input-context.mjs')
+    expect(draftEntry).not.toContain('browser-assistant/context.mjs')
   })
 
   it('does not re-export crop-text from the utils barrel', () => {

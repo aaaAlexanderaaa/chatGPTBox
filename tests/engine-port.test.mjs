@@ -2,8 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultConfig } from '../src/config/storage.mjs'
 import { createPortRunGuard } from '../src/services/wrappers.mjs'
 
-const state = vi.hoisted(() => ({ writes: 0, cancels: 0, release: null, held: false }))
-vi.mock('../src/engines/adapters.mjs', () => {
+const state = vi.hoisted(() => ({
+  writes: 0,
+  cancels: 0,
+  release: null,
+  held: false,
+  multiPreview: false,
+  useChannel: false,
+}))
+vi.mock('../src/engines/adapters.mjs', async () => {
+  const { createEngineExecutionChannel } = await import('../src/engines/execution-sink.mjs')
   const adapter = {
     describe: () => ({
       id: 'fourth',
@@ -19,6 +27,28 @@ vi.mock('../src/engines/adapters.mjs', () => {
     resolveModel: () => 'model',
     generate: async (_request, context) => {
       state.writes++
+      if (state.useChannel) {
+        const channel = createEngineExecutionChannel({
+          definition: adapter.describe(),
+          session: { modelName: 'fourth/model', conversationId: 'conv-ch-1' },
+          context,
+          nativeSessionReference: (s) =>
+            s.conversationId ? { session: { conversationId: s.conversationId }, head: 'h1' } : null,
+          outputFormat: () => 'markdown',
+        })
+        channel.emit({ accepted: true, session: { conversationId: 'conv-ch-1' } })
+        channel.emit({ answer: 'Chunk 1', done: false, session: null })
+        channel.emit({ answer: 'Chunk 1+2', done: false, session: { conversationId: 'conv-ch-1' } })
+        channel.emit({
+          answer: 'Chunk 1+2+3',
+          finalContent: 'Chunk 1+2+3',
+          done: true,
+          outcome: 'completed',
+          session: { conversationId: 'conv-ch-1' },
+        })
+        channel.dispose()
+        return channel.finalize()
+      }
       context.onCancel(() => {
         state.cancels++
         state.release?.()
@@ -36,6 +66,16 @@ vi.mock('../src/engines/adapters.mjs', () => {
         type: 'preview',
         output: { format: 'markdown', content: 'Preview only' },
       })
+      if (state.multiPreview) {
+        await context.report({
+          type: 'preview',
+          output: { format: 'markdown', content: 'Preview chunk 2' },
+        })
+        await context.report({
+          type: 'preview',
+          output: { format: 'markdown', content: 'Preview chunk 3' },
+        })
+      }
       if (state.held)
         await new Promise((resolve) => {
           state.release = resolve
@@ -87,7 +127,14 @@ function portFixture() {
 beforeEach(async () => {
   vi.resetModules()
   const Browser = (await import('webextension-polyfill')).default
-  Object.assign(state, { writes: 0, cancels: 0, release: null, held: false })
+  Object.assign(state, {
+    writes: 0,
+    cancels: 0,
+    release: null,
+    held: false,
+    multiPreview: false,
+    useChannel: false,
+  })
   const data = structuredClone(defaultConfig)
   vi.spyOn(Browser.storage.local, 'get').mockImplementation(async (query) =>
     typeof query === 'string'
@@ -182,5 +229,46 @@ describe('legacy UI Port → common runtime', () => {
     ])
     expect(await engineRuntime().read(runId, caller)).toMatchObject({ outcome: 'stopped' })
     expect(f.posts.some((packet) => packet.outcome === 'completed')).toBe(false)
+  })
+  it('omits unchanged session payloads on mid-stream preview packets so UI throttling applies', async () => {
+    state.multiPreview = true
+    const { executeWebEngineSession } = await import('../src/engines/browser-runtime.mjs')
+    const f = portFixture()
+    await executeWebEngineSession(
+      { modelName: 'fourth/model', question: 'Controlled material' },
+      f.guarded,
+      {},
+      caller,
+    )
+    const previews = f.posts.filter(
+      (packet) => packet.done === false && typeof packet.answer === 'string',
+    )
+    expect(previews.length).toBeGreaterThanOrEqual(2)
+    expect(previews.every((packet) => packet.session === null)).toBe(true)
+    const accepted = f.posts.find((packet) => packet.started && packet.accepted)
+    expect(typeof accepted?.session?.engineConversationRef).toBe('string')
+  })
+  it('never leaks duplicate { session } packets via onLegacyPacket during execution-channel streaming', async () => {
+    state.useChannel = true
+    const { executeWebEngineSession } = await import('../src/engines/browser-runtime.mjs')
+    const f = portFixture()
+    await executeWebEngineSession(
+      { modelName: 'fourth/model', question: 'Controlled material' },
+      f.guarded,
+      {},
+      caller,
+    )
+    const straySessionPackets = f.posts.filter(
+      (packet) =>
+        'session' in packet && !packet.started && !packet.done && typeof packet.answer !== 'string',
+    )
+    expect(straySessionPackets).toEqual([])
+    const previews = f.posts.filter(
+      (packet) => packet.done === false && typeof packet.answer === 'string',
+    )
+    expect(previews).toHaveLength(3)
+    expect(previews.every((packet) => packet.session === null)).toBe(true)
+    const settled = f.posts.find((packet) => packet.done === true)
+    expect(typeof settled?.session?.engineConversationRef).toBe('string')
   })
 })

@@ -15,7 +15,7 @@
 import Browser from 'webextension-polyfill'
 import { t } from 'i18next'
 import { CHATGPT_WEB_DEBUG_LOG_KEY } from '../config/limits.mjs'
-import { defaultConfig, getUserConfig, setUserConfig } from '../config/storage.mjs'
+import { defaultConfig, getUserConfig, setAccessToken, setUserConfig } from '../config/storage.mjs'
 import { normalizeExecutionSink } from '../engines/execution-sink.mjs'
 import { refreshChatGptWebModelList } from '../services/model-lists.mjs'
 import { createChatgptWebTurnRecovery } from '../services/clients/chatgpt-web/turn-recovery.mjs'
@@ -49,10 +49,15 @@ import { updateChatgptWebConversationTurnIndex } from '../services/clients/chatg
 import { ChatgptProxyControlAction, RuntimeMessage } from '../protocol/messages.mjs'
 
 const CHATGPT_WEB_DEBUG_LOG_LIMIT = 80
+const CHATGPT_PROXY_CONNECT_TIMEOUT_MS = 15000
 
-// requestId -> { uiPort, resolve, reject }. Owned here so the onConnect
-// proxy-response handler and sendChatgptProxyRequest share one table.
+// requestId -> { uiPort, resolve, reject, timer, connected, ... }. Owned here
+// so the onConnect proxy-response handler and sendChatgptProxyRequest share one table.
 const pendingChatgptProxyRequests = new Map()
+const inflightProxyInjections = new Map()
+let inflightProxyTabCreation = null
+let boundProxyWatcherTarget = null
+let accessTokenSyncGeneration = 0
 
 // sessionId -> { port, question, startedAt }. Owned here so the lock is
 // acquired/released through a single map regardless of caller.
@@ -142,8 +147,10 @@ async function discoverChatgptTab() {
 }
 
 async function waitForTabComplete(tabId, timeoutMs = 15000) {
+  const isBlankUrl = (url) => !url || url === 'about:blank'
   return new Promise((resolve) => {
     let settled = false
+    let removed = false
     let timer = null
 
     const finish = async () => {
@@ -152,17 +159,25 @@ async function waitForTabComplete(tabId, timeoutMs = 15000) {
       if (timer) clearTimeout(timer)
       Browser.tabs.onUpdated.removeListener(onUpdated)
       Browser.tabs.onRemoved.removeListener(onRemoved)
+      if (removed) {
+        resolve(null)
+        return
+      }
       const latestTab = await Browser.tabs.get(tabId).catch(() => null)
       resolve(latestTab)
     }
 
-    const onUpdated = (updatedTabId, info) => {
+    const onUpdated = (updatedTabId, info, tab) => {
       if (updatedTabId !== tabId) return
-      if (info.status === 'complete') void finish()
+      if (info.status === 'complete') {
+        const url = tab?.url || info.url || ''
+        if (!isBlankUrl(url)) void finish()
+      }
     }
 
     const onRemoved = (removedTabId) => {
       if (removedTabId !== tabId) return
+      removed = true
       void finish()
     }
 
@@ -173,35 +188,147 @@ async function waitForTabComplete(tabId, timeoutMs = 15000) {
     Browser.tabs.onUpdated.addListener(onUpdated)
     Browser.tabs.onRemoved.addListener(onRemoved)
 
-    // Resolve immediately if the tab was already complete before listeners attached.
+    // Resolve immediately if the tab was already complete on a real URL before listeners attached.
     Browser.tabs
       .get(tabId)
       .then((currentTab) => {
-        if (currentTab?.status === 'complete') void finish()
+        if (currentTab?.status === 'complete' && !isBlankUrl(currentTab.url)) void finish()
       })
       .catch(() => {
+        removed = true
         void finish()
       })
   })
 }
 
+function isOrdinaryChatgptAuthSyncUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl) return false
+  try {
+    const parsed = new URL(rawUrl)
+    if (parsed.protocol !== 'https:' || parsed.hostname !== 'chatgpt.com') return false
+    if (isDedicatedChatgptProxyTabUrl(rawUrl)) return false
+    if (parsed.pathname.startsWith('/auth/')) return false
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function syncChatgptAccessTokenFromBackgroundSession() {
+  if (typeof fetch !== 'function') return false
+  const generation = ++accessTokenSyncGeneration
+  try {
+    const resp = await fetch('https://chatgpt.com/api/auth/session', {
+      credentials: 'include',
+    })
+    if (!resp?.ok || generation !== accessTokenSyncGeneration) return false
+    const data = await resp.json().catch(() => ({}))
+    if (generation !== accessTokenSyncGeneration) return false
+    if (typeof data?.accessToken === 'string' && data.accessToken) {
+      const latestConfig = await getUserConfig().catch(() => defaultConfig)
+      if (generation !== accessTokenSyncGeneration) return false
+      if (data.accessToken !== (latestConfig.accessToken || '')) {
+        await setAccessToken(data.accessToken)
+        return true
+      }
+    }
+  } catch {
+    // Best-effort only; proxy tab handles Cloudflare-gated session fetches.
+  }
+  return false
+}
+
 export async function ensureChatgptProxyTab() {
   const discovered = await discoverChatgptTab()
   if (discovered?.id) {
-    await setUserConfig({ chatgptTabId: discovered.id })
+    const config = await getUserConfig().catch(() => defaultConfig)
+    if (config.chatgptTabId !== discovered.id) {
+      await setUserConfig({ chatgptTabId: discovered.id })
+    }
     return discovered
   }
 
-  const createdTab = await Browser.tabs.create({
-    url: `https://chatgpt.com/?${CHATGPT_PROXY_QUERY_PARAM}=${CHATGPT_PROXY_QUERY_VALUE}`,
-    active: false,
-  })
-  const readyTab = await waitForTabComplete(createdTab.id)
-  if (readyTab?.id && isDedicatedChatgptProxyTabUrl(readyTab.url)) {
-    await setUserConfig({ chatgptTabId: readyTab.id })
-    return readyTab
+  if (inflightProxyTabCreation) return inflightProxyTabCreation
+
+  inflightProxyTabCreation = (async () => {
+    const createdTab = await Browser.tabs.create({
+      url: `https://chatgpt.com/?${CHATGPT_PROXY_QUERY_PARAM}=${CHATGPT_PROXY_QUERY_VALUE}`,
+      active: false,
+    })
+    const readyTab = await waitForTabComplete(createdTab.id)
+    if (readyTab?.id && isDedicatedChatgptProxyTabUrl(readyTab.url)) {
+      const config = await getUserConfig().catch(() => defaultConfig)
+      if (config.chatgptTabId !== readyTab.id) {
+        await setUserConfig({ chatgptTabId: readyTab.id })
+      }
+      await injectContentScript(readyTab.id).catch(() => {})
+      return readyTab
+    }
+    if (!readyTab && createdTab?.id) {
+      const liveTab = await Browser.tabs.get(createdTab.id).catch(() => null)
+      if (liveTab?.id && isDedicatedChatgptProxyTabUrl(liveTab.url)) return liveTab
+    }
+    return null
+  })()
+
+  try {
+    return await inflightProxyTabCreation
+  } finally {
+    inflightProxyTabCreation = null
   }
-  return readyTab || createdTab || null
+}
+
+// Inject chatgpt-proxy.js only into dedicated ?chatgptbox_proxy=1 tabs when
+// they load or reload, keeping ordinary chatgpt.com browsing tabs free of the
+// ~1 MB proxy bundle and extra /api/auth/session traffic.
+// For ordinary chatgpt.com tabs, only refresh the cached accessToken via a
+// lightweight background fetch when no token is cached yet or on explicit
+// jump-back login redirects.
+export function registerChatgptProxyTabWatcher() {
+  const onUpdated = Browser.tabs?.onUpdated
+  if (typeof onUpdated?.addListener !== 'function') return
+  if (boundProxyWatcherTarget === onUpdated) return
+  boundProxyWatcherTarget = onUpdated
+  onUpdated.addListener((tabId, changeInfo, tab) => {
+    if (changeInfo?.status !== 'complete') return
+    if (isDedicatedChatgptProxyTabUrl(tab?.url)) {
+      void (async () => {
+        const config = await getUserConfig().catch(() => defaultConfig)
+        if (config.chatgptWebEnabled === false) return
+        let keepExistingTab = false
+        if (config.chatgptTabId && config.chatgptTabId !== tabId) {
+          const existingTab = await Browser.tabs.get(config.chatgptTabId).catch(() => null)
+          keepExistingTab = Boolean(
+            existingTab?.id && isDedicatedChatgptProxyTabUrl(existingTab.url),
+          )
+        }
+        if (!keepExistingTab && config.chatgptTabId !== tabId) {
+          await setUserConfig({ chatgptTabId: tabId }).catch(() => {})
+        }
+        await injectContentScript(tabId).catch(() => {})
+      })()
+      return
+    }
+    if (isOrdinaryChatgptAuthSyncUrl(tab?.url)) {
+      void (async () => {
+        const config = await getUserConfig().catch(() => defaultConfig)
+        if (config.chatgptWebEnabled === false) return
+        let isJumpBack = false
+        try {
+          isJumpBack = new URL(tab.url).searchParams.has('chatgptbox_notification')
+        } catch {
+          isJumpBack = false
+        }
+        if (config.accessToken && !isJumpBack) return
+        const synced = await syncChatgptAccessTokenFromBackgroundSession()
+        if (!synced && isJumpBack && !config.accessToken) {
+          // On Cloudflare-gated browsers (e.g. Brave), explicit jump-back login
+          // falls back to the dedicated proxy tab so the browser session can refresh the token.
+          void ensureChatgptProxyTab().catch(() => {})
+        }
+      })()
+    }
+  })
 }
 
 async function ensureChatgptProxyTabForControlRequest() {
@@ -219,16 +346,67 @@ async function ensureChatgptProxyTabForControlRequest() {
 // --- content-script injection ---------------------------------------------
 
 async function injectContentScript(tabId) {
-  if (Browser.scripting?.executeScript) {
-    await Browser.scripting.executeScript({
-      target: { tabId },
-      files: ['chatgpt-proxy.js'],
-    })
-    return
+  const existing = inflightProxyInjections.get(tabId)
+  if (existing) return existing
+
+  const work = (async () => {
+    // Re-check the live tab URL right before injecting so a tab that navigated
+    // away from ?chatgptbox_proxy=1 never receives the proxy bundle.
+    if (typeof Browser.tabs?.get === 'function') {
+      const latestTab = await Browser.tabs.get(tabId).catch(() => null)
+      if (latestTab?.url && !isDedicatedChatgptProxyTabUrl(latestTab.url)) {
+        throw new Error('Target tab is no longer a dedicated ChatGPT proxy tab')
+      }
+    }
+    const isMv2 = Browser.runtime?.getManifest?.()?.manifest_version === 2
+    if (!isMv2 && Browser.scripting?.executeScript) {
+      try {
+        await Browser.scripting.executeScript({
+          target: { tabId },
+          files: ['chatgpt-proxy.js'],
+        })
+        return
+      } catch (error) {
+        if (!Browser.tabs?.executeScript) throw error
+      }
+    }
+    if (Browser.tabs?.executeScript) {
+      await Browser.tabs.executeScript(tabId, { file: 'chatgpt-proxy.js' })
+    }
+  })()
+
+  inflightProxyInjections.set(tabId, work)
+  try {
+    return await work
+  } finally {
+    if (inflightProxyInjections.get(tabId) === work) {
+      inflightProxyInjections.delete(tabId)
+    }
   }
-  if (Browser.tabs?.executeScript) {
-    await Browser.tabs.executeScript(tabId, { file: 'chatgpt-proxy.js' })
-  }
+}
+
+function clearPendingChatgptProxyRequest(requestId) {
+  const entry = pendingChatgptProxyRequests.get(requestId)
+  if (entry?.timer) clearTimeout(entry.timer)
+  pendingChatgptProxyRequests.delete(requestId)
+  return entry
+}
+
+function buildMissingProxyScriptError() {
+  const failure = new Error(
+    'Content script could not be loaded in the ChatGPT tab. ' +
+      'Please make sure ChatGPTBox has permission to access chatgpt.com ' +
+      '(check the extensions icon or extension settings), then reload the tab and retry.',
+  )
+  failure.chatgptWebNotDispatched = true
+  return failure
+}
+
+function isPreDeliveryTabSendError(error) {
+  const message = error?.message || String(error || '')
+  return /no tab with id|tab was closed|could not establish connection|receiving end does not exist|frame .* was removed/i.test(
+    message,
+  )
 }
 
 // --- proxy request / control send -----------------------------------------
@@ -236,6 +414,8 @@ async function injectContentScript(tabId) {
 export async function sendChatgptProxyRequest(tabId, session, uiPort, deps = {}) {
   const requestId = crypto.randomUUID()
   const send = deps.sendMessage || ((id, message) => Browser.tabs.sendMessage(id, message))
+  const timeoutMs = deps.connectTimeoutMs ?? CHATGPT_PROXY_CONNECT_TIMEOUT_MS
+  const retryDelayMs = deps.retryDelayMs ?? 150
 
   if (isUiPortStopRequested(uiPort)) return
 
@@ -245,41 +425,75 @@ export async function sendChatgptProxyRequest(tabId, session, uiPort, deps = {})
       uiPort,
       resolve,
       reject,
+      timer: null,
+      connected: false,
       cancellation,
       cancelled: false,
       sent: false,
+      accepted: false,
       settled: false,
     }
 
     const settleResolve = () => {
       if (entry.settled) return
       entry.settled = true
+      if (entry.timer && !entry.cancelled) clearTimeout(entry.timer)
       resolve()
     }
 
     const settleReject = (error) => {
       if (entry.settled) return
       entry.settled = true
-      pendingChatgptProxyRequests.delete(requestId)
+      clearPendingChatgptProxyRequest(requestId)
       cancellation.dispose()
       reject(error)
     }
 
     cancellation.onCancel(() => {
       entry.cancelled = true
+      cancellation.dispose()
+      if (entry.timer) {
+        clearTimeout(entry.timer)
+        entry.timer = null
+      }
       if (entry.settled) return
       if (!entry.sent) {
-        pendingChatgptProxyRequests.delete(requestId)
-        cancellation.dispose()
+        clearPendingChatgptProxyRequest(requestId)
+      } else {
+        // Drop UI port reference and keep a bounded tombstone so a late
+        // proxy-response port connection still gets { stop: true } without leaking.
+        entry.uiPort = null
+        const graceMs =
+          Number.isFinite(timeoutMs) && timeoutMs > 0
+            ? timeoutMs
+            : CHATGPT_PROXY_CONNECT_TIMEOUT_MS
+        entry.timer = setTimeout(() => {
+          clearPendingChatgptProxyRequest(requestId)
+        }, graceMs)
       }
       settleResolve()
     })
+
+    if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
+      entry.timer = setTimeout(() => {
+        const current = pendingChatgptProxyRequests.get(requestId)
+        if (!current || current.connected || current.cancelled || current.settled) return
+        const provablyUnsent = !current.sent && !current.accepted
+        const timeoutErr = new Error(
+          provablyUnsent
+            ? 'ChatGPT proxy tab did not accept the request in time. Reload the proxy tab and retry.'
+            : 'ChatGPT proxy tab did not open the response stream in time. Inspect ChatGPT before retrying.',
+        )
+        if (provablyUnsent) timeoutErr.chatgptWebNotDispatched = true
+        settleReject(timeoutErr)
+      }, timeoutMs)
+    }
 
     pendingChatgptProxyRequests.set(requestId, entry)
 
     const doSend = () => {
       if (entry.cancelled || entry.settled || isUiPortStopRequested(uiPort))
-        return Promise.resolve()
+        return Promise.resolve({ ok: true, accepted: true })
       entry.sent = true
       return send(tabId, {
         type: RuntimeMessage.ChatgptProxyRequest,
@@ -287,34 +501,82 @@ export async function sendChatgptProxyRequest(tabId, session, uiPort, deps = {})
       })
     }
 
-    doSend().catch(async (firstErr) => {
-      if (entry.cancelled || entry.settled) return
-      if (/receiving end does not exist/i.test(firstErr?.message)) {
-        console.debug('[background] Content script not found, injecting into tab', tabId)
-        try {
-          await injectContentScript(tabId)
-          await new Promise((r) => setTimeout(r, 500))
-          if (entry.cancelled || entry.settled) return
-        } catch (retryErr) {
-          console.debug('[background] Retry after injection failed:', retryErr?.message)
-          const failure = new Error(
-            'Content script could not be loaded in the ChatGPT tab. ' +
-              'Please make sure ChatGPTBox has permission to access chatgpt.com ' +
-              '(check the extensions icon or extension settings), then reload the tab and retry.',
-          )
-          failure.chatgptWebNotDispatched = true
-          settleReject(failure)
+    const injectAndRetry = async () => {
+      // Attempt 1 was not delivered to chatgpt-proxy.js; mark unsent so a cancel
+      // during injection/backoff can release the pending entry immediately.
+      entry.sent = false
+      entry.accepted = false
+      console.debug('[background] ChatGPT proxy listener missing, injecting into tab', tabId)
+      try {
+        await injectContentScript(tabId)
+        if (retryDelayMs > 0) {
+          await new Promise((r) => setTimeout(r, retryDelayMs))
+        }
+        if (entry.cancelled || entry.settled || entry.connected) {
+          if (entry.cancelled && !entry.connected) {
+            clearPendingChatgptProxyRequest(requestId)
+            cancellation.dispose()
+          }
           return
         }
-        try {
-          await doSend()
-        } catch (error) {
-          settleReject(error)
-        }
+      } catch (retryErr) {
+        console.debug('[background] Retry after injection failed:', retryErr?.message)
+        settleReject(buildMissingProxyScriptError())
         return
       }
-      settleReject(firstErr)
-    })
+      try {
+        const retryResp = await doSend()
+        if (retryResp?.accepted === true) {
+          entry.accepted = true
+        }
+        if (
+          !entry.cancelled &&
+          !entry.settled &&
+          !entry.connected &&
+          (!deps.sendMessage || deps.requireAck === true) &&
+          retryResp?.accepted !== true
+        ) {
+          settleReject(buildMissingProxyScriptError())
+        }
+      } catch (error) {
+        if (!entry.accepted && !entry.connected && isPreDeliveryTabSendError(error)) {
+          error.chatgptWebNotDispatched = true
+        }
+        settleReject(error)
+      }
+    }
+
+    Promise.resolve()
+      .then(() => doSend())
+      .then(async (response) => {
+        if (response?.accepted === true) {
+          entry.accepted = true
+        }
+        if (entry.cancelled || entry.settled || entry.connected) return
+        // With content-script.js (shell.mjs) present on <all_urls>, tabs.sendMessage
+        // resolves to `undefined` when chatgpt-proxy.js has not been injected yet.
+        if (response?.accepted !== true && !deps.sendMessage) {
+          await injectAndRetry()
+        } else if (response?.accepted !== true && deps.sendMessage && response === undefined) {
+          // Allow custom test stubs that open the response port asynchronously
+          // without returning an ack, while still injecting when requested in tests
+          // that provide a spy on scripting.executeScript.
+          if (deps.requireAck === true) {
+            await injectAndRetry()
+          }
+        }
+      })
+      .catch(async (firstErr) => {
+        if (entry.cancelled || entry.settled || entry.connected) return
+        if (/receiving end does not exist/i.test(firstErr?.message)) {
+          await injectAndRetry()
+          return
+        }
+        if (!entry.accepted && !entry.connected && isPreDeliveryTabSendError(firstErr)) {
+          firstErr.chatgptWebNotDispatched = true
+        }
+        settleReject(firstErr)
+      })
   })
 }
 
@@ -324,6 +586,11 @@ async function sendChatgptProxyControlRequest(tabId, action, payload) {
       type: RuntimeMessage.ChatgptProxyControlRequest,
       data: { action, payload },
     })
+    if (response === undefined) {
+      const missingErr = new Error('No ChatGPT proxy listener responded')
+      missingErr.chatgptProxyMissingListener = true
+      throw missingErr
+    }
     if (!response?.ok) {
       throw new Error(response?.error || 'ChatGPT proxy control request failed')
     }
@@ -333,7 +600,10 @@ async function sendChatgptProxyControlRequest(tabId, action, payload) {
   try {
     return await doSend()
   } catch (firstErr) {
-    if (/receiving end does not exist/i.test(firstErr?.message)) {
+    if (
+      firstErr?.chatgptProxyMissingListener === true ||
+      /receiving end does not exist/i.test(firstErr?.message)
+    ) {
       console.debug(
         '[background] Content script not found for control request, injecting into tab',
         tabId,
@@ -341,13 +611,9 @@ async function sendChatgptProxyControlRequest(tabId, action, payload) {
       try {
         await injectContentScript(tabId)
       } catch (retryErr) {
-        throw new Error(
-          'Content script could not be loaded in the ChatGPT tab. ' +
-            'Please make sure ChatGPTBox has permission to access chatgpt.com ' +
-            '(check the extensions icon or extension settings), then reload the tab and retry.',
-        )
+        throw buildMissingProxyScriptError()
       }
-      await new Promise((r) => setTimeout(r, 500))
+      await new Promise((r) => setTimeout(r, 150))
       // Once injection succeeds, preserve the control request's real error.
       // Upload/processing failures do not indicate missing site permissions.
       return await doSend()
@@ -474,13 +740,14 @@ export async function refreshChatgptWebConversationWithFallback(payload = {}) {
 }
 
 export async function listChatgptWebModelsWithFallback() {
-  const accessToken = await getChatGptAccessToken()
   try {
-    return await refreshChatGptWebModelList({ accessToken })
+    const accessToken = await getChatGptAccessToken()
+    const models = await refreshChatGptWebModelList({ accessToken })
+    if (Array.isArray(models) && models.length > 0) return models
   } catch (error) {
-    if (!shouldFallbackToChatgptProxy(error)) throw error
-    return await executeChatgptWebControlRequestViaProxy(ChatgptProxyControlAction.ListModels, {})
+    if (!shouldFallbackToChatgptProxy(error) && error?.message !== 'CLOUDFLARE') throw error
   }
+  return await executeChatgptWebControlRequestViaProxy(ChatgptProxyControlAction.ListModels, {})
 }
 
 // --- conversation create / send (drive the provider runtime) --------------
@@ -501,12 +768,12 @@ export async function listChatgptWebProjectsViaProxy(payload) {
 export function handleProxyResponsePort(port) {
   if (!port.name.startsWith('chatgpt-proxy-response:')) return false
   const requestId = port.name.replace('chatgpt-proxy-response:', '')
-  const entry = pendingChatgptProxyRequests.get(requestId)
+  const entry = clearPendingChatgptProxyRequest(requestId)
   if (!entry) {
     port.disconnect()
     return true
   }
-  pendingChatgptProxyRequests.delete(requestId)
+  entry.connected = true
   entry.cancellation?.dispose()
   if (entry.cancelled) {
     try {

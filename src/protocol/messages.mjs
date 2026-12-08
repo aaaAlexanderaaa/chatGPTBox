@@ -128,6 +128,7 @@ export const RuntimeMessage = {
   // Cross-context helpers
   ChangeLang: 'CHANGE_LANG',
   RefreshMenu: 'REFRESH_MENU',
+  EnsureContentUi: 'ENSURE_CONTENT_UI',
 
   // Web-protocol fingerprint probe (settings Check now + tab collect)
   ProtocolProbeCollect: 'PROTOCOL_PROBE_COLLECT',

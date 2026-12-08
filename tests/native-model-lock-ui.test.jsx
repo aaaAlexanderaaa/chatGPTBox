@@ -191,4 +191,86 @@ describe('On-page Enhancement Dock & Model Lock popover lifecycle', () => {
     dom.window.dispatchEvent(new dom.window.PageTransitionEvent('pagehide', { persisted: true }))
     expect(dom.window.document.querySelector('[data-chatgptbox-native-dock]')).toBeNull()
   })
+
+  it('activates after SPA transition from custom GPT into /, keeps lock icon stable, and closes popover on leave', async () => {
+    const dom = new JSDOM(
+      `<!doctype html><html><body>
+        <main>
+          <form><textarea id="prompt-textarea"></textarea></form>
+        </main>
+      </body></html>`,
+      { url: 'https://chatgpt.com/g/g-custom-gpt', pretendToBeVisual: true },
+    )
+    cleanups.push(() => dom.window.close())
+
+    const listeners = new Set()
+    const browser = {
+      storage: {
+        onChanged: {
+          addListener: (fn) => listeners.add(fn),
+          removeListener: (fn) => listeners.delete(fn),
+        },
+      },
+    }
+    const stored = {
+      chatgptNativeModelLockEnabled: true,
+      chatgptNativeModelLockSource: 'follow',
+      modelName: 'chatgptweb/gpt-6-thinking',
+      chatgptWebThinkingEffort: 'xhigh',
+      chatgptWebAccountModels: ['gpt-6-thinking', 'gpt-6-2'],
+    }
+
+    const dispose = installNativeModelLockLifecycle({
+      doc: dom.window.document,
+      browser,
+      getConfig: async () => ({ ...stored }),
+      setConfig: vi.fn(),
+      t: (s) => s,
+      onOpenSettings: vi.fn(),
+    })
+    cleanups.push(dispose)
+
+    await Promise.resolve()
+    expect(dom.window.document.querySelector('[data-chatgptbox-native-dock]')).toBeNull()
+
+    // SPA navigation onto '/' renders the main chat composer + model picker -> dock appears & locks.
+    dom.window.history.pushState({}, '', '/')
+    dom.window.document.body.innerHTML = `
+      <header>
+        <button type="button" aria-haspopup="menu" aria-label="Model selector, current model is GPT-6 Thinking">GPT-6 Thinking</button>
+      </header>
+      <main>
+        <form>
+          <textarea id="prompt-textarea"></textarea>
+          <button type="button" class="__composer-pill" aria-haspopup="menu">Extra High</button>
+        </form>
+      </main>
+    `
+
+    await vi.waitFor(() => {
+      const trigger = dom.window.document.querySelector('[data-chatgptbox-model-lock-trigger]')
+      expect(trigger).not.toBeNull()
+      expect(trigger.dataset.status).toBe('locked')
+    })
+
+    // Repeated settled DOM noise must preserve the existing SVG icon node (no DOM churn).
+    const initialSvg = dom.window.document.querySelector('[data-chatgptbox-model-lock-trigger] svg')
+    const trigger = dom.window.document.querySelector('[data-chatgptbox-model-lock-trigger]')
+    trigger.click()
+    const popover = dom.window.document.querySelector('[data-chatgptbox-model-lock-popover]')
+    expect(popover.hidden).toBe(false)
+    expect(popover.textContent).toContain('GPT-6 Thinking')
+    expect(dom.window.document.querySelector('[data-chatgptbox-model-lock-trigger] svg')).toBe(
+      initialSvg,
+    )
+
+    // Navigating away via SPA closes the open popover and removes the dock cleanly.
+    dom.window.history.pushState({}, '', '/g/g-custom-gpt')
+    dom.window.document.body.innerHTML =
+      '<main><form><textarea id="prompt-textarea"></textarea></form></main>'
+    await vi.waitFor(() => {
+      expect(dom.window.document.querySelector('[data-chatgptbox-native-dock]')).toBeNull()
+      expect(popover.hidden).toBe(true)
+    })
+  })
 })
