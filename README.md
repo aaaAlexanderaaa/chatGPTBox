@@ -233,6 +233,8 @@ configuration exports and diagnostic captures private when they contain credenti
 
 ### Unreleased
 
+### v5.1.1
+
 - Reduced idle memory and CPU usage across everyday browsing tabs by splitting the `<all_urls>` content script into a lightweight, zero-CSS trigger shell (`content-script.js`) that injects the shared UI and stylesheets (`shared.js`, `content-script-ui.js`, `shared.css`, `content-script.css`) on demand only when you select text, invoke a menu/shortcut, click Rewrite draft, or visit an active site adapter.
 - Scoped `chatgpt-proxy.js` dynamically to dedicated `?chatgptbox_proxy=1` proxy tabs instead of ordinary `chatgpt.com` tabs, cutting idle proxy memory and redundant session traffic on regular chats. Hardened proxy-tab creation, injection deduplication, live-URL verification, bounded connect timeouts (preserving at-most-once write safety after acceptance), unauthorized token clearing, jump-back login recovery, and the Settings `Refresh models` flow (including proxy fallback and catalog preservation on empty refreshes).
 - Stabilized ChatGPT website enhancements (local paste checking, draft rewrite, and default model lock): fixed composer re-anchor loops when multiple enhancements coexist, prevented streaming answer DOM updates from waking idle composer observers, preserved controllers and dock theme watching across BFCache `pagehide`/`pageshow`, respected model-lock retry backoff and cross-project new-chat transitions, and kept `native-chatgpt-ui.js` free of heavy storage and reading modules.
