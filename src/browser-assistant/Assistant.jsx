@@ -16,7 +16,11 @@ import {
   prepareFunctionRun,
   functionWithRefinements,
 } from './functions.mjs'
-import { acquireReadingSnapshot, captureInput } from './context.mjs'
+import {
+  acquireReadingSnapshot,
+  acquireStructuredPageContext,
+  captureInput,
+} from './context.mjs'
 import { AssistantResult } from './Result.jsx'
 import {
   listFunctions,
@@ -31,6 +35,9 @@ import {
 } from '../utils/prompt-template-context.mjs'
 import { i18nReady } from '../_locales/i18n-react.mjs'
 import { RuntimeMessage } from '../protocol/messages.mjs'
+import { normalizeModelAnswer } from '../services/model-answer.mjs'
+import { evaluateOutboundRedaction } from '../services/outbound-redaction.mjs'
+import { useOutboundRedactionGuard } from './outbound-guard.jsx'
 
 export function BrowserAssistant({
   context: initialContext,
@@ -38,13 +45,14 @@ export function BrowserAssistant({
   siteEngine,
   onClose,
   functionId,
+  initialPrompt = '',
   autoRun = false,
 }) {
   const { t, i18n } = useTranslation()
   const [context, setContext] = useState(initialContext)
   const [config, setConfig] = useState(initialConfig)
   const [fn, setFn] = useState(() => {
-    return (
+    const base =
       findFunction(initialConfig, functionId, context) ||
       listFunctions(initialConfig, { context }).find(
         (item) =>
@@ -52,7 +60,10 @@ export function BrowserAssistant({
           item.scope === (context.input ? 'input' : context.selection ? 'selection' : 'page'),
       ) ||
       findFunction(initialConfig, 'preset.page-overview', context)
-    )
+    if (typeof initialPrompt === 'string' && initialPrompt.trim() && base) {
+      return { ...base, prompt: initialPrompt.trim(), customized: true }
+    }
+    return base
   })
   const displayFn = localizeFunction(fn, t)
   const [temporaryEngine, setTemporaryEngine] = useState('')
@@ -64,6 +75,17 @@ export function BrowserAssistant({
   const [busy, setBusy] = useState(false)
   const [refinements, setRefinements] = useState([])
   const [actualEngine, setActualEngine] = useState('')
+  const [pendingRedaction, setPendingRedaction] = useState(null)
+  const redactionCountersRef = useRef({})
+  const contextHostname = useMemo(() => {
+    try {
+      return context.url ? new URL(context.url).hostname : ''
+    } catch {
+      return ''
+    }
+  }, [context.url])
+  const { beforeSend: followupBeforeSend, banner: followupGuardBanner } =
+    useOutboundRedactionGuard({ hostname: contextHostname, skipInitial: true })
   const instructionRef = useRef(null)
   const dialogRef = useRef(null)
   const starting = useRef(false)
@@ -81,11 +103,16 @@ export function BrowserAssistant({
     let disposed = false
     let cached = snapshots.current.get(fn.scope)
     if (!cached || cached.context !== context) {
+      const maxChars = Number(config?.pageContextMaxChars) || 30000
       cached = {
         context,
-        promise: acquireReadingSnapshot(context, fn.scope, {
-          maxChars: Number(config?.pageContextMaxChars) || 30000,
-        }),
+        promise:
+          fn.scope === 'page'
+            ? acquireStructuredPageContext(context, {
+                maxChars,
+                customExtractors: config?.customContentExtractors || [],
+              })
+            : acquireReadingSnapshot(context, fn.scope, { maxChars }),
       }
       snapshots.current.set(fn.scope, cached)
     }
@@ -96,7 +123,7 @@ export function BrowserAssistant({
     return () => {
       disposed = true
     }
-  }, [readingKey, needsReading])
+  }, [readingKey, needsReading, fn.scope])
   const preview = useMemo(() => {
     try {
       if (needsReading) {
@@ -105,7 +132,10 @@ export function BrowserAssistant({
         const snapshot = reading.snapshot
         return {
           snapshot,
-          text: snapshot.blocks.map((item) => `[${item.ref}] ${item.text}`).join('\n\n'),
+          text:
+            fn.output !== 'annotations' && typeof snapshot.markdown === 'string' && snapshot.markdown
+              ? snapshot.markdown
+              : snapshot.blocks.map((item) => `[${item.ref}] ${item.text}`).join('\n\n'),
         }
       }
       return {
@@ -123,6 +153,7 @@ export function BrowserAssistant({
   const edit = (patch) => {
     setFn((prev) => ({ ...localizeFunction(prev, t), ...patch, customized: true }))
     setSaved(false)
+    setPendingRedaction(null)
   }
   const preparationKey = useMemo(() => ({}), [fn, preview, temporaryEngine, siteEngine, config])
   // Recompute on edits, then consume exactly this object on Run. No DOM reads at dispatch.
@@ -179,11 +210,33 @@ export function BrowserAssistant({
   }, [preparationKey])
   const readyRequest = request?.key === preparationKey ? request : null
   const hasExtras = !!readyRequest?.extras?.length
+  const launchPreparedRun = (prepared, latest, { overridePrompt, overrideEngine } = {}) => {
+    const finalEngine = overrideEngine || prepared.engine
+    const finalPrepared =
+      overridePrompt !== undefined || overrideEngine !== undefined
+        ? {
+            ...prepared,
+            prompt: overridePrompt !== undefined ? overridePrompt : prepared.prompt,
+            engine: finalEngine,
+          }
+        : prepared
+    setPendingRedaction(null)
+    setError('')
+    setBusy(true)
+    setSession(
+      initSession({ modelName: finalEngine, extraCustomModelName: latest.customModelName }),
+    )
+    setRun(finalPrepared)
+    setRefinements([])
+    setActualEngine(finalEngine)
+  }
+
   const start = async () => {
     if (starting.current || !readyRequest?.prepared) return
     starting.current = true
     setBusy(true)
     setError('')
+    setPendingRedaction(null)
     try {
       if (context.document.location.href !== context.url)
         throw new Error('The page changed. Open the assistant again.')
@@ -194,12 +247,34 @@ export function BrowserAssistant({
         throw new Error(
           'This engine is unavailable. Choose an enabled engine in Settings → Engines & API.',
         )
-      setSession(
-        initSession({ modelName: prepared.engine, extraCustomModelName: latest.customModelName }),
-      )
-      setRun(prepared)
-      setRefinements([])
-      setActualEngine(prepared.engine)
+      const hostname = (() => {
+        try {
+          return context.url ? new URL(context.url).hostname : ''
+        } catch {
+          return ''
+        }
+      })()
+      const check = evaluateOutboundRedaction(prepared.prompt, {
+        config: latest,
+        hostname,
+        engineSelection: prepared.engine,
+        counters: redactionCountersRef.current,
+      })
+      if (check.action === 'allow') {
+        launchPreparedRun(prepared, latest, { overridePrompt: check.text ?? prepared.prompt })
+      } else if (check.action === 'redacted') {
+        launchPreparedRun(prepared, latest, { overridePrompt: check.redactedText })
+      } else if (check.action === 'switch_local' && check.localFallbackEngine) {
+        launchPreparedRun(prepared, latest, { overrideEngine: check.localFallbackEngine })
+      } else if (check.action === 'block') {
+        throw new Error(
+          check.reason ||
+            'Outbound redaction blocked this request. Configure a local model or redact sensitive items.',
+        )
+      } else {
+        setPendingRedaction({ prepared, latest, check })
+        setBusy(false)
+      }
     } catch (error) {
       setError(error.message)
       setBusy(false)
@@ -340,6 +415,8 @@ export function BrowserAssistant({
                 selection=""
                 notClampSize={true}
                 disconnectOnUnmount={true}
+                beforeSend={followupBeforeSend}
+                topBanner={followupGuardBanner}
                 onUpdate={(_port, currentSession, items) => {
                   setActualEngine(getSelectionString(currentSession))
                   // The initial material is not rendered as a question item.
@@ -370,6 +447,20 @@ export function BrowserAssistant({
                             outcome={item.outcome || 'completed'}
                             resultId={`${run.id}-${index}`}
                           />
+                        ) : run.fn.output === 'replacement' &&
+                          !item.isLoading &&
+                          item.content &&
+                          normalizeModelAnswer(item.content).text.trim() ? (
+                          <div key={`${run.id}-streaming`} className="box-assistant-result">
+                            <p className="box-assistant-note" role="status">
+                              {t('Streaming rewrite preview...')}
+                            </p>
+                            <div className="box-diff-surface">
+                              <pre className="box-diff-pre">
+                                {normalizeModelAnswer(item.content).text}
+                              </pre>
+                            </div>
+                          </div>
                         ) : (
                           <p key={`${run.id}-pending`} className="box-assistant-note" role="status">
                             {t(
@@ -571,6 +662,55 @@ export function BrowserAssistant({
                 ))}
               </div>
             )}
+            {pendingRedaction && (
+              <div className="box-assistant-note" role="alert">
+                <p>
+                  {t('Sensitive content detected ({{count}} match(es)) before sending.', {
+                    count: pendingRedaction.check.matches?.length || 0,
+                  })}
+                </p>
+                <div className="box-assistant-actions">
+                  {pendingRedaction.check.redactedText && (
+                    <button
+                      type="button"
+                      className="is-primary"
+                      onClick={() =>
+                        launchPreparedRun(pendingRedaction.prepared, pendingRedaction.latest, {
+                          overridePrompt: pendingRedaction.check.redactedText,
+                        })
+                      }
+                    >
+                      {t('Redact & Send')}
+                    </button>
+                  )}
+                  {pendingRedaction.check.localFallbackEngine && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        launchPreparedRun(pendingRedaction.prepared, pendingRedaction.latest, {
+                          overrideEngine: pendingRedaction.check.localFallbackEngine,
+                        })
+                      }
+                    >
+                      {t('Use local model')}
+                    </button>
+                  )}
+                  {!pendingRedaction.check.hasSecrets && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        launchPreparedRun(pendingRedaction.prepared, pendingRedaction.latest)
+                      }
+                    >
+                      {t('Send original')}
+                    </button>
+                  )}
+                  <button type="button" onClick={() => setPendingRedaction(null)}>
+                    {t('Cancel')}
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="box-assistant-actions box-assistant-primary-actions">
               <button
                 className="is-primary"
@@ -638,5 +778,6 @@ BrowserAssistant.propTypes = {
   siteEngine: PropTypes.string,
   onClose: PropTypes.func.isRequired,
   functionId: PropTypes.string,
+  initialPrompt: PropTypes.string,
   autoRun: PropTypes.bool,
 }

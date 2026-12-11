@@ -304,6 +304,8 @@ export async function executeWebEngineSession(session, port, config, suppliedCal
       }
       const projected = {
         ...latestSession,
+        // Upload pointers belong strictly to the turn that uploaded them.
+        chatgptWebImagePointers: null,
         engineRunId: runId,
       }
       const nextSessionKey = sessionProjectionKey(projected)

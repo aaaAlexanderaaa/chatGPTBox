@@ -4,7 +4,7 @@ import Browser from 'webextension-polyfill'
 import InputBox from '../InputBox'
 import ConversationItem from '../ConversationItem'
 import { isFirefox, isMobile } from '../../utils'
-import { Search } from 'lucide-react'
+import { Search, ArrowDown } from 'lucide-react'
 import { useClampWindowSize } from '../../hooks/use-clamp-window-size'
 import { getUserConfig } from '../../config/storage.mjs'
 import { visibleApiModesForConfig } from '../../config/engine-options.mjs'
@@ -98,6 +98,8 @@ function ConversationCard(props) {
   const buildRetry = runtimeActions.buildRetry
   const windowSize = useClampWindowSize([750, 1500], [250, 1100])
   const bodyRef = useRef(null)
+  const userScrolledUpRef = useRef(false)
+  const [showJumpToBottom, setShowJumpToBottom] = useState(false)
   const [completeDraggable, setCompleteDraggable] = useState(false)
   const [apiModes, setApiModes] = useState([])
   const [dshDecisions, setDshDecisions] = useState([])
@@ -252,17 +254,51 @@ function ConversationCard(props) {
   }, [port, session, conversationItemData, needsDshWorkspace])
 
   useEffect(() => {
-    const { offsetHeight, scrollHeight, scrollTop } = bodyRef.current
-    if (
-      config.lockWhenAnswer &&
-      scrollHeight <= scrollTop + offsetHeight + config.answerScrollMargin
-    ) {
-      bodyRef.current.scrollTo({
+    const el = bodyRef.current
+    if (!el) return
+    const { offsetHeight, scrollHeight, scrollTop } = el
+    const distanceFromBottom = scrollHeight - scrollTop - offsetHeight
+    if (!userScrolledUpRef.current && config.lockWhenAnswer) {
+      el.scrollTo({
         top: scrollHeight,
         behavior: 'instant',
       })
+    } else if (distanceFromBottom > 48) {
+      setShowJumpToBottom(true)
     }
   }, [conversationItemData])
+
+  const handleBodyScroll = () => {
+    const el = bodyRef.current
+    if (!el) return
+    const distance = el.scrollHeight - el.scrollTop - el.offsetHeight
+    if (distance <= 24) {
+      userScrolledUpRef.current = false
+      setShowJumpToBottom(false)
+    } else if (distance > 48) {
+      userScrolledUpRef.current = true
+      setShowJumpToBottom(true)
+    }
+  }
+
+  const handleBodyWheel = (e) => {
+    if (e.deltaY < 0) {
+      userScrolledUpRef.current = true
+      const el = bodyRef.current
+      if (el && el.scrollHeight - el.scrollTop - el.offsetHeight > 24) {
+        setShowJumpToBottom(true)
+      }
+    }
+  }
+
+  const jumpToBottomSmooth = () => {
+    userScrolledUpRef.current = false
+    setShowJumpToBottom(false)
+    bodyRef.current?.scrollTo({
+      top: bodyRef.current.scrollHeight,
+      behavior: 'smooth',
+    })
+  }
 
   useEffect(() => {
     // Restore any saved ChatGPT Web state before the first request so a remount
@@ -287,9 +323,53 @@ function ConversationCard(props) {
         : Promise.resolve(session)
       ).catch(() => session)
       if (cancelled || dispatchGeneration !== initialDispatchGeneration.current) return
+      const baseSession =
+        restoredSession && typeof restoredSession === 'object' ? restoredSession : session
+      let finalQuestion = props.question
+      let displayQuestion = props.question
+      let finalAttachments = Array.isArray(baseSession.attachments) ? baseSession.attachments : []
+      let targetSession = baseSession
+      let outboundConversationRecords = null
+      if (typeof props.beforeSend === 'function') {
+        const decision = await props.beforeSend({
+          question: props.question,
+          attachments: finalAttachments,
+          session: baseSession,
+          isInitial: true,
+        })
+        if (cancelled || dispatchGeneration !== initialDispatchGeneration.current) return
+        if (!decision || decision.cancel) {
+          sentInitialQuestion.current = props.question
+          if (decision?.reason) {
+            dispatchInbound({ error: decision.reason })
+          } else {
+            setConversationItemData([])
+            setIsReady(true)
+          }
+          return
+        }
+        if (typeof decision.question === 'string') finalQuestion = decision.question
+        if (typeof decision.displayQuestion === 'string') displayQuestion = decision.displayQuestion
+        if (Array.isArray(decision.attachments)) finalAttachments = decision.attachments
+        if (Array.isArray(decision.outboundConversationRecords)) {
+          outboundConversationRecords = decision.outboundConversationRecords
+        }
+        if (
+          decision.engineSelection &&
+          decision.engineSelection !== getSelectionString(baseSession)
+        ) {
+          targetSession = {
+            ...switchSessionEngine(baseSession, decision.engineSelection),
+            aiName: engineSelectionLabel(decision.engineSelection, t),
+          }
+        }
+      }
       const newSession = {
-        ...(restoredSession && typeof restoredSession === 'object' ? restoredSession : session),
-        question: props.question,
+        ...targetSession,
+        question: finalQuestion,
+        ...(displayQuestion !== finalQuestion ? { displayQuestion } : {}),
+        attachments: finalAttachments,
+        outboundConversationRecords,
         isRetry: false,
         retryReplacement: null,
         updatedAt: new Date().toISOString(),
@@ -575,11 +655,50 @@ function ConversationCard(props) {
     }
   }, [port, dispatchInbound, setSession])
 
-  const getRetryFn = (s) => buildRetry(s, postMessage)
+  const getRetryFn = (s) => {
+    const runRetry = buildRetry(s, postMessage)
+    if (typeof props.beforeSend !== 'function') return runRetry
+    return async () => {
+      const decision = await props.beforeSend({
+        question: s.question || '',
+        attachments: Array.isArray(s.attachments) ? s.attachments : [],
+        session: s,
+        isRetry: true,
+      })
+      if (!decision || decision.cancel) return false
+      let targetSession = s
+      if (decision.engineSelection && decision.engineSelection !== getSelectionString(s)) {
+        targetSession = {
+          ...switchSessionEngine(s, decision.engineSelection),
+          aiName: engineSelectionLabel(decision.engineSelection, t),
+        }
+      }
+      const nextSession = {
+        ...targetSession,
+        question: typeof decision.question === 'string' ? decision.question : targetSession.question,
+        ...(typeof decision.displayQuestion === 'string'
+          ? { displayQuestion: decision.displayQuestion }
+          : {}),
+        ...(Array.isArray(decision.attachments) ? { attachments: decision.attachments } : {}),
+        outboundConversationRecords: Array.isArray(decision.outboundConversationRecords)
+          ? decision.outboundConversationRecords
+          : null,
+      }
+      return buildRetry(nextSession, postMessage)()
+    }
+  }
 
   const retryFn = useMemo(
     () => (props.readOnly || isUsingGeminiWebModel(session) ? null : getRetryFn(session)),
-    [session, props.readOnly, props.persistedSession, props.question, port, buildRetry],
+    [
+      session,
+      props.readOnly,
+      props.persistedSession,
+      props.question,
+      props.beforeSend,
+      port,
+      buildRetry,
+    ],
   )
 
   const showMemoryNote = (nextModelName) => {
@@ -640,9 +759,10 @@ function ConversationCard(props) {
         config.autoRegenAfterSwitchModel &&
         conversationItemData.length > 0 &&
         !isUsingGeminiWebModel(newSession)
-      )
-        getRetryFn(newSession)()
-      else setSession(newSession)
+      ) {
+        setSession(newSession)
+        void getRetryFn(newSession)()
+      } else setSession(newSession)
     },
     [
       config.autoRegenAfterSwitchModel,
@@ -768,23 +888,34 @@ function ConversationCard(props) {
         onSelectModel={applyModelSelection}
         onClearConversation={handleClearConversation}
         onStoreToPanel={handleStoreToPanel}
-        onJumpToBottom={() => {
-          bodyRef.current.scrollTo({
-            top: bodyRef.current.scrollHeight,
-            behavior: 'smooth',
-          })
-        }}
+        onJumpToBottom={jumpToBottomSmooth}
       />
       <hr />
+      {props.topBanner}
       <div
-        ref={bodyRef}
-        className="markdown-body"
-        style={
-          props.notClampSize || props.draggable
-            ? { flexGrow: 1, overflow: 'auto' }
-            : { maxHeight: windowSize[1] * 0.55 + 'px', resize: 'vertical', overflow: 'auto' }
-        }
+        style={{
+          position: 'relative',
+          display: 'flex',
+          flexDirection: 'column',
+          flexGrow: props.notClampSize || props.draggable ? 1 : 0,
+          minHeight: 0,
+        }}
       >
+        <div
+          ref={bodyRef}
+          onScroll={handleBodyScroll}
+          onWheel={handleBodyWheel}
+          className="markdown-body"
+          style={
+            props.notClampSize || props.draggable
+              ? { flexGrow: 1, overflow: 'auto' }
+              : {
+                  maxHeight: windowSize[1] * 0.55 + 'px',
+                  resize: 'vertical',
+                  overflow: 'auto',
+                }
+          }
+        >
         {(needsDshWorkspace && !session.conversationRecords.length ? [] : conversationItemData).map(
           (data, idx) =>
             props.renderAnswer?.(data, idx) || (
@@ -799,7 +930,11 @@ function ConversationCard(props) {
                   </p>
                 )}
                 <ConversationItem
-                  content={data.content}
+                  content={
+                    data.type === 'answer' && typeof props.transformDisplayAnswer === 'function'
+                      ? props.transformDisplayAnswer(data.content)
+                      : data.content
+                  }
                   type={data.type}
                   descName={data.type === 'answer' && session.aiName}
                   onRetry={idx === conversationItemData.length - 1 ? retryFn : null}
@@ -812,6 +947,41 @@ function ConversationCard(props) {
                 />
               </div>
             ),
+        )}
+        </div>
+        {showJumpToBottom && (
+          <div
+            style={{
+              position: 'absolute',
+              left: '50%',
+              bottom: '10px',
+              transform: 'translateX(-50%)',
+              pointerEvents: 'none',
+              zIndex: 4,
+            }}
+          >
+            <button
+              type="button"
+              onClick={jumpToBottomSmooth}
+              style={{
+                pointerEvents: 'auto',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                padding: '4px 10px',
+                borderRadius: '999px',
+                border: '1px solid var(--border, #d7e0ea)',
+                background: 'var(--card, #ffffff)',
+                color: 'var(--foreground, #1c2024)',
+                boxShadow: '0 4px 12px rgba(15, 23, 42, 0.14)',
+                fontSize: '11.5px',
+                cursor: 'pointer',
+              }}
+            >
+              <ArrowDown size={12} />
+              {t('Jump to bottom')}
+            </button>
+          </div>
         )}
       </div>
       {props.waitForTrigger && !triggered ? (
@@ -925,6 +1095,8 @@ function ConversationCard(props) {
               readOnly={props.readOnly}
               draftFlushRef={props.draftFlushRef}
               draftKey={props.draftKey}
+              autoFocus={props.autoFocus ?? Boolean(props.pageMode)}
+              enableImagePaste={props.enableImagePaste ?? Boolean(props.pageMode)}
               stopLabel={isUsingDshHarnessModel(session) ? 'Stop agent session' : 'Stop'}
               stopPlaceholder={
                 isUsingDshHarnessModel(session)
@@ -933,8 +1105,44 @@ function ConversationCard(props) {
               }
               enabled={isReady}
               postMessage={postMessage}
-              onSubmit={async (question) => {
-                const newQuestion = new ConversationItemData('question', question)
+              onSubmit={async (question, submittedAttachments = []) => {
+                let finalQuestion = question
+                let displayQuestion = question
+                let finalAttachments = submittedAttachments
+                let targetSession = session
+                let outboundConversationRecords = null
+                if (typeof props.beforeSend === 'function') {
+                  const decision = await props.beforeSend({
+                    question,
+                    attachments: submittedAttachments,
+                    session,
+                  })
+                  if (!decision || decision.cancel) return false
+                  if (typeof decision.question === 'string') finalQuestion = decision.question
+                  if (typeof decision.displayQuestion === 'string')
+                    displayQuestion = decision.displayQuestion
+                  if (Array.isArray(decision.attachments)) finalAttachments = decision.attachments
+                  if (Array.isArray(decision.outboundConversationRecords)) {
+                    outboundConversationRecords = decision.outboundConversationRecords
+                  }
+                  if (
+                    decision.engineSelection &&
+                    decision.engineSelection !== getSelectionString(session)
+                  ) {
+                    targetSession = {
+                      ...switchSessionEngine(session, decision.engineSelection),
+                      aiName: engineSelectionLabel(decision.engineSelection, t),
+                    }
+                  }
+                  if (decision.sourceUrl && !targetSession.sourceUrl) {
+                    targetSession = {
+                      ...targetSession,
+                      sourceUrl: decision.sourceUrl,
+                      sourceTitle: decision.sourceTitle || targetSession.sourceTitle || '',
+                    }
+                  }
+                }
+                const newQuestion = new ConversationItemData('question', displayQuestion)
                 const newAnswer = new ConversationItemData(
                   'answer',
                   `<p class="gpt-loading">${t('Waiting for response...')}</p>`,
@@ -944,7 +1152,16 @@ function ConversationCard(props) {
                 setConversationItemData([...conversationItemData, newQuestion, newAnswer])
                 setIsReady(false)
 
-                const newSession = { ...session, question, isRetry: false, retryReplacement: null }
+                const newSession = {
+                  ...targetSession,
+                  chatgptWebImagePointers: null,
+                  outboundConversationRecords,
+                  question: finalQuestion,
+                  displayQuestion,
+                  attachments: finalAttachments,
+                  isRetry: false,
+                  retryReplacement: null,
+                }
                 setSession(newSession)
                 try {
                   if ((await postMessage({ session: newSession })) === false) return false
@@ -952,6 +1169,8 @@ function ConversationCard(props) {
                   dispatchInbound({ error: e.message || String(e) })
                   return false
                 }
+                userScrolledUpRef.current = false
+                setShowJumpToBottom(false)
                 bodyRef.current.scrollTo({
                   top: bodyRef.current.scrollHeight,
                   behavior: 'instant',
@@ -986,6 +1205,11 @@ ConversationCard.propTypes = {
   readOnly: PropTypes.bool,
   draftFlushRef: PropTypes.shape({ current: PropTypes.any }),
   persistedSession: PropTypes.bool,
+  autoFocus: PropTypes.bool,
+  enableImagePaste: PropTypes.bool,
+  beforeSend: PropTypes.func,
+  topBanner: PropTypes.node,
+  transformDisplayAnswer: PropTypes.func,
 }
 
 export default memo(ConversationCard)

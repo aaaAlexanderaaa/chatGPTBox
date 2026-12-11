@@ -2,6 +2,7 @@ import Browser from 'webextension-polyfill'
 import { initSession } from './init-session.mjs'
 import { getUserConfig } from '../config/index.mjs'
 import { RuntimeMessage } from '../protocol/messages.mjs'
+import { normalizeSourceUrl } from './assistant-tasks.mjs'
 
 export const initDefaultSession = async () => {
   const config = await getUserConfig()
@@ -45,9 +46,32 @@ function assertBindingTransition(previous, next) {
   error.code = 'SESSION_BINDING_CHANGED'
   throw error
 }
+function sanitizeSessionForStorage(session) {
+  if (!session || typeof session !== 'object') return session
+  const hasTransient =
+    'outboundConversationRecords' in session ||
+    'chatgptWebImagePointers' in session ||
+    (Array.isArray(session.attachments) && session.attachments.length > 0)
+  if (!hasTransient) return session
+  const next = { ...session }
+  delete next.outboundConversationRecords
+  delete next.chatgptWebImagePointers
+  // Never persist multi-MB base64 image payloads inside storage.local['sessions'].
+  if (Array.isArray(next.attachments) && next.attachments.length > 0) {
+    next.attachments = next.attachments.map((item) => ({
+      type: item?.type || 'image',
+      name: item?.name || 'image',
+      mimeType: item?.mimeType || '',
+      width: item?.width || null,
+      height: item?.height || null,
+    }))
+  }
+  return next
+}
+
 async function createSessionImpl(session) {
   const currentSessions = await ensureSessionsImpl()
-  const next = session || (await initDefaultSession())
+  const next = sanitizeSessionForStorage(session || (await initDefaultSession()))
   const index = currentSessions.findIndex((item) => item.sessionId === next.sessionId)
   if (index >= 0) {
     assertBindingTransition(currentSessions[index], next)
@@ -66,8 +90,9 @@ async function updateSessionImpl(session) {
     error.code = 'SESSION_NOT_FOUND'
     throw error
   }
-  assertBindingTransition(sessions[index], session)
-  sessions[index] = { ...session, updatedAt: new Date().toISOString() }
+  const sanitized = sanitizeSessionForStorage(session)
+  assertBindingTransition(sessions[index], sanitized)
+  sessions[index] = { ...sanitized, updatedAt: new Date().toISOString() }
   await Browser.storage.local.set({ sessions })
   return sessions
 }
@@ -143,4 +168,14 @@ export const getSession = async (sessionId) => {
     session: currentSessions.find((session) => session.sessionId === sessionId),
     currentSessions,
   }
+}
+
+export async function querySessionsByUrl(rawUrl) {
+  const target = normalizeSourceUrl(rawUrl)
+  if (!target) return []
+  const sessions = await readSessions()
+  return sessions.filter((item) => {
+    const candidate = normalizeSourceUrl(item?.sourceUrl)
+    return candidate && candidate === target
+  })
 }

@@ -10,6 +10,8 @@
    IMPORTANT: all:initial must come BEFORE CSS variable definitions
    ============================================ */
 
+:host,
+[data-chatgptbox-shadow-mount],
 .chatgptbox-container,
 #chatgptbox-container,
 .chatgptbox-selection-window,
@@ -36,6 +38,9 @@
   --accent-foreground: #0058b0;
   --destructive: #ce2c31;
   --destructive-foreground: #ffffff;
+  --status-ok: #18794e;
+  --status-warn: #9a4a00;
+  --status-danger: #ce2c31;
   --border: #d7e0ea;
   --input: #ffffff;
   --ring: #0071e3;
@@ -65,6 +70,9 @@
   color: var(--foreground);
 }
 
+:host([data-theme='dark']),
+[data-theme='dark'] [data-chatgptbox-shadow-mount],
+[data-chatgptbox-shadow-mount][data-theme='dark'],
 [data-theme='dark'] .chatgptbox-container,
 [data-theme='dark'] #chatgptbox-container,
 [data-theme='dark'] .chatgptbox-selection-window,
@@ -91,6 +99,9 @@
   --accent-foreground: #8cc4ff;
   --destructive: #e5484d;
   --destructive-foreground: #ffffff;
+  --status-ok: #4cc38a;
+  --status-warn: #ffb224;
+  --status-danger: #ff6369;
   --border: #2c313a;
   --input: #1e2128;
   --ring: #3b9eff;

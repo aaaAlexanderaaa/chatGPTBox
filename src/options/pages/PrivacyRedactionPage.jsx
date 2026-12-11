@@ -16,11 +16,18 @@ import {
 } from 'lucide-react'
 import { RuntimeMessage } from '../../protocol/messages.mjs'
 import {
+  OUTBOUND_REDACTION_MODES,
+  PRESET_REDACTION_SITES,
   REDACTION_BUILTIN_DEFAULTS,
+  normalizeDomainHost,
+  normalizeDomainList,
   normalizeNativePasteBuiltins,
   normalizeNativePasteRichTextPolicy,
   normalizeNativePasteScanLimit,
+  normalizeOutboundRedactionMode,
 } from '../../config/native-chatgpt.mjs'
+import { buildEngineOptions } from '../../config/engine-options.mjs'
+import { isLocalEngineSelection } from '../../services/outbound-redaction.mjs'
 import { CONFIG_LIMITS } from '../../config/limits.mjs'
 import {
   BUILTIN_DETECTORS,
@@ -127,6 +134,40 @@ export function PrivacyRedactionPage({
   const [toggleNotice, setToggleNotice] = useState('')
   const [activeTab, setActiveTab] = useState('glossary')
   const [expandedPacks, setExpandedPacks] = useState({})
+  const [newSiteHost, setNewSiteHost] = useState('')
+  const [siteSaving, setSiteSaving] = useState(false)
+  const [siteNotice, setSiteNotice] = useState('')
+  const protectedSites = useMemo(
+    () => normalizeDomainList(config.redactionEnabledSites || []),
+    [config.redactionEnabledSites],
+  )
+  const outboundMode = normalizeOutboundRedactionMode(config.outboundRedactionMode)
+  const localEngineOptions = useMemo(
+    () =>
+      buildEngineOptions(config, t).filter((opt) => isLocalEngineSelection(opt.value, config)),
+    [config, t],
+  )
+  const updateProtectedSites = async (nextSites) => {
+    if (!chromium || siteSaving) return
+    const normalized = normalizeDomainList(nextSites)
+    setSiteSaving(true)
+    setSiteNotice('')
+    try {
+      const res = await Browser.runtime.sendMessage({
+        type: RuntimeMessage.SetRedactionEnabledSites,
+        data: { sites: normalized },
+      })
+      setSiteNotice(
+        res?.reloadRequired
+          ? t('Saved. Refresh matching tabs so paste checking activates on those pages.')
+          : t('Saved.'),
+      )
+    } catch (error) {
+      setSiteNotice(error?.message || t('Could not register paste checking for these sites.'))
+    } finally {
+      setSiteSaving(false)
+    }
+  }
 
   useEffect(() => {
     if (expandedSection === 'bulk') setActiveTab('bulk')
@@ -485,12 +526,20 @@ export function PrivacyRedactionPage({
           <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/60 px-2.5 py-0.5 text-foreground">
             <span
               className={`w-1.5 h-1.5 rounded-full ${
-                config.chatgptNativePasteEnabled && chromium
+                (config.chatgptNativePasteEnabled || protectedSites.length > 0) && chromium
                   ? 'bg-emerald-500'
                   : 'bg-muted-foreground/50'
               }`}
             />
-            {t('Scope: chatgpt.com (Main & Projects)')}
+            {protectedSites.length > 0
+              ? config.chatgptNativePasteEnabled
+                ? t('Scope: chatgpt.com + {{count}} more site(s)', {
+                    count: protectedSites.length,
+                  })
+                : t('Scope: {{count}} protected site(s)', {
+                    count: protectedSites.length,
+                  })
+              : t('Scope: chatgpt.com (Main & Projects)')}
           </span>
           <span className="rounded-full border border-border bg-secondary/40 px-2.5 py-0.5 text-muted-foreground tabular-nums">
             {t('{{count}}/{{total}} built-in detectors', {
@@ -517,6 +566,169 @@ export function PrivacyRedactionPage({
             {t(toggleNotice)}
           </p>
         )}
+      </div>
+
+      {/* All-Site Paste Protection & Outbound Redaction Policy */}
+      <div className="settings-card space-y-4" id="all-site-redaction">
+        <div>
+          <h3 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+            {t('All-Site Paste Protection & Outbound Policy')}
+          </h3>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            {t(
+              'Extend local paste redaction to other AI websites and guard prompts sent through ChatGPTBox surfaces.',
+            )}
+          </p>
+        </div>
+
+        {chromium ? (
+          <div className="space-y-2">
+            <div className="text-xs font-medium text-foreground">{t('Protected AI websites')}</div>
+            <div className="flex flex-wrap gap-1.5">
+              {PRESET_REDACTION_SITES.filter((item) => item.host !== 'chatgpt.com').map((item) => {
+                const active = protectedSites.includes(item.host)
+                return (
+                  <button
+                    key={item.host}
+                    type="button"
+                    disabled={siteSaving}
+                    onClick={() =>
+                      void updateProtectedSites(
+                        active
+                          ? protectedSites.filter((h) => h !== item.host)
+                          : [...protectedSites, item.host],
+                      )
+                    }
+                    className={`px-2.5 py-1 rounded-full text-xs border transition-colors ${
+                      active
+                        ? 'bg-primary/15 border-primary/40 text-primary font-medium'
+                        : 'bg-secondary/50 border-border text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {active ? '✓ ' : '+ '}
+                    {item.label} ({item.host})
+                  </button>
+                )
+              })}
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <input
+                type="text"
+                value={newSiteHost}
+                disabled={siteSaving}
+                onInput={(e) => setNewSiteHost(e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    const host = normalizeDomainHost(newSiteHost)
+                    if (host) {
+                      void updateProtectedSites([...protectedSites, host])
+                      setNewSiteHost('')
+                    }
+                  }
+                }}
+                placeholder={t('Add custom domain (e.g. ai.company.internal)')}
+                className="flex-1 h-8 px-2.5 text-xs bg-input border border-border rounded-lg text-foreground"
+              />
+              <button
+                type="button"
+                disabled={siteSaving}
+                onClick={() => {
+                  const host = normalizeDomainHost(newSiteHost)
+                  if (host) {
+                    void updateProtectedSites([...protectedSites, host])
+                    setNewSiteHost('')
+                  }
+                }}
+                className="h-8 px-3 text-xs font-medium rounded-lg bg-secondary hover:bg-secondary/80 text-foreground"
+              >
+                {t('Add')}
+              </button>
+            </div>
+
+            {protectedSites.filter((h) => !PRESET_REDACTION_SITES.some((p) => p.host === h)).length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {protectedSites
+                  .filter((h) => !PRESET_REDACTION_SITES.some((p) => p.host === h))
+                  .map((host) => (
+                    <span
+                      key={host}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-secondary border border-border text-foreground"
+                    >
+                      {host}
+                      <button
+                        type="button"
+                        disabled={siteSaving}
+                        aria-label={t('Remove')}
+                        onClick={() =>
+                          void updateProtectedSites(protectedSites.filter((item) => item !== host))
+                        }
+                        className="text-muted-foreground hover:text-foreground"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+              </div>
+            )}
+
+            {siteNotice && (
+              <p role="status" className="text-xs text-muted-foreground pt-1">
+                {siteNotice}
+              </p>
+            )}
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            {t(
+              'Automatic webpage paste checking is available on Chromium MV3 builds. Outbound prompt redaction below works in all browsers.',
+            )}
+          </p>
+        )}
+
+        <SettingRow
+          label={t('Outbound prompt redaction')}
+          hint={t('Check prompts sent via Command Bar, Inline Bubble, and Side Panel before cloud egress')}
+        >
+          <select
+            value={outboundMode}
+            onChange={(e) => updateConfig({ outboundRedactionMode: e.currentTarget.value })}
+            className="h-9 px-3 text-sm bg-input border border-border rounded-lg text-foreground"
+          >
+            {OUTBOUND_REDACTION_MODES.map((mode) => (
+              <option key={mode} value={mode}>
+                {t(
+                  mode === 'off'
+                    ? 'Off'
+                    : mode === 'warn'
+                    ? 'Warn & confirm before sending'
+                    : mode === 'redact'
+                    ? 'Auto-redact non-secrets, confirm secrets'
+                    : 'Local Ollama only when sensitive',
+                )}
+              </option>
+            ))}
+          </select>
+        </SettingRow>
+
+        <SettingRow
+          label={t('Local fallback model')}
+          hint={t('Used when switching sensitive prompts to a local Ollama model')}
+        >
+          <select
+            value={config.localFallbackEngine || ''}
+            onChange={(e) => updateConfig({ localFallbackEngine: e.currentTarget.value })}
+            className="h-9 px-3 text-sm bg-input border border-border rounded-lg text-foreground"
+          >
+            <option value="">{t('Auto-detect enabled Ollama model')}</option>
+            {localEngineOptions.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label || opt.value}
+              </option>
+            ))}
+          </select>
+        </SettingRow>
       </div>
 
       {/* L1 Built-in Detector Packs */}

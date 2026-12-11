@@ -667,7 +667,7 @@ export function EnginesTab({
 
       <SettingSection
         title={t('Default engine')}
-        description={t('Answers everything unless a site overrides it')}
+        description={t('Answers everything unless a site or task track overrides it')}
       >
         <SettingRow label={t('Default engine')} hint={t('Select provider / model')}>
           <SearchableSelect
@@ -675,6 +675,38 @@ export function EnginesTab({
             onChange={setDefaultEngine}
             options={engineOptions}
             placeholder={t('Select…')}
+            searchPlaceholder={t('Search…')}
+            minWidth="260px"
+          />
+        </SettingRow>
+        <SettingRow
+          label={t('Fast track engine')}
+          hint={t('Used for selection explanations, translations, and quick rewrites')}
+        >
+          <SearchableSelect
+            value={config.fastEngineSelection || ''}
+            onChange={(value) => updateConfig({ fastEngineSelection: value || '' })}
+            options={[
+              { value: '', label: t('Follow default engine') },
+              ...engineOptions,
+            ]}
+            placeholder={t('Follow default engine')}
+            searchPlaceholder={t('Search…')}
+            minWidth="260px"
+          />
+        </SettingRow>
+        <SettingRow
+          label={t('Deep track engine')}
+          hint={t('Used for full-page summaries, PDF reading, multi-tab synthesis, and Deep Thinking upgrade')}
+        >
+          <SearchableSelect
+            value={config.deepEngineSelection || ''}
+            onChange={(value) => updateConfig({ deepEngineSelection: value || '' })}
+            options={[
+              { value: '', label: t('Follow default engine') },
+              ...engineOptions,
+            ]}
+            placeholder={t('Follow default engine')}
             searchPlaceholder={t('Search…')}
             minWidth="260px"
           />

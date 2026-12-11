@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import PropTypes from 'prop-types'
-import { Send, Square } from 'lucide-react'
+import { Image as ImageIcon, Send, Square, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { getUserConfig } from '../../config/storage.mjs'
 import { cn } from '../../utils/cn.mjs'
 import { shouldHandleInputAction } from '../../utils/should-handle-input-action.mjs'
 import { readInputDraft, writeInputDraft, removeInputDraft } from '../../services/input-drafts.mjs'
+import { MAX_IMAGE_ATTACHMENTS, MAX_IMAGE_ATTACHMENT_BYTES } from '../../services/apis/shared.mjs'
 
 // Draft storage lives in the extension's own storage.local, never page
 // localStorage: this component also renders inside content scripts, where
@@ -32,11 +33,17 @@ export function InputBox({
   stopPlaceholder,
   readOnly = false,
   draftFlushRef,
+  autoFocus = false,
+  enableImagePaste = false,
 }) {
   const { t } = useTranslation()
   const [value, setValue] = useState('')
+  const [attachments, setAttachments] = useState([])
+  const [pasteError, setPasteError] = useState('')
   const valueRef = useRef(value)
   valueRef.current = value
+  const attachmentsRef = useRef(attachments)
+  attachmentsRef.current = attachments
   const editVersion = useRef(0)
   const activeDraftKey = useRef(draftKey)
   const lastWrite = useRef(null)
@@ -128,13 +135,14 @@ export function InputBox({
   const [isFocused, setIsFocused] = useState(false)
   const [sendShortcut, setSendShortcut] = useState('enter')
   const inputRef = useRef(null)
+  const imageInputRef = useRef(null)
   // Once the user drags the handle, their explicit height wins over auto-grow
   const manuallyResizedRef = useRef(false)
   const dragState = useRef(null)
 
   useEffect(() => {
-    inputRef.current.focus()
-  }, [])
+    if (autoFocus) inputRef.current?.focus()
+  }, [autoFocus])
 
   useEffect(() => {
     if (!manuallyResizedRef.current) autoGrow(inputRef.current)
@@ -147,19 +155,71 @@ export function InputBox({
     })
   }, [enabled])
 
+  const addImageFiles = (files) => {
+    setPasteError('')
+    for (const file of files) {
+      if (!/^image\/(png|jpeg|webp)$/i.test(file.type)) {
+        setPasteError(t('Only PNG, JPEG, or WebP images are supported'))
+        continue
+      }
+      if (file.size > MAX_IMAGE_ATTACHMENT_BYTES) {
+        setPasteError(t('Image exceeds 8 MB limit'))
+        continue
+      }
+      const reader = new FileReader()
+      reader.onload = () => {
+        const dataUrl = typeof reader.result === 'string' ? reader.result : ''
+        if (!dataUrl) return
+        setAttachments((prev) => {
+          if (prev.length >= MAX_IMAGE_ATTACHMENTS) {
+            setPasteError(t('At most 4 images can be attached'))
+            return prev
+          }
+          return [
+            ...prev,
+            {
+              type: 'image',
+              name: file.name || `pasted-${Date.now()}.png`,
+              mimeType: file.type || 'image/png',
+              dataUrl,
+              sizeBytes: file.size,
+            },
+          ]
+        })
+      }
+      reader.readAsDataURL(file)
+    }
+  }
+
+  const handlePaste = (e) => {
+    if (!enableImagePaste) return
+    const items = Array.from(e.clipboardData?.items || [])
+    const imageFiles = items
+      .filter((item) => item.kind === 'file' && /^image\/(png|jpeg|webp)$/i.test(item.type))
+      .map((item) => item.getAsFile())
+      .filter(Boolean)
+    if (imageFiles.length === 0) return
+    e.preventDefault()
+    addImageFiles(imageFiles)
+  }
+
   const handleKeyDownOrClick = async (e) => {
     e.stopPropagation()
     if (readOnly && enabled) return
     if (shouldHandleInputAction(e, sendShortcut)) {
       e.preventDefault()
       if (enabled) {
-        if (!value || submitting.current) return
-        const snapshot = valueRef.current,
+        if ((!value && attachmentsRef.current.length === 0) || submitting.current) return
+        const snapshot = valueRef.current || (attachmentsRef.current.length > 0 ? t('Analyze the attached image(s).') : ''),
+          currentAttachments = attachmentsRef.current,
           version = editVersion.current,
           submittedKey = activeDraftKey.current
         submitting.current = true
         try {
-          const accepted = await onSubmit(snapshot)
+          const accepted =
+            currentAttachments.length > 0
+              ? await onSubmit(snapshot, currentAttachments)
+              : await onSubmit(snapshot)
           if (
             accepted === false ||
             !mounted.current ||
@@ -175,6 +235,8 @@ export function InputBox({
         editVersion.current += 1
         valueRef.current = ''
         setValue('')
+        setAttachments([])
+        setPasteError('')
         if (draftKey) {
           draftSavedRef.current = true // suppress the debounced re-save of ''
           lastWrite.current = null
@@ -228,45 +290,135 @@ export function InputBox({
       >
         <span className="input-box-resize-grip" />
       </div>
-      <textarea
-        dir="auto"
-        ref={inputRef}
-        rows={1}
-        disabled={false}
-        readOnly={readOnly}
-        className="interact-input"
-        placeholder={
-          readOnly && enabled
-            ? t('Reopen saved conversation')
-            : enabled
-            ? t('Type your question here')
-            : t(stopPlaceholder || 'Generating... Press Enter to stop')
-        }
-        value={value}
-        onChange={(e) => {
-          editVersion.current += 1
-          valueRef.current = e.target.value
-          draftSavedRef.current = false
-          setValue(e.target.value)
-        }}
-        onKeyDown={handleKeyDownOrClick}
-        onFocus={() => setIsFocused(true)}
-        onBlur={() => {
-          setIsFocused(false)
-          void flushDraft().catch(() => {})
-        }}
-      />
+      {(attachments.length > 0 || pasteError) && (
+        <div
+          className="input-attachments-strip"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '6px',
+            width: '100%',
+            padding: '4px 8px 0',
+          }}
+        >
+          {attachments.map((att, idx) => (
+            <div
+              key={`${att.name}-${idx}`}
+              style={{
+                position: 'relative',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                padding: '2px 6px 2px 2px',
+                borderRadius: '6px',
+                border: '1px solid var(--border, #d7e0ea)',
+                background: 'var(--secondary, #f6f8fb)',
+                fontSize: '11px',
+              }}
+            >
+              <img
+                src={att.dataUrl}
+                alt={att.name}
+                style={{ width: '24px', height: '24px', objectFit: 'cover', borderRadius: '4px' }}
+              />
+              <span style={{ maxWidth: '88px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {att.name}
+              </span>
+              <button
+                type="button"
+                aria-label={t('Remove image')}
+                onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== idx))}
+                style={{
+                  border: 'none',
+                  background: 'transparent',
+                  cursor: 'pointer',
+                  padding: '2px',
+                  display: 'inline-flex',
+                  color: 'inherit',
+                }}
+              >
+                <X size={12} />
+              </button>
+            </div>
+          ))}
+          {pasteError && (
+            <span style={{ fontSize: '11px', color: 'var(--status-danger, #ce2c31)' }}>
+              <ImageIcon size={11} style={{ display: 'inline', marginRight: '4px' }} />
+              {pasteError}
+            </span>
+          )}
+        </div>
+      )}
+      <div className="input-box-composer">
+        <textarea
+          dir="auto"
+          ref={inputRef}
+          rows={1}
+          disabled={false}
+          readOnly={readOnly}
+          className={cn('interact-input', enableImagePaste && 'has-attach-btn')}
+          placeholder={
+            readOnly && enabled
+              ? t('Reopen saved conversation')
+              : enabled
+              ? t('Type your question here')
+              : t(stopPlaceholder || 'Generating... Press Enter to stop')
+          }
+          value={value}
+          onPaste={handlePaste}
+          onChange={(e) => {
+            editVersion.current += 1
+            valueRef.current = e.target.value
+            draftSavedRef.current = false
+            setValue(e.target.value)
+          }}
+          onKeyDown={handleKeyDownOrClick}
+          onFocus={() => setIsFocused(true)}
+          onBlur={() => {
+            setIsFocused(false)
+            void flushDraft().catch(() => {})
+          }}
+        />
 
-      {/* Submit/Stop Button */}
-      <button
-        className={cn('submit-button', !enabled && 'stop')}
-        onClick={handleKeyDownOrClick}
-        disabled={readOnly && enabled}
-        aria-label={enabled ? t('Send') : t(stopLabel)}
-        title={enabled ? t('Send') : t(stopLabel)}
-      >
-        {enabled ? <Send size={15} /> : <Square size={15} />}
-      </button>
+        {enableImagePaste && (
+          <>
+            <input
+              ref={imageInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              multiple
+              style={{ display: 'none' }}
+              onChange={(e) => {
+                const files = Array.from(e.target.files || [])
+                if (files.length > 0) addImageFiles(files)
+                e.target.value = ''
+              }}
+            />
+            <button
+              type="button"
+              className="gpt-util-icon input-box-attach-btn"
+              disabled={!enabled || readOnly}
+              aria-label={t('Attach image')}
+              title={t('Attach image (or paste with Ctrl/Cmd+V)')}
+              onClick={() => imageInputRef.current?.click()}
+            >
+              <ImageIcon size={15} />
+            </button>
+          </>
+        )}
+
+        {/* Submit/Stop Button */}
+        <button
+          className={cn('submit-button', !enabled && 'stop')}
+          onClick={handleKeyDownOrClick}
+          disabled={readOnly && enabled}
+          aria-label={enabled ? t('Send') : t(stopLabel)}
+          title={enabled ? t('Send') : t(stopLabel)}
+        >
+          {enabled ? <Send size={15} /> : <Square size={15} />}
+        </button>
+      </div>
     </div>
   )
 }
@@ -280,6 +432,8 @@ InputBox.propTypes = {
   stopPlaceholder: PropTypes.string,
   readOnly: PropTypes.bool,
   draftFlushRef: PropTypes.shape({ current: PropTypes.any }),
+  autoFocus: PropTypes.bool,
+  enableImagePaste: PropTypes.bool,
 }
 
 export default InputBox

@@ -1,18 +1,27 @@
 import { render } from 'preact'
 import { BrowserAssistant } from './Assistant.jsx'
 import { applyChatGptBoxAppearance } from '../utils/appearance.mjs'
+import { installKeyboardEventFence } from '../content-script/shadow-host.mjs'
 import assistantCss from './styles.css?raw'
 import genuiCss from '../components/MarkdownRender/genui.css?raw'
 import { katexShadowCss } from '../components/MarkdownRender/markdown.jsx'
 
 function unmountHost(host) {
   if (!host) return
+  host.__chatgptboxRemoveFence?.()
   const mount = host.shadowRoot?.querySelector('[data-chatgptbox-shadow-mount]') || host
   render(null, mount)
   host.remove()
 }
 
-export function openBrowserAssistant({ context, config, siteEngine, functionId, autoRun }) {
+export function openBrowserAssistant({
+  context,
+  config,
+  siteEngine,
+  functionId,
+  initialPrompt = '',
+  autoRun,
+}) {
   const doc = context.document
   const previousFocus = doc.activeElement
   const old = doc.querySelector('[data-chatgptbox-assistant]')
@@ -45,6 +54,7 @@ export function openBrowserAssistant({ context, config, siteEngine, functionId, 
     unmountHost(host)
     if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true })
   }
+  host.__chatgptboxRemoveFence = installKeyboardEventFence(mount, { onEscape: close })
   render(
     <BrowserAssistant
       context={context}
@@ -52,6 +62,7 @@ export function openBrowserAssistant({ context, config, siteEngine, functionId, 
       siteEngine={siteEngine}
       onClose={close}
       functionId={functionId}
+      initialPrompt={initialPrompt}
       autoRun={autoRun}
     />,
     mount,

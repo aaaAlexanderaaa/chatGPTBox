@@ -5,6 +5,8 @@ import { render } from 'preact'
 import { X, Pin, ExternalLink, PanelRight, Archive, ArrowDown, Download } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { createElementAtPosition } from '../../utils'
+import { attachContentShadowMount } from '../../content-script/shadow-mount.mjs'
+import { resolveEffectiveTheme } from '../../content-script/shadow-host.mjs'
 import FloatingToolbar from '../FloatingToolbar'
 import DeleteButton from '../DeleteButton'
 import {
@@ -149,6 +151,10 @@ export function CardHeader({
               const position = { x: window.innerWidth / 2 - 300, y: window.innerHeight / 2 - 200 }
               const toolbarContainer = createElementAtPosition(position.x, position.y)
               toolbarContainer.className = 'chatgptbox-toolbar-container-not-queryable'
+              const shadowMount = attachContentShadowMount(
+                toolbarContainer,
+                resolveEffectiveTheme(config, document),
+              )
               render(
                 <FloatingToolbar
                   session={session}
@@ -157,7 +163,7 @@ export function CardHeader({
                   closeable={true}
                   triggered={true}
                 />,
-                toolbarContainer,
+                shadowMount,
               )
             }}
           >

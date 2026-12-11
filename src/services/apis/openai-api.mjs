@@ -5,9 +5,11 @@ import { fetchSSE } from '../../utils/fetch-sse.mjs'
 import { getConversationPairs } from '../../utils/get-conversation-pairs.mjs'
 import { isEmpty } from 'lodash-es'
 import {
+  buildMultimodalUserContent,
   getCompletionPromptBase,
   completionOutcome,
   getRequestConversationRecords,
+  normalizeImageAttachments,
   pushRecord,
   setAbortController,
 } from './shared.mjs'
@@ -88,6 +90,11 @@ export async function generateAnswersWithGptCompletionApi(
   apiKey,
   apiUrlOverride,
 ) {
+  if (normalizeImageAttachments(session?.attachments).length > 0) {
+    throw new Error(
+      'This completions model does not support image attachments. Switch to a vision-capable model.',
+    )
+  }
   const { controller, messageListener, disconnectListener } = setAbortController(port)
   const model = getModelValue(session)
 
@@ -208,7 +215,10 @@ export async function generateAnswersWithChatgptApiCompat(
       })
     : prompt
 
-  filteredPrompt.push({ role: 'user', content: question })
+  filteredPrompt.push({
+    role: 'user',
+    content: buildMultimodalUserContent(question, session?.attachments, 'openai'),
+  })
 
   let answer = ''
   let finished = false

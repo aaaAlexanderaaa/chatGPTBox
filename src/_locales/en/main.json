@@ -1338,5 +1338,15 @@
   "ChatGPT Web is disabled. Enable it in Settings → Engines & API.": "ChatGPT Web is disabled. Enable it in Settings → Engines & API.",
   "Grok Web is disabled. Enable it in Settings → Engines & API.": "Grok Web is disabled. Enable it in Settings → Engines & API.",
   "Gemini Web is disabled. Enable it in Settings → Engines & API.": "Gemini Web is disabled. Enable it in Settings → Engines & API.",
-  "This engine is unavailable. Choose an enabled engine in Settings → Engines & API.": "This engine is unavailable. Choose an enabled engine in Settings → Engines & API."
+  "This engine is unavailable. Choose an enabled engine in Settings → Engines & API.": "This engine is unavailable. Choose an enabled engine in Settings → Engines & API.",
+  "Preparing request...": "Preparing request...",
+  "Request submitted...": "Request submitted...",
+  "Thinking...": "Thinking...",
+  "Incomplete response": "Incomplete response",
+  "Request failed": "Request failed",
+  "Open login": "Open login",
+  "Generating... Press Enter to stop": "Generating... Press Enter to stop",
+  "Warn & confirm before sending": "Warn & confirm before sending",
+  "Auto-redact non-secrets, confirm secrets": "Auto-redact non-secrets, confirm secrets",
+  "Local Ollama only when sensitive": "Local Ollama only when sensitive"
 }

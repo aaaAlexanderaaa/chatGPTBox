@@ -1,7 +1,13 @@
 import { readingRoots } from './reading-roots.mjs'
 import { acquireYouTubeSnapshot, youtubeVideoId } from './youtube.mjs'
 import { EDITABLE_SELECTOR } from './input-context.mjs'
+import {
+  extractStructuredPageMarkdown,
+  htmlElementToMarkdown,
+  isPdfDocument,
+} from './markdown-extract.mjs'
 export { selectedInputText, captureInput, captureContext } from './input-context.mjs'
+export { extractStructuredPageMarkdown, htmlElementToMarkdown, isPdfDocument }
 
 const EXCLUDED = `script, style, noscript, nav, header, footer, aside, button, input, textarea, select, ${EDITABLE_SELECTOR}, [hidden], [aria-hidden="true"], [data-chatgptbox-assistant], [class*="chatgptbox-"], #chatgptbox-container`
 
@@ -81,6 +87,64 @@ export async function acquireReadingSnapshot(context, scope = 'page', options = 
   return scope === 'page' && youtubeVideoId(context.url)
     ? acquireYouTubeSnapshot(context, options)
     : captureReadingSnapshot(context, scope, options)
+}
+
+export async function acquireStructuredPageContext(
+  context,
+  { maxChars = 30000, customExtractors = [] } = {},
+) {
+  const doc = context.document
+  if (doc?.location?.href && context.url && doc.location.href !== context.url) {
+    throw new Error('The page changed. Open the assistant again.')
+  }
+  if (youtubeVideoId(context.url)) {
+    const yt = await acquireYouTubeSnapshot(context, { maxChars })
+    const markdown = yt.blocks.map((block) => `[${block.ref}] ${block.text}`).join('\n\n')
+    return {
+      kind: 'video-subtitles',
+      url: yt.url,
+      title: context.title || doc?.title || '',
+      source: yt.source || 'YouTube subtitles',
+      markdown,
+      truncated: yt.truncated,
+      charCount: markdown.length,
+      originalCharCount: markdown.length,
+      blocks: yt.blocks,
+      document: doc,
+    }
+  }
+  const extracted = extractStructuredPageMarkdown(doc, {
+    url: context.url,
+    title: context.title,
+    maxChars,
+    customExtractors,
+  })
+  if (extracted.needsPdfExtraction) {
+    return { ...extracted, document: doc, blocks: [] }
+  }
+  if (!extracted.markdown) {
+    const fallback = captureReadingSnapshot(context, 'page', { maxChars })
+    const text = fallback.blocks.map((block) => block.text).join('\n\n')
+    return {
+      kind: 'markdown',
+      url: fallback.url,
+      title: context.title || doc?.title || '',
+      source: fallback.source,
+      markdown: text,
+      truncated: fallback.truncated,
+      charCount: text.length,
+      originalCharCount: text.length,
+      blocks: fallback.blocks,
+      document: doc,
+    }
+  }
+  let blocks = []
+  try {
+    blocks = captureReadingSnapshot(context, 'page', { maxChars }).blocks
+  } catch {
+    blocks = []
+  }
+  return { ...extracted, document: doc, blocks }
 }
 
 export function annotationLocation(snapshot, annotation) {

@@ -4,7 +4,7 @@ status: current
 authority: normative
 implementation: partial
 verification_status: partial
-last_reconciled: 2026-11-28
+last_reconciled: 2026-12-11
 supersedes: ["docs/history/2026-08-15-feature-contracts.md"]
 ---
 
@@ -23,6 +23,11 @@ supersedes: ["docs/history/2026-08-15-feature-contracts.md"]
   不支持的状态要说明，并提供调整方式。
 - 用户主动运行才发送本次材料；页面标注、输入替换、审批等实际效果有明确
   动作。输入替换必须防止覆盖调用后发生的编辑，并在可用范围内支持撤销。
+- 划词气泡与命令条发起的后台任务在关闭页内浮层后继续运行，并在侧边栏任务箱
+  跟踪进度与接管；但对远端结果不确定的写请求，内联错误恢复卡不提供自动重试，
+  仍坚持只读核查边界。
+- 跨站粘贴脱敏与外发提示词脱敏（含本机及局域网本地模型回退）遵循本地规则与显式启用边界；
+  扩展侧边栏的非密钥占位符本地还原仅用于内存显示层与当前单条消息复制，不写入存储、日志或整段会话导出。
 - 页面功能的当前格式、连接优先级、预览与结果使用方式见
   [使用说明](../browser-assistant.md)。工程探索中的配方 schema、执行器和
   任务账本不属于当前格式或已确认架构。

@@ -1,17 +1,21 @@
-// Lightweight <all_urls> content-script shell.
+// Lightweight <all_urls> content-script shell (< 80 KB, zero Preact/Markdown/CSS).
 //
-// Stays free of Preact, Markdown/KaTeX/highlight, Readability, i18next locales,
-// and site-adapter implementations so ordinary web pages pay minimal startup and
-// memory cost. When a user selects text, triggers a menu/shortcut, clicks Rewrite
-// draft, or opens an active supported site, this shell asks the background to
-// inject shared.css + content-script.css + shared.js + content-script-ui.js once.
+// Renders the lightweight Selection Micro-Capsule and Global Command Bar input shell
+// directly inside isolated Shadow DOM roots with zero heavy bundle injection.
+// Heavy UI (shared.js + content-script-ui.js) is injected on demand via background
+// EnsureContentUi only when the user actually executes an action, clicks a quick tool,
+// triggers a right-click function, or visits an enabled static site adapter.
 
 import Browser from 'webextension-polyfill'
-import { BUILTIN_SITE_KEYS } from '../config/schema.mjs'
+import { BUILTIN_SITE_KEYS } from '../config/builtin-site-keys.mjs'
+import { normalizeDomainHost, normalizeDomainList } from '../config/domain-utils.mjs'
 import { RuntimeMessage } from '../protocol/messages.mjs'
 import { captureContext, selectedInputText } from '../browser-assistant/input-context.mjs'
 import { matchSiteName } from '../utils/match-site-name.mjs'
 import { addManagedListener, installPageLifecycleTeardown } from './managed-listeners.mjs'
+import { isSiteMuted, resolveEffectiveTheme } from './shadow-host.mjs'
+import { mountCommandBarShell, mountSelectionMicroCapsule } from './shell-overlays.mjs'
+import { installInputDraftGuard } from './input-draft-guard.mjs'
 
 const DEFAULT_ACTIVE_SELECTION_TOOLS = Object.freeze([
   'translate',
@@ -48,6 +52,15 @@ const SHELL_CONFIG_DEFAULTS = Object.freeze({
   browserAssistantFunctions: [],
   browserFunctionOverrides: {},
   selectionToolsNextToInputBox: false,
+  selectionTriggerMode: 'minimal',
+  inputDraftGuardEnabled: false,
+  redactionEnabledSites: [],
+  mutedSites: [],
+  sitePreferences: {},
+  functionUsageByDomain: {},
+  themeMode: 'auto',
+  preferredLanguage: '',
+  userLanguage: '',
   siteAdapters: BUILTIN_SITE_KEYS,
   activeSiteAdapters: BUILTIN_SITE_KEYS,
   siteRegex: '',
@@ -71,7 +84,9 @@ function includesSelectionToolbarEntry(entries) {
   return !Array.isArray(entries) || entries.includes('selection-toolbar')
 }
 
-export function isSelectionUiEnabled(config, { hasInput = false } = {}) {
+export function isSelectionUiEnabled(config, { hasInput = false, hostname = '' } = {}) {
+  if (config?.selectionTriggerMode === 'off') return false
+  if (hostname && isSiteMuted(config, hostname)) return false
   if (config?.browserAssistantEnabled !== false) return true
   const overrides =
     config?.browserFunctionOverrides && typeof config.browserFunctionOverrides === 'object'
@@ -118,6 +133,60 @@ export function isSelectionUiEnabled(config, { hasInput = false } = {}) {
   return false
 }
 
+function buildLightweightFunctionList(config, hostname, lang) {
+  const zh = typeof lang === 'string' && lang.toLowerCase().startsWith('zh')
+  const presets = [
+    { id: 'preset.page-overview', name: zh ? '网页速览' : 'Page overview', scope: 'page', output: 'chat' },
+    { id: 'preset.annotations', name: zh ? '导读与原文标注' : 'Read and annotate', scope: 'page', output: 'annotations' },
+    { id: 'preset.rewrite', name: zh ? '改写输入' : 'Rewrite input', scope: 'input', output: 'replacement' },
+    { id: 'builtin.explain', name: zh ? '解释选文' : 'Explain selection', scope: 'selection', output: 'chat' },
+    { id: 'builtin.translate', name: zh ? '翻译' : 'Translate', scope: 'selection', output: 'chat' },
+    { id: 'builtin.summary', name: zh ? '总结' : 'Summary', scope: 'selection', output: 'chat' },
+    { id: 'builtin.code', name: zh ? '解释代码' : 'Explain code', scope: 'selection', output: 'chat' },
+    { id: 'preset.link', name: zh ? '链接速览' : 'Link overview', scope: 'url', output: 'chat' },
+  ]
+  const custom = (Array.isArray(config?.browserAssistantFunctions) ? config.browserAssistantFunctions : [])
+    .filter((item) => item?.id && item?.name && item.enabled !== false)
+    .map((item) => ({
+      id: item.id,
+      name: item.name,
+      prompt: item.prompt || '',
+      scope: item.scope || 'selection',
+      output: item.output || 'chat',
+      selectionOrPage: item.selectionOrPage === true,
+    }))
+  const combined = [...custom, ...presets]
+  const usage = config?.functionUsageByDomain
+  const host = normalizeDomainHost(hostname)
+  const domainBucket = host && usage?.[host] ? usage[host] : null
+  const globalBucket = usage?.__global || null
+  if (!domainBucket && !globalBucket) return combined
+  return combined
+    .map((item, idx) => ({
+      item,
+      idx,
+      ds: Number(domainBucket?.[item.id]) || 0,
+      gs: Number(globalBucket?.[item.id]) || 0,
+    }))
+    .sort((a, b) => b.ds - a.ds || b.gs - a.gs || a.idx - b.idx)
+    .map(({ item }) => item)
+}
+
+function getSelectionAnchorRect(win, e) {
+  try {
+    const sel = win.getSelection?.()
+    if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+      const rect = sel.getRangeAt(0).getBoundingClientRect?.()
+      if (rect && (rect.width > 0 || rect.height > 0)) return rect
+    }
+  } catch {
+    // ignore
+  }
+  const cx = typeof e?.clientX === 'number' ? e.clientX : (win.innerWidth || 1000) / 2
+  const cy = typeof e?.clientY === 'number' ? e.clientY : (win.innerHeight || 700) / 2
+  return { left: cx, right: cx, top: cy, bottom: cy, width: 0, height: 0 }
+}
+
 export function installContentScriptShell({
   doc = document,
   win = window,
@@ -130,12 +199,28 @@ export function installContentScriptShell({
   let inflightUiLoad = null
   let selectionSeq = 0
   let disposed = false
+  let activeCapsule = null
+  let activeCommandBar = null
   const removeListeners = []
 
   const addListener = (target, event, handler, options) => {
     const remove = addManagedListener(target, event, handler, options)
     removeListeners.push(remove)
     return remove
+  }
+
+  const closeCapsule = () => {
+    if (activeCapsule) {
+      activeCapsule.destroy({ restoreFocus: false })
+      activeCapsule = null
+    }
+  }
+
+  const closeCommandBar = () => {
+    if (activeCommandBar) {
+      activeCommandBar.destroy({ restoreFocus: false })
+      activeCommandBar = null
+    }
   }
 
   const invalidateShellConfig = () => {
@@ -180,9 +265,8 @@ export function installContentScriptShell({
       })
     inflightShellConfig = pending
     const result = await pending
-    if (shellConfigEpoch !== startEpoch && attempt < 2) {
-      return readShellConfig(attempt + 1)
-    }
+    if (shellConfigEpoch === startEpoch) return result
+    if (attempt < 2) return readShellConfig(attempt + 1)
     return result
   }
 
@@ -203,37 +287,171 @@ export function installContentScriptShell({
     try {
       return await inflightUiLoad
     } catch (error) {
-      // Allow explicit manual retry after transient injection errors.
       inflightUiLoad = null
       throw error
     }
   }
 
-  const computeSelectionPosition = (e, selectionElement, config) => {
-    if (!config.selectionToolsNextToInputBox) {
-      return { x: e.pageX + 20, y: e.pageY + 20 }
-    }
-    const inputElement =
-      e.target?.closest?.('input, textarea') ||
-      selectionElement?.querySelector?.('input, textarea')
-    if (inputElement) {
-      const rect = inputElement.getBoundingClientRect()
-      return {
-        x: rect.left + win.scrollX + inputElement.offsetWidth + 50,
-        y: e.pageY + 30,
-      }
-    }
-    return { x: e.pageX + 20, y: e.pageY + 20 }
+  const resolveLang = (config) =>
+    config?.preferredLanguage ||
+    config?.userLanguage ||
+    win.navigator?.language ||
+    'zh'
+
+  const muteCurrentSite = async () => {
+    const host = normalizeDomainHost(win.location.hostname)
+    if (!host) return
+    const config = await readShellConfig().catch(() => SHELL_CONFIG_DEFAULTS)
+    const nextMuted = normalizeDomainList([...(config.mutedSites || []), host])
+    await browser.storage.local.set({ mutedSites: nextMuted })
+    invalidateShellConfig()
+  }
+
+  const openCommandBar = async ({ context = null, initialQuery = '' } = {}) => {
+    closeCapsule()
+    closeCommandBar()
+    const config = await readShellConfig().catch(() => SHELL_CONFIG_DEFAULTS)
+    const resolvedContext = context || captureContext({ target: doc.activeElement, doc })
+    const lang = resolveLang(config)
+    const theme = resolveEffectiveTheme(config, doc)
+    const functions = buildLightweightFunctionList(config, win.location.hostname, lang)
+
+    activeCommandBar = mountCommandBarShell({
+      doc,
+      win,
+      context: resolvedContext,
+      theme,
+      lang,
+      functions,
+      initialQuery,
+      defaultTrack: resolvedContext.selection || resolvedContext.input ? 'fast' : 'deep',
+      onClose: () => {
+        activeCommandBar = null
+      },
+      onSubmit: async (submission) => {
+        activeCommandBar = null
+        try {
+          const ui = await ensureContentUi()
+          if (typeof ui.runCommandBarSubmission === 'function') {
+            await ui.runCommandBarSubmission({ ...submission, context: resolvedContext })
+          } else {
+            await ui.handleCreateChat(
+              {
+                itemId: submission.functionId
+                  ? `function:${submission.functionId}`
+                  : 'browserAssistant',
+                selectionText: resolvedContext.selection || '',
+                customQuery: submission.query || '',
+                scope: submission.scope,
+                output: submission.output,
+                intent: submission.intent,
+              },
+              { assistantContext: resolvedContext },
+            )
+          }
+        } catch (error) {
+          console.debug('ChatGPTBox command bar dispatch failed:', error?.message || error)
+        }
+      },
+      onPickElement: async () => {
+        activeCommandBar = null
+        try {
+          const ui = await ensureContentUi()
+          await ui.startElementPicker?.()
+        } catch (error) {
+          console.debug('ChatGPTBox element picker failed:', error?.message || error)
+        }
+      },
+      onCaptureRegion: async () => {
+        activeCommandBar = null
+        try {
+          const ui = await ensureContentUi()
+          await ui.startRegionCapture?.()
+        } catch (error) {
+          console.debug('ChatGPTBox region capture failed:', error?.message || error)
+        }
+      },
+      onOpenSidePanel: () => {
+        activeCommandBar = null
+        void browser.runtime
+          .sendMessage({ type: RuntimeMessage.OpenSidePanel, data: {} })
+          .catch(() => {})
+      },
+    })
   }
 
   const isInsideOwnUi = (target) => {
     if (!target) return false
-    if (target.closest?.('[data-chatgptbox-assistant]')) return true
+    if (activeCapsule?.containsTarget(target)) return true
+    if (activeCommandBar?.containsTarget(target)) return true
+    if (target.closest?.('[data-chatgptbox-assistant], [data-chatgptbox-shadow-host]')) return true
     const ui = hostGlobal.__chatgptboxContentUi
     return Boolean(ui?.containsTarget?.(target))
   }
 
-  // Selection toolbar (desktop pointer)
+  const showSelectionUi = async ({ e, selection, context }) => {
+    const seq = selectionSeq
+    const config = await readShellConfig().catch(() => SHELL_CONFIG_DEFAULTS)
+    if (disposed || seq !== selectionSeq) return
+    if (
+      !isSelectionUiEnabled(config, {
+        hasInput: Boolean(context.input),
+        hostname: win.location.hostname,
+      })
+    )
+      return
+
+    if (
+      config.selectionTriggerMode === 'modifier' &&
+      !(e?.altKey || e?.metaKey || e?.ctrlKey)
+    ) {
+      return
+    }
+
+    const anchorRect = getSelectionAnchorRect(win, e)
+    const theme = resolveEffectiveTheme(config, doc)
+    const lang = resolveLang(config)
+    closeCapsule()
+    activeCapsule = mountSelectionMicroCapsule({
+      doc,
+      win,
+      selection,
+      context,
+      config,
+      anchorRect,
+      theme,
+      lang,
+      onClose: () => {
+        activeCapsule = null
+      },
+      onMuteSite: () => {
+        activeCapsule = null
+        void muteCurrentSite().catch(() => {})
+      },
+      onAsk: () => {
+        activeCapsule = null
+        void openCommandBar({ context })
+      },
+      onAction: async (functionId) => {
+        activeCapsule = null
+        try {
+          const ui = await ensureContentUi()
+          if (typeof ui.runQuickSelectionAction === 'function') {
+            await ui.runQuickSelectionAction({ functionId, selection, context, anchorRect })
+          } else {
+            await ui.handleCreateChat(
+              { itemId: `function:${functionId}`, selectionText: selection },
+              { assistantContext: context },
+            )
+          }
+        } catch (error) {
+          console.debug('ChatGPTBox quick selection action failed:', error?.message || error)
+        }
+      },
+    })
+  }
+
+  // Selection micro-capsule (desktop pointer) — ZERO heavy bundle load!
   addListener(doc, 'mouseup', (e) => {
     if (isInsideOwnUi(e.target)) return
     const currentSelection = win.getSelection?.()
@@ -242,6 +460,7 @@ export function installContentScriptShell({
     if (selectionElement && isInsideOwnUi(selectionElement)) return
 
     const seq = ++selectionSeq
+    closeCapsule()
     hostGlobal.__chatgptboxContentUi?.deleteToolbar?.()
     win.setTimeout(async () => {
       if (disposed || seq !== selectionSeq) return
@@ -254,17 +473,7 @@ export function installContentScriptShell({
           ?.replace(/^-+|-+$/g, '')
       if (!selection) return
       const context = captureContext({ target: e.target, selection, doc })
-      const config = await readShellConfig().catch(() => SHELL_CONFIG_DEFAULTS)
-      if (disposed || seq !== selectionSeq) return
-      if (!isSelectionUiEnabled(config, { hasInput: Boolean(context.input) })) return
-      const position = computeSelectionPosition(e, selectionElement, config)
-      try {
-        const ui = await ensureContentUi()
-        if (disposed || seq !== selectionSeq) return
-        await ui.openSelectionToolbar({ position, selection, context })
-      } catch (error) {
-        console.debug('ChatGPTBox failed to load selection UI:', error?.message || error)
-      }
+      await showSelectionUi({ e, selection, context })
     })
   })
 
@@ -274,6 +483,7 @@ export function installContentScriptShell({
     (e) => {
       if (isInsideOwnUi(e.target)) return
       selectionSeq += 1
+      closeCapsule()
       const ui = hostGlobal.__chatgptboxContentUi
       if (!ui) return
       ui.handlePointerDownOutside(e.target)
@@ -282,6 +492,12 @@ export function installContentScriptShell({
   )
 
   addListener(doc, 'keydown', (e) => {
+    if (activeCapsule && !isInsideOwnUi(e.target)) {
+      if (e.key === 'Escape') {
+        selectionSeq += 1
+        closeCapsule()
+      }
+    }
     const ui = hostGlobal.__chatgptboxContentUi
     if (!ui?.hasToolbar?.()) return
     if (
@@ -297,7 +513,7 @@ export function installContentScriptShell({
     }
   })
 
-  // Touch selection toolbar (registered only on touch-capable devices)
+  // Touch selection support
   const hasTouch = 'ontouchstart' in win || (win.navigator?.maxTouchPoints || 0) > 0
   if (hasTouch) {
     addListener(doc, 'touchend', (e) => {
@@ -309,6 +525,7 @@ export function installContentScriptShell({
       if (selectionElement && isInsideOwnUi(selectionElement)) return
 
       const seq = ++selectionSeq
+      closeCapsule()
       hostGlobal.__chatgptboxContentUi?.deleteToolbar?.()
       win.setTimeout(async () => {
         if (disposed || seq !== selectionSeq) return
@@ -323,20 +540,11 @@ export function installContentScriptShell({
         const touch = e.changedTouches?.[0]
         if (!touch) return
         const context = captureContext({ target: e.target, selection, doc })
-        const config = await readShellConfig().catch(() => SHELL_CONFIG_DEFAULTS)
-        if (disposed || seq !== selectionSeq) return
-        if (!isSelectionUiEnabled(config, { hasInput: Boolean(context.input) })) return
-        try {
-          const ui = await ensureContentUi()
-          if (disposed || seq !== selectionSeq) return
-          await ui.openSelectionToolbar({
-            position: { x: touch.pageX + 20, y: touch.pageY + 20 },
-            selection,
-            context,
-          })
-        } catch (error) {
-          console.debug('ChatGPTBox failed to load touch selection UI:', error?.message || error)
-        }
+        await showSelectionUi({
+          e: { clientX: touch.clientX, clientY: touch.clientY },
+          selection,
+          context,
+        })
       })
     })
 
@@ -346,6 +554,7 @@ export function installContentScriptShell({
       (e) => {
         if (isInsideOwnUi(e.target)) return
         selectionSeq += 1
+        closeCapsule()
         const ui = hostGlobal.__chatgptboxContentUi
         if (!ui) return
         ui.handlePointerDownOutside(e.target)
@@ -369,10 +578,58 @@ export function installContentScriptShell({
       hostGlobal.__chatgptboxContentUi?.changeLanguage?.(message.data?.lang)
       return undefined
     }
-    if (message?.type === RuntimeMessage.CreateChat) {
+    if (message?.type === RuntimeMessage.CloseChats) {
+      closeCapsule()
+      closeCommandBar()
+      hostGlobal.__chatgptboxContentUi?.closeAllOverlays?.()
+      return undefined
+    }
+    if (message?.type === RuntimeMessage.ExtractTabContext) {
       return (async () => {
         const ui = await ensureContentUi()
-        await ui.handleCreateChat(message.data, { menuX, menuY, assistantContext })
+        return ui.extractCurrentPageContext(message.data || {})
+      })()
+    }
+    if (message?.type === RuntimeMessage.TriggerElementPicker) {
+      closeCapsule()
+      closeCommandBar()
+      return (async () => {
+        const ui = await ensureContentUi()
+        void ui.startElementPicker?.()
+        return { ok: true }
+      })()
+    }
+    if (message?.type === RuntimeMessage.TriggerRegionCapture) {
+      closeCapsule()
+      closeCommandBar()
+      return (async () => {
+        const ui = await ensureContentUi()
+        void ui.startRegionCapture?.()
+        return { ok: true }
+      })()
+    }
+    if (message?.type === RuntimeMessage.CreateChat) {
+      const itemId = message.data?.itemId || ''
+      if (itemId === 'openCommandBar') {
+        assistantContext = null
+        const explicitSelection =
+          typeof message.data?.selectionText === 'string' && message.data.selectionText.length > 0
+            ? message.data.selectionText
+            : undefined
+        return openCommandBar({
+          context: captureContext({
+            target: doc.activeElement,
+            selection: explicitSelection,
+            doc,
+          }),
+          initialQuery: message.data?.initialQuery || '',
+        })
+      }
+      const capturedContext = assistantContext
+      assistantContext = null
+      return (async () => {
+        const ui = await ensureContentUi()
+        await ui.handleCreateChat(message.data, { menuX, menuY, assistantContext: capturedContext })
       })()
     }
     return undefined
@@ -386,9 +643,10 @@ export function installContentScriptShell({
   }
   hostGlobal.__chatgptboxOpenNativeRewrite = openNativeRewriteBridge
 
-  // Static site adapter check: loads heavy UI only on matched, enabled sites.
+  // Static site adapter check: loads heavy UI only on matched, enabled, non-muted sites.
   const prepareStaticSite = async () => {
     const config = await readShellConfig().catch(() => SHELL_CONFIG_DEFAULTS)
+    if (isSiteMuted(config, win.location.hostname)) return
     const siteName = matchStaticSiteName(config, win.location.hostname)
     if (!siteName || !isStaticSiteActive(config, siteName)) return
     const ui = await ensureContentUi()
@@ -422,12 +680,23 @@ export function installContentScriptShell({
     console.debug('ChatGPTBox jump-back boot skipped:', error?.message || error),
   )
 
+  const draftGuard = installInputDraftGuard({
+    doc,
+    win,
+    browser,
+    readConfig: readShellConfig,
+  })
+
   return {
     ensureContentUi,
+    openCommandBar,
     dispose() {
       if (disposed) return
       disposed = true
       selectionSeq += 1
+      closeCapsule()
+      closeCommandBar()
+      draftGuard.dispose()
       for (const remove of removeListeners) remove()
       removeListeners.length = 0
       storageChanged?.removeListener?.(onStorageChanged)

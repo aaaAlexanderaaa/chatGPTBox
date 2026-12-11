@@ -1,14 +1,17 @@
 import './styles.css'
+import PropTypes from 'prop-types'
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import { MessageSquare, Sliders, ArrowUpRight } from 'lucide-react'
 import Browser from 'webextension-polyfill'
 import { getPreferredLanguageKey } from '../config/storage.mjs'
+import { changeLanguageSafely } from '../_locales/language-sync.mjs'
 import { useTranslation } from 'react-i18next'
 import { cn } from '../utils/cn.mjs'
 import { useSettingsConfig, useApplyAppearance } from '../hooks/use-settings-config.mjs'
 import { SegmentedControl } from '../components/ui/SegmentedControl.jsx'
 import { ChatPanel } from './ChatPanel.jsx'
 import { QuickSettingsTab } from './components/QuickSettingsTab.jsx'
+import { QuickHubBar } from './QuickHubBar.jsx'
 
 // The popup is the "quick" surface: conversation first, then the handful of
 // controls people change daily. Depth lives in the options settings center,
@@ -29,17 +32,17 @@ function openFullSettingsTab(tab) {
     .catch(() => Browser.runtime.openOptionsPage())
 }
 
-function Popup() {
+function Popup({ initialConfig = null } = {}) {
   const search = new URLSearchParams(window.location.search)
   const isPopupMode = search.get('popup') === 'true'
   const { t, i18n } = useTranslation()
-  const [config, updateConfig] = useSettingsConfig()
+  const [config, updateConfig] = useSettingsConfig(initialConfig)
   useApplyAppearance(config)
   const [activeTab, setActiveTab] = useState('chat')
 
   useEffect(() => {
     getPreferredLanguageKey().then((lang) => {
-      i18n.changeLanguage(lang)
+      void changeLanguageSafely(i18n, lang)
     })
   }, [])
 
@@ -90,9 +93,12 @@ function Popup() {
       </div>
 
       {activeTab === 'chat' ? (
-        <div className="flex-1 min-h-0">
-          <ChatPanel />
-        </div>
+        <>
+          <QuickHubBar config={config} updateConfig={updateConfig} />
+          <div className="flex-1 min-h-0">
+            <ChatPanel />
+          </div>
+        </>
       ) : (
         <div className="flex-1 overflow-y-auto p-4 scrollbar-thin">
           <QuickSettingsTab
@@ -104,6 +110,10 @@ function Popup() {
       )}
     </div>
   )
+}
+
+Popup.propTypes = {
+  initialConfig: PropTypes.object,
 }
 
 export default Popup

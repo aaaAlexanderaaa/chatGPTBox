@@ -8,6 +8,7 @@ import { annotationLocation } from './context.mjs'
 import { applyInputReplacement, revealAnnotation, showAnnotations } from './effects.mjs'
 import { normalizeModelAnswer, unwrapAnswerFence } from '../services/model-answer.mjs'
 import { readEditableText } from '../utils/editable-text.mjs'
+import { computeSmartTextDiff } from './diff-view.mjs'
 
 function rewriteText(text) {
   // Only unwrap our native renderer's transport envelope. Ordinary HTML and
@@ -22,16 +23,28 @@ function rewriteText(text) {
 }
 
 export function AssistantResult({ run, text, resultId, outcome = 'completed' }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [error, setError] = useState('')
   const [marked, setMarked] = useState(false)
   const [applied, setApplied] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [showCleanOnly, setShowCleanOnly] = useState(false)
   const cleanup = useRef(null)
   const undo = useRef(null)
   const copyTimer = useRef(null)
+  const annotationTheme = useMemo(() => {
+    const doc = run.snapshot?.document
+    const hostTheme = doc?.querySelector?.('[data-chatgptbox-assistant]')?.dataset?.theme
+    if (hostTheme === 'dark' || hostTheme === 'light') return hostTheme
+    return doc?.defaultView?.matchMedia?.('(prefers-color-scheme: dark)')?.matches ? 'dark' : 'light'
+  }, [run.snapshot])
   const answer = useMemo(() => normalizeModelAnswer(text), [text])
   const replacement = useMemo(() => rewriteText(answer.text), [answer.text])
+  const diffResult = useMemo(
+    () =>
+      run.fn.output === 'replacement' ? computeSmartTextDiff(run.material || '', replacement) : null,
+    [run.fn.output, run.material, replacement],
+  )
   useEffect(
     () => () => {
       cleanup.current?.()
@@ -59,6 +72,33 @@ export function AssistantResult({ run, text, resultId, outcome = 'completed' }) 
       return { error: error.message }
     }
   }, [run, text])
+  // Auto-apply valid page highlights immediately on completion so the user
+  // sees hoverable marginalia on the page without an extra click.
+  useEffect(() => {
+    if (
+      outcome !== 'completed' ||
+      !reading ||
+      reading.error ||
+      run.snapshot?.kind === 'video-subtitles'
+    )
+      return
+    const validItems = reading.annotations.filter((item) => item.valid)
+    if (!validItems.length) return
+    try {
+      cleanup.current?.()
+      cleanup.current = showAnnotations(run.snapshot, validItems, resultId || run.id, {
+        theme: annotationTheme,
+        lang: i18n.language || 'en',
+        onClear: () => {
+          cleanup.current = null
+          setMarked(false)
+        },
+      })
+      setMarked(true)
+    } catch {
+      // Browser without CSS Custom Highlight API falls back to manual "View source"
+    }
+  }, [outcome, reading, run, resultId])
   const act = (action) => {
     try {
       action()
@@ -99,19 +139,53 @@ export function AssistantResult({ run, text, resultId, outcome = 'completed' }) 
         </p>
       ) : run.fn.output === 'replacement' ? (
         <>
-          <h4>{t('Compare rewrite')}</h4>
-          <div className="box-assistant-comparison">
-            <div>
-              <small>{t('Original')}</small>
-              <pre>{run.material}</pre>
-            </div>
-            <div>
-              <small>{t('Suggested rewrite')}</small>
-              <pre>{replacement}</pre>
+          <div className="box-diff-header">
+            <h4>{t(diffResult?.isBlankDraft ? 'Draft preview' : 'Compare rewrite')}</h4>
+            <div className="box-diff-controls">
+              {diffResult && !diffResult.isBlankDraft && (
+                <>
+                  <span className="box-diff-stats">
+                    <span className="box-diff-stat-add">+{diffResult.stats.addedChars}</span>
+                    {' / '}
+                    <span className="box-diff-stat-del">-{diffResult.stats.removedChars}</span>
+                  </span>
+                  <button
+                    type="button"
+                    className="box-diff-toggle"
+                    onClick={() => setShowCleanOnly((prev) => !prev)}
+                  >
+                    {t(showCleanOnly ? 'Show diff' : 'Clean text')}
+                  </button>
+                </>
+              )}
             </div>
           </div>
+          {showCleanOnly || diffResult?.isBlankDraft ? (
+            <div className="box-diff-surface">
+              <pre className="box-diff-pre">{replacement}</pre>
+            </div>
+          ) : (
+            <div className="box-diff-surface" aria-label={t('Compare rewrite')}>
+              <pre className="box-diff-pre">
+                {diffResult?.parts.map((part, idx) =>
+                  part.removed ? (
+                    <del key={idx} className="box-diff-del">
+                      {part.value}
+                    </del>
+                  ) : part.added ? (
+                    <ins key={idx} className="box-diff-ins">
+                      {part.value}
+                    </ins>
+                  ) : (
+                    <span key={idx}>{part.value}</span>
+                  ),
+                )}
+              </pre>
+            </div>
+          )}
           <div className="box-assistant-actions">
             <button
+              className="is-primary"
               disabled={applied}
               onClick={() =>
                 act(() => {
@@ -120,7 +194,13 @@ export function AssistantResult({ run, text, resultId, outcome = 'completed' }) 
                 })
               }
             >
-              {t(applied ? 'Applied' : 'Apply rewrite')}
+              {t(
+                applied
+                  ? 'Applied'
+                  : diffResult?.isBlankDraft
+                  ? 'Insert draft'
+                  : 'Apply rewrite',
+              )}
             </button>
             <button
               disabled={!applied}
@@ -182,6 +262,14 @@ export function AssistantResult({ run, text, resultId, outcome = 'completed' }) 
                         run.snapshot,
                         reading.annotations.filter((item) => item.valid),
                         resultId || run.id,
+                        {
+                          theme: annotationTheme,
+                          lang: i18n.language || 'en',
+                          onClear: () => {
+                            cleanup.current = null
+                            setMarked(false)
+                          },
+                        },
                       )
                       setMarked(true)
                     }

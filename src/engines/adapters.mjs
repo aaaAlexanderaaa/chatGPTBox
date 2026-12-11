@@ -21,6 +21,7 @@ import {
   createEngineExecutionChannel,
   createPortCompatibilityAdapter,
 } from './execution-sink.mjs'
+import { normalizeImageAttachments } from '../services/apis/shared.mjs'
 import { initSession } from '../services/init-session.mjs'
 import { setUserConfig } from '../config/storage.mjs'
 import { getSelectionString, parseEngineSelection } from '../config/engine-selection.mjs'
@@ -291,12 +292,29 @@ export function createNativeEngineAdapters(deps = {}) {
       },
       fromLegacy(session) {
         const selected = parseEngineSelection(getSelectionString(session))
+        const normalizedImages = normalizeImageAttachments(session.attachments)
+        const chatgptAttachments = normalizedImages.map((img) => ({
+          name: img.name,
+          mimeType: img.mimeType,
+          base64: img.base64,
+          sizeBytes: img.sizeBytes,
+          width: img.width,
+          height: img.height,
+        }))
         return {
           contractVersion: 1,
           engineId: definition.id,
           operation: Op.Generate,
           modelId: session.chatgptWebModelSlugOverride || selected?.modelId,
-          input: { prompt: session.question },
+          input: {
+            prompt: session.question,
+            ...(normalizedImages.length > 0
+              ? {
+                  attachments:
+                    definition.id === 'chatgptweb' ? chatgptAttachments : normalizedImages,
+                }
+              : {}),
+          },
           ...(definition.id === 'chatgptweb'
             ? {
                 parameters: session.chatgptWebThinkingEffortOverride

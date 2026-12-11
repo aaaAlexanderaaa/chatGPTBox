@@ -2,11 +2,14 @@ import { nativeChatgptConfig } from '../config/native-chatgpt.mjs'
 import { RuntimeMessage } from '../protocol/messages.mjs'
 import {
   nativeChatgptEditor,
+  nativeChatgptMessageEditEditor,
+  isConfiguredRedactionHostUrl,
   isMutationOnlyOwnExtensionNodes,
   isNativeChatgptHostPage,
   isNativeChatgptPage,
   isOwnNativeExtensionNode,
   listenNativeChatgptRouteChanges,
+  resolveGenericEditableTarget,
 } from './editor.mjs'
 import { capturePasteTarget, pasteTargetIsCurrent, insertNativePaste } from './paste-target.mjs'
 import { PASTE_LIMITS, scanPaste, redactPaste, validateEditedCandidate } from './redaction.mjs'
@@ -20,7 +23,37 @@ import { nativeText } from './strings.mjs'
 
 export function installNativePaste({ doc = document, browser, insert = insertNativePaste }) {
   const win = doc.defaultView
-  if (!isNativeChatgptHostPage(doc)) return { configure() {}, suspend() {}, dispose() {} }
+  const isChatgptHost = isNativeChatgptHostPage(doc)
+  const isTopHttpHost =
+    win &&
+    win.top === win &&
+    (doc.location?.protocol === 'https:' || doc.location?.hostname === 'localhost')
+  if (!isChatgptHost && !isTopHttpHost) return { configure() {}, suspend() {}, dispose() {} }
+  const isEnabledForDocument = (cfg) => {
+    if (!cfg) return isChatgptHost
+    if (isChatgptHost) {
+      return (
+        (cfg.chatgptNativePasteEnabled === true ||
+          isConfiguredRedactionHostUrl(doc.location.href, cfg.redactionEnabledSites, false)) &&
+        isNativeChatgptPage(doc)
+      )
+    }
+    return isConfiguredRedactionHostUrl(doc.location.href, cfg.redactionEnabledSites, false)
+  }
+  const resolveEditor = (eventTarget = null) =>
+    isChatgptHost
+      ? nativeChatgptMessageEditEditor(doc, eventTarget) || nativeChatgptEditor(doc)
+      : resolveGenericEditableTarget(doc, eventTarget)
+  const validatePasteEditor = (targetDoc, element) => {
+    if (!element) return false
+    if (isChatgptHost) {
+      return (
+        nativeChatgptEditor(targetDoc) === element ||
+        nativeChatgptMessageEditEditor(targetDoc, element) === element
+      )
+    }
+    return resolveGenericEditableTarget(targetDoc, element) === element
+  }
   let config = null,
     pending = null,
     stopped = false,
@@ -32,13 +65,21 @@ export function installNativePaste({ doc = document, browser, insert = insertNat
     message = '',
     scheduled = null,
     settledTimer = null,
+    dismissTimer = null,
     lastAnchor = null,
     lastEditor = null
   const SETTLED_MUTATION_DELAY_MS = 200
+  const NON_CHATGPT_DISMISS_MS = 4000
   const clearSettledTimer = () => {
     if (settledTimer !== null) {
       win.clearTimeout(settledTimer)
       settledTimer = null
+    }
+  }
+  const clearDismissTimer = () => {
+    if (dismissTimer !== null) {
+      win.clearTimeout(dismissTimer)
+      dismissTimer = null
     }
   }
   const findBodyFallbackAnchor = () => {
@@ -62,46 +103,104 @@ export function installNativePaste({ doc = document, browser, insert = insertNat
   const root = doc.createElement('div')
   root.className = 'chatgptbox-native-actions'
   root.setAttribute('data-chatgptbox-native-paste', '')
+  if (!isChatgptHost) {
+    Object.assign(root.style, {
+      position: 'fixed',
+      bottom: '16px',
+      right: '16px',
+      zIndex: '2147483645',
+      display: 'inline-flex',
+      alignItems: 'center',
+      gap: '8px',
+      padding: '6px 12px',
+      borderRadius: '999px',
+      fontSize: '12px',
+      fontFamily: '-apple-system, BlinkMacSystemFont, system-ui, sans-serif',
+      background: '#1c2024',
+      color: '#eef2f6',
+      border: '1px solid rgba(255,255,255,0.16)',
+      boxShadow: '0 8px 24px rgba(0,0,0,0.28)',
+    })
+  }
   const label = doc.createElement('span')
   label.setAttribute('role', 'status')
   const cancel = doc.createElement('button')
   cancel.type = 'button'
+  if (!isChatgptHost) {
+    Object.assign(cancel.style, {
+      border: '1px solid rgba(255,255,255,0.28)',
+      borderRadius: '999px',
+      background: 'transparent',
+      color: 'inherit',
+      padding: '2px 8px',
+      fontSize: '11px',
+      cursor: 'pointer',
+    })
+  }
   root.append(label, cancel)
   const show = (value) => {
+    clearDismissTimer()
     message = value
+    if (!isChatgptHost && !pending && value) {
+      dismissTimer = win.setTimeout(() => {
+        dismissTimer = null
+        if (!pending && message === value) {
+          message = ''
+          refresh()
+        }
+      }, NON_CHATGPT_DISMISS_MS)
+    }
     refresh()
   }
   const refresh = () => {
     scheduled = null
     if (
       stopped ||
-      config?.chatgptNativePasteEnabled === false ||
+      (config && !isEnabledForDocument(config)) ||
       !doc.body ||
-      !isNativeChatgptPage(doc)
+      (isChatgptHost && !isNativeChatgptPage(doc))
     ) {
       root.remove()
       lastAnchor = null
       return
     }
-    const editor = nativeChatgptEditor(doc)
+    const editor = isChatgptHost
+      ? pending?.target?.element || nativeChatgptEditor(doc)
+      : resolveEditor()
     lastEditor = editor
+    if (!isChatgptHost && !pending && !message) {
+      root.remove()
+      lastAnchor = null
+      return
+    }
     if (!editor && doc.readyState === 'loading') {
       root.remove()
       lastAnchor = null
       return
     }
-    const anchor = resolveAnchor(editor)
-    if (anchor && anchor !== root) {
-      if (lastAnchor !== anchor || !root.isConnected || anchor.nextElementSibling !== root) {
-        lastAnchor = anchor
-        anchor.after(root)
+    if (!isChatgptHost) {
+      if (!root.isConnected && doc.body) {
+        lastAnchor = null
+        doc.body.append(root)
       }
-    } else if (!root.isConnected && doc.body) {
-      lastAnchor = null
-      doc.body.append(root)
+    } else {
+      const anchor = resolveAnchor(editor)
+      if (anchor && anchor !== root) {
+        if (lastAnchor !== anchor || !root.isConnected || anchor.nextElementSibling !== root) {
+          lastAnchor = anchor
+          anchor.after(root)
+        }
+      } else if (!root.isConnected && doc.body) {
+        lastAnchor = null
+        doc.body.append(root)
+      }
     }
     const value = t(
-      !editor && config?.chatgptNativePasteEnabled
+      pending && message
+        ? message
+        : !isChatgptHost && message
+        ? message
+        : !editor && config && isEnabledForDocument(config)
         ? 'This editor or page is not supported.'
         : message ||
             (!config
@@ -115,12 +214,12 @@ export function installNativePaste({ doc = document, browser, insert = insertNat
     cancel.hidden = !pending
   }
   const schedule = ({ settled = false } = {}) => {
-    if (stopped || config?.chatgptNativePasteEnabled === false) return
+    if (stopped || (config && !isEnabledForDocument(config))) return
     if (settled) {
       if (scheduled || settledTimer !== null) return
       settledTimer = win.setTimeout(() => {
         settledTimer = null
-        if (!stopped && config?.chatgptNativePasteEnabled !== false && !scheduled) {
+        if (!stopped && (!config || isEnabledForDocument(config)) && !scheduled) {
           scheduled = win.requestAnimationFrame(refresh)
         }
       }, SETTLED_MUTATION_DELAY_MS)
@@ -306,8 +405,8 @@ export function installNativePaste({ doc = document, browser, insert = insertNat
     })()
   }
   const onPaste = (event) => {
-    if (stopped || config?.chatgptNativePasteEnabled === false || !event.isTrusted) return
-    const editor = nativeChatgptEditor(doc)
+    if (stopped || (config && !isEnabledForDocument(config)) || !event.isTrusted) return
+    const editor = resolveEditor(event.target)
     // Never take over search, rename, settings, or unknown website inputs.
     if (!editor) return
     if (!(event.target === editor || editor.contains(event.target))) return
@@ -341,7 +440,7 @@ export function installNativePaste({ doc = document, browser, insert = insertNat
     }
     let raw, target
     try {
-      target = capturePasteTarget(editor)
+      target = capturePasteTarget(editor, { validateEditor: validatePasteEditor })
       raw = event.clipboardData.getData('text/plain')
       if (raw.length > PASTE_LIMITS.maxReviewChars) {
         show('Paste is too large to review (over 200,000 characters). Split it into smaller parts.')
@@ -407,7 +506,7 @@ export function installNativePaste({ doc = document, browser, insert = insertNat
       counterUrl = doc.location.href
       counters = {}
     }
-    if (composing && composing !== nativeChatgptEditor(doc)) composing = null
+    if (composing && !validatePasteEditor(doc, composing)) composing = null
     if (!applying && pending && !pasteTargetIsCurrent(pending.target))
       finish(pending, 'The input changed. Paste again.')
     schedule()
@@ -435,7 +534,7 @@ export function installNativePaste({ doc = document, browser, insert = insertNat
       abort('The input changed. Paste again.')
   }
   const composition = (event) => {
-    const editor = nativeChatgptEditor(doc)
+    const editor = resolveEditor(event.target)
     if (editor && (event.target === editor || editor.contains(event.target))) {
       composing = event.type === 'compositionstart' ? editor : null
       if (composing) abort('The input changed. Paste again.')
@@ -511,7 +610,7 @@ export function installNativePaste({ doc = document, browser, insert = insertNat
     if (stopped) return
     abort('Review cancelled or target changed.')
     config = nativeChatgptConfig(value)
-    if (config.chatgptNativePasteEnabled) {
+    if (isEnabledForDocument(config)) {
       observer.observe(doc, { subtree: true, childList: true, characterData: true })
     } else observer.disconnect()
     t = nativeText(
@@ -524,7 +623,7 @@ export function installNativePaste({ doc = document, browser, insert = insertNat
   }
   const suspend = () => {
     // A known-off document stays native while unrelated settings are refreshed.
-    if (stopped || config?.chatgptNativePasteEnabled === false) return
+    if (stopped || (config && !isEnabledForDocument(config))) return
     abort('Review cancelled or target changed.')
     config = null
     show('Local check is starting. Paste again shortly.')
@@ -536,6 +635,7 @@ export function installNativePaste({ doc = document, browser, insert = insertNat
     }
     abort('Review cancelled or target changed.')
     clearSettledTimer()
+    clearDismissTimer()
     if (scheduled) {
       win.cancelAnimationFrame(scheduled)
       scheduled = 0
@@ -544,7 +644,7 @@ export function installNativePaste({ doc = document, browser, insert = insertNat
   }
   const onPageShow = (event) => {
     if (stopped || !event?.persisted) return
-    if (config?.chatgptNativePasteEnabled) {
+    if (config && isEnabledForDocument(config)) {
       observer.observe(doc, { subtree: true, childList: true, characterData: true })
     }
     schedule()
@@ -554,6 +654,7 @@ export function installNativePaste({ doc = document, browser, insert = insertNat
     abort('Review cancelled or target changed.')
     stopped = true
     clearSettledTimer()
+    clearDismissTimer()
     if (scheduled) win.cancelAnimationFrame(scheduled)
     observer.disconnect()
     win.removeEventListener('paste', onPaste, true)

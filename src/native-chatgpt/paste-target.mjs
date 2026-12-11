@@ -1,9 +1,14 @@
 import { nativeChatgptEditor, editorText } from './editor.mjs'
 
-export function capturePasteTarget(element) {
+const isTextFieldElement = (element) =>
+  element?.tagName === 'TEXTAREA' || element?.tagName === 'INPUT'
+
+const defaultValidateEditor = (doc, element) => nativeChatgptEditor(doc) === element
+
+export function capturePasteTarget(element, { validateEditor = defaultValidateEditor } = {}) {
   const doc = element.ownerDocument
-  if (nativeChatgptEditor(doc) !== element) throw new Error('This editor is not supported.')
-  const field = element.tagName === 'TEXTAREA'
+  if (!validateEditor(doc, element)) throw new Error('This editor is not supported.')
+  const field = isTextFieldElement(element)
   let range = null
   if (!field) {
     const selection = doc.defaultView.getSelection()
@@ -14,23 +19,30 @@ export function capturePasteTarget(element) {
     if (element.querySelector('img, video, audio, [contenteditable="false"]'))
       throw new Error('Only plain-text drafts are supported.')
   }
+  const hasFieldSelection =
+    field && typeof element.selectionStart === 'number' && typeof element.selectionEnd === 'number'
   return {
     element,
     doc,
     url: doc.location.href,
     text: editorText(element),
     range,
-    start: field ? element.selectionStart : range.startOffset,
-    end: field ? element.selectionEnd : range.endOffset,
+    start: field ? (hasFieldSelection ? element.selectionStart : null) : range.startOffset,
+    end: field ? (hasFieldSelection ? element.selectionEnd : null) : range.endOffset,
     startNode: range?.startContainer,
     endNode: range?.endContainer,
+    validateEditor,
   }
 }
 
 const selectionIsCurrent = (target) => {
   const { element, doc } = target
-  if (element.tagName === 'TEXTAREA')
-    return element.selectionStart === target.start && element.selectionEnd === target.end
+  if (isTextFieldElement(element)) {
+    if (typeof target.start === 'number' && typeof target.end === 'number') {
+      return element.selectionStart === target.start && element.selectionEnd === target.end
+    }
+    return !doc.hasFocus() || doc.activeElement === element
+  }
   // Window focus may temporarily move to the extension review, not the caret.
   if (!doc.hasFocus()) return true
   if (doc.activeElement !== element && !element.contains(doc.activeElement)) return false
@@ -47,13 +59,15 @@ const selectionIsCurrent = (target) => {
 
 export function pasteTargetIsCurrent(target) {
   const { element, doc, range } = target
+  const validateEditor =
+    typeof target.validateEditor === 'function' ? target.validateEditor : defaultValidateEditor
   return !!(
     element.isConnected &&
     doc.location.href === target.url &&
-    nativeChatgptEditor(doc) === element &&
+    validateEditor(doc, element) &&
     editorText(element) === target.text &&
     selectionIsCurrent(target) &&
-    (element.tagName === 'TEXTAREA' ||
+    (isTextFieldElement(element) ||
       (!element.querySelector('img, video, audio, [contenteditable="false"]') &&
         target.startNode.isConnected &&
         target.endNode.isConnected &&
@@ -69,8 +83,11 @@ export function insertNativePaste(target, value) {
   const { element, doc, range } = target
   element.focus({ preventScroll: true })
   if (!pasteTargetIsCurrent(target)) throw new Error('The input changed. Paste again.')
-  if (element.tagName === 'TEXTAREA') element.setSelectionRange(target.start, target.end)
-  else {
+  if (isTextFieldElement(element)) {
+    if (typeof target.start === 'number' && typeof target.end === 'number') {
+      element.setSelectionRange(target.start, target.end)
+    }
+  } else {
     const selection = doc.defaultView.getSelection()
     selection.removeAllRanges()
     selection.addRange(range.cloneRange())

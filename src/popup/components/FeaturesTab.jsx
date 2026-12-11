@@ -14,6 +14,7 @@ import { ContentExtractor } from '../sections/ContentExtractor.jsx'
 import { buildEngineOptions } from '../../config/engine-options.mjs'
 import { engineSelectionLabel, getSelectionString } from '../../config/engine-selection.mjs'
 import { BUILTIN_SITES, RETIRED_SITE_KEYS } from '../../config/schema.mjs'
+import { normalizeDomainHost, normalizeDomainList } from '../../config/native-chatgpt.mjs'
 import { NativeChatgptSettings } from './NativeChatgptSettings.jsx'
 
 const TEXT_INPUT_CLASS =
@@ -38,6 +39,8 @@ export function FeaturesTab({
   const [siteQuery, setSiteQuery] = useState('')
   const [siteFilter, setSiteFilter] = useState('all')
   const [expandedOverrides, setExpandedOverrides] = useState({})
+  const [muteHostInput, setMuteHostInput] = useState('')
+  const mutedSites = useMemo(() => normalizeDomainList(config.mutedSites || []), [config.mutedSites])
 
   const allSites = useMemo(() => {
     const stored = Array.isArray(config.siteAdapters) ? config.siteAdapters : []
@@ -212,6 +215,75 @@ export function FeaturesTab({
           showPasteRules={false}
           onOpenPrivacy={onOpenPrivacy}
         />
+      </div>
+
+      {/* Muted Websites */}
+      <div className="settings-card space-y-3" id="muted-sites">
+        <div>
+          <h3 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+            {t('Muted Websites')}{' '}
+            <span className="tabular-nums normal-case">({mutedSites.length})</span>
+          </h3>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            {t(
+              'Suppress automatic selection capsules, static site cards, and draft guard on these domains. Popup and Command Bar remain available.',
+            )}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <input
+            type="text"
+            value={muteHostInput}
+            onInput={(e) => setMuteHostInput(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                const host = normalizeDomainHost(muteHostInput)
+                if (host) {
+                  updateConfig({ mutedSites: normalizeDomainList([...mutedSites, host]) })
+                  setMuteHostInput('')
+                }
+              }
+            }}
+            placeholder={t('e.g. docs.google.com')}
+            className="flex-1 h-8 px-2.5 text-xs bg-input border border-border rounded-lg text-foreground"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              const host = normalizeDomainHost(muteHostInput)
+              if (host) {
+                updateConfig({ mutedSites: normalizeDomainList([...mutedSites, host]) })
+                setMuteHostInput('')
+              }
+            }}
+            className="h-8 px-3 text-xs font-medium rounded-lg bg-secondary hover:bg-secondary/80 text-foreground"
+          >
+            {t('Mute')}
+          </button>
+        </div>
+        {mutedSites.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {mutedSites.map((host) => (
+              <span
+                key={host}
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs bg-secondary border border-border text-foreground"
+              >
+                {host}
+                <button
+                  type="button"
+                  aria-label={t('Unmute')}
+                  onClick={() =>
+                    updateConfig({ mutedSites: mutedSites.filter((item) => item !== host) })
+                  }
+                  className="text-muted-foreground hover:text-foreground"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Grouped Site Rules */}

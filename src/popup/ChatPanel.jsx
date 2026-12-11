@@ -8,6 +8,8 @@ import ConversationCard from '../components/ConversationCard'
 import { useConfig } from '../hooks/use-config.mjs'
 import { initSession } from '../services/init-session.mjs'
 import { createSession } from '../services/local-session.mjs'
+import { getSelectionString } from '../config/engine-selection.mjs'
+import { evaluateOutboundRedaction } from '../services/outbound-redaction.mjs'
 import { readInputDraft, writeInputDraft, removeInputDraft } from '../services/input-drafts.mjs'
 import { RuntimeMessage } from '../protocol/messages.mjs'
 import { cockpitHrefForSession } from '../components/ConversationCard/dsh-decision-state.mjs'
@@ -193,9 +195,97 @@ export function ChatPanel() {
   const { waiting, status } = useDshWaiting(dshEnabled)
   const [session, setSession] = useState(null)
   const [isGenerating, setIsGenerating] = useState(false)
+  const [pendingRedaction, setPendingRedaction] = useState(null)
   const latestSessionRef = useRef(null)
   const isGeneratingRef = useRef(false)
   const draftFlushRef = useRef(null)
+  const redactionCountersRef = useRef({})
+  const redactionResolverRef = useRef(null)
+
+  useEffect(
+    () => () => {
+      redactionResolverRef.current?.('cancel')
+      redactionResolverRef.current = null
+    },
+    [],
+  )
+
+  const resolvePopupRedaction = (choice) => {
+    const resolver = redactionResolverRef.current
+    redactionResolverRef.current = null
+    setPendingRedaction(null)
+    resolver?.(choice)
+  }
+
+  const handleBeforeSend = async ({
+    question,
+    attachments = [],
+    session: activeSession,
+    isRetry = false,
+  }) => {
+    const mode = config?.outboundRedactionMode
+    if (!mode || mode === 'off') return { question, attachments, outboundConversationRecords: null }
+    const engineSelection = getSelectionString(activeSession)
+    let check
+    try {
+      check = evaluateOutboundRedaction(question, {
+        config,
+        engineSelection,
+        conversationRecords: activeSession?.conversationRecords,
+        isRetry,
+        counters: redactionCountersRef.current,
+      })
+    } catch (error) {
+      check = {
+        action: 'block',
+        reason: error?.message || t('Outbound redaction blocked this message.'),
+        matches: [],
+      }
+    }
+    if (check.action === 'allow') {
+      return { question: check.text ?? question, attachments, outboundConversationRecords: null }
+    }
+    if (check.action === 'redacted') {
+      return {
+        question: check.redactedText,
+        displayQuestion: check.redactedText,
+        attachments,
+        outboundConversationRecords: check.redactedConversationRecords || null,
+      }
+    }
+    if (check.action === 'switch_local' && check.localFallbackEngine) {
+      return {
+        question,
+        attachments,
+        engineSelection: check.localFallbackEngine,
+        outboundConversationRecords: null,
+      }
+    }
+    const choice = await new Promise((resolve) => {
+      redactionResolverRef.current = resolve
+      setPendingRedaction({ check })
+    })
+    if (choice === 'redacted' && (check.redactedText || check.redactedConversationRecords)) {
+      return {
+        question: check.redactedText ?? question,
+        displayQuestion: check.redactedText ?? question,
+        attachments,
+        outboundConversationRecords: check.redactedConversationRecords || null,
+      }
+    }
+    if (choice === 'local' && check.localFallbackEngine) {
+      return {
+        question,
+        attachments,
+        engineSelection: check.localFallbackEngine,
+        outboundConversationRecords: null,
+      }
+    }
+    if (choice === 'original' && check.action !== 'block' && !check.hasSecrets) {
+      return { question, attachments, outboundConversationRecords: null }
+    }
+    return { cancel: true }
+  }
 
   useEffect(() => {
     if (!config.modelName && !config.apiMode) return
@@ -265,6 +355,58 @@ export function ChatPanel() {
         </div>
       )}
 
+      {pendingRedaction && (
+        <div
+          role="alert"
+          className="mx-3 mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs space-y-2 shrink-0"
+        >
+          <div className="font-medium text-foreground">
+            {pendingRedaction.check.action === 'block'
+              ? pendingRedaction.check.reason ||
+                t('Outbound redaction blocked this message.')
+              : t('Sensitive content detected ({{count}} match(es)) before sending.', {
+                  count: pendingRedaction.check.matches?.length || 0,
+                })}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {pendingRedaction.check.redactedText && (
+              <button
+                type="button"
+                onClick={() => resolvePopupRedaction('redacted')}
+                className="px-2.5 py-1 rounded-md bg-primary text-primary-foreground text-[11px] font-medium"
+              >
+                {t('Redact & Send')}
+              </button>
+            )}
+            {pendingRedaction.check.localFallbackEngine && (
+              <button
+                type="button"
+                onClick={() => resolvePopupRedaction('local')}
+                className="px-2.5 py-1 rounded-md border border-border bg-card text-foreground text-[11px]"
+              >
+                {t('Use local model')}
+              </button>
+            )}
+            {pendingRedaction.check.action !== 'block' && !pendingRedaction.check.hasSecrets && (
+              <button
+                type="button"
+                onClick={() => resolvePopupRedaction('original')}
+                className="px-2.5 py-1 rounded-md border border-border bg-card text-foreground text-[11px]"
+              >
+                {t('Send original')}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => resolvePopupRedaction('cancel')}
+              className="px-2.5 py-1 rounded-md border border-border bg-card text-muted-foreground text-[11px]"
+            >
+              {t('Cancel')}
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="flex-1 min-h-0 chatgptbox-container">
         {session && (
           <ConversationCard
@@ -273,6 +415,7 @@ export function ChatPanel() {
             pageMode={true}
             draftKey="popup-draft"
             draftFlushRef={draftFlushRef}
+            beforeSend={handleBeforeSend}
             onUpdate={(_port, nextSession, items = []) => {
               if (nextSession) latestSessionRef.current = nextSession
               const last = Array.isArray(items) ? items.at(-1) : null

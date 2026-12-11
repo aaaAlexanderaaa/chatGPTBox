@@ -21,10 +21,28 @@ export function GeneralTab({ config, updateConfig }) {
 
   const languageOptions = useMemo(() => buildLanguageOptions(t), [t])
 
+  const isChromium = useMemo(() => {
+    try {
+      return Browser.runtime.getManifest().manifest_version === 3
+    } catch {
+      return true
+    }
+  }, [])
+
   const clickActionOptions = useMemo(
     () => [
-      { value: 'popup', label: t('Open Popup (Chat & Quick Controls)') },
+      { value: 'popup', label: t('Open Popup (Assistant Hub & Quick Chat)') },
+      ...(isChromium ? [{ value: 'sidepanel', label: t('Open Side Panel directly') }] : []),
       ...Object.entries(menuConfig).map(([value, v]) => ({ value, label: t(v.label) })),
+    ],
+    [t, isChromium],
+  )
+
+  const selectionTriggerOptions = useMemo(
+    () => [
+      { value: 'minimal', label: t('Compact capsule (2-3 actions, recommended)') },
+      { value: 'modifier', label: t('Hold Alt / Cmd / Ctrl while selecting') },
+      { value: 'off', label: t('Off (use Popup, Right-click, or Command Bar)') },
     ],
     [t],
   )
@@ -41,14 +59,6 @@ export function GeneralTab({ config, updateConfig }) {
       .catch(() => {})
     return () => {
       active = false
-    }
-  }, [])
-
-  const isChromium = useMemo(() => {
-    try {
-      return Browser.runtime.getManifest().manifest_version === 3
-    } catch {
-      return true
     }
   }, [])
 
@@ -107,6 +117,25 @@ export function GeneralTab({ config, updateConfig }) {
               minWidth="220px"
             />
           </SettingRow>
+
+          <SettingRow
+            label={t('Text Selection Trigger')}
+            hint={t('How selection actions appear on webpages')}
+          >
+            <SelectField
+              value={config.selectionTriggerMode || 'minimal'}
+              onChange={(value) => updateConfig({ selectionTriggerMode: value })}
+              options={selectionTriggerOptions}
+              minWidth="220px"
+            />
+          </SettingRow>
+
+          <ToggleRow
+            label={t('Protect unsent long drafts')}
+            hint={t('Back up long webpage inputs locally in extension storage (opt-in, 7-day expiry, excludes passwords & protected AI sites)')}
+            checked={config.inputDraftGuardEnabled === true}
+            onChange={(value) => updateConfig({ inputDraftGuardEnabled: value })}
+          />
         </SettingSection>
 
         <Divider />

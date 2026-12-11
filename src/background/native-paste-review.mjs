@@ -1,6 +1,6 @@
 import Browser from 'webextension-polyfill'
 import { RuntimeMessage } from '../protocol/messages.mjs'
-import { isNativeChatgptUrl } from '../native-chatgpt/editor.mjs'
+import { isConfiguredRedactionHostUrl, isNativeChatgptUrl } from '../native-chatgpt/editor.mjs'
 import { isPasteJobId, PASTE_REVIEW_TTL_MS } from '../native-chatgpt/review-contract.mjs'
 
 // Only addressing metadata and one-use capabilities enter the background.
@@ -40,12 +40,28 @@ export function createNativePasteReviewService(browser) {
     sender.documentId === job.documentId
   return {
     async open(message, sender) {
+      let allowedUrl = isNativeChatgptUrl(sender?.url)
+      if (!allowedUrl && sender?.url && browser.storage?.local?.get) {
+        try {
+          const cfg = await browser.storage.local.get({
+            chatgptNativePasteEnabled: false,
+            redactionEnabledSites: [],
+          })
+          allowedUrl = isConfiguredRedactionHostUrl(
+            sender.url,
+            cfg?.redactionEnabledSites,
+            cfg?.chatgptNativePasteEnabled === true,
+          )
+        } catch {
+          allowedUrl = false
+        }
+      }
       if (
         sender?.id !== browser.runtime.id ||
         sender.frameId !== 0 ||
         !Number.isInteger(sender.tab?.id) ||
         !sender.documentId ||
-        !isNativeChatgptUrl(sender.url) ||
+        !allowedUrl ||
         !isPasteJobId(message.data?.jobId)
       )
         throw new Error('The paste review request is not from a supported document.')

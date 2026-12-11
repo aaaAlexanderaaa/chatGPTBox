@@ -9,6 +9,7 @@ import { getUserConfig } from '../../config/storage.mjs'
 import { fetchSSE } from '../../utils/fetch-sse.mjs'
 import { getConversationPairs } from '../../utils/get-conversation-pairs.mjs'
 import {
+  buildMultimodalUserContent,
   completionOutcome,
   getRequestConversationRecords,
   pushRecord,
@@ -76,7 +77,10 @@ export async function generateAnswersWithCustomApi(
     getRequestConversationRecords(session).slice(-config.maxConversationContextLength),
     false,
   )
-  prompt.push({ role: 'user', content: question })
+  prompt.push({
+    role: 'user',
+    content: buildMultimodalUserContent(question, session?.attachments, 'openai'),
+  })
 
   let answer = ''
   let reasoning = ''

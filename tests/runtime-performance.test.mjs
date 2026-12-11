@@ -27,36 +27,33 @@ afterEach(() => {
 })
 
 describe('P2 on-demand content UI injector', () => {
-  it('injects CSS before JS in MV3 using documentIds and deduplicates concurrent requests', async () => {
+  it('injects zero host CSS and executes JS in MV3 using documentIds with concurrent deduplication', async () => {
     const calls = []
-    let releaseCss
+    let releaseJs
     const browser = {
       runtime: { id: 'ext-1' },
       scripting: {
         insertCSS: vi.fn(async (args) => {
           calls.push(['insertCSS', args])
-          await new Promise((resolve) => {
-            releaseCss = resolve
-          })
         }),
         executeScript: vi.fn(async (args) => {
           calls.push(['executeScript', args])
+          await new Promise((resolve) => {
+            releaseJs = resolve
+          })
         }),
       },
     }
     const sender = { id: 'ext-1', tab: { id: 42 }, frameId: 0, documentId: 'doc-abc' }
     const p1 = ensureContentUiForSender(sender, browser)
     const p2 = ensureContentUiForSender(sender, browser)
-    releaseCss()
+    releaseJs()
     await Promise.all([p1, p2])
 
-    expect(browser.scripting.insertCSS).toHaveBeenCalledTimes(1)
+    expect(CONTENT_UI_CSS_FILES).toEqual([])
+    expect(browser.scripting.insertCSS).not.toHaveBeenCalled()
     expect(browser.scripting.executeScript).toHaveBeenCalledTimes(1)
     expect(calls).toEqual([
-      [
-        'insertCSS',
-        { target: { tabId: 42, documentIds: ['doc-abc'] }, files: [...CONTENT_UI_CSS_FILES] },
-      ],
       [
         'executeScript',
         { target: { tabId: 42, documentIds: ['doc-abc'] }, files: [...CONTENT_UI_JS_FILES] },
@@ -64,7 +61,7 @@ describe('P2 on-demand content UI injector', () => {
     ])
   })
 
-  it('falls back to MV2 tabs.insertCSS and tabs.executeScript in exact order', async () => {
+  it('falls back to MV2 tabs.executeScript in exact order without leaking host CSS', async () => {
     const order = []
     const browser = {
       runtime: { id: 'ext-1' },
@@ -75,8 +72,6 @@ describe('P2 on-demand content UI injector', () => {
     }
     await ensureContentUiForSender({ id: 'ext-1', tab: { id: 9 }, frameId: 2 }, browser)
     expect(order).toEqual([
-      ['css', 'shared.css', 2],
-      ['css', 'content-script.css', 2],
       ['js', 'shared.js', 2],
       ['js', 'content-script-ui.js', 2],
     ])
@@ -99,8 +94,6 @@ describe('P2 on-demand content UI injector', () => {
     expect(browser.scripting.insertCSS).not.toHaveBeenCalled()
     expect(browser.scripting.executeScript).not.toHaveBeenCalled()
     expect(order).toEqual([
-      ['css', 'shared.css', 0],
-      ['css', 'content-script.css', 0],
       ['js', 'shared.js', 0],
       ['js', 'content-script-ui.js', 0],
     ])
@@ -275,37 +268,21 @@ describe('P2 thin content-script shell', () => {
     ).toBe(true)
   })
 
-  it('cancels a pending selection toolbar open when mousedown occurs while EnsureContentUi is in flight', async () => {
+  it('renders lightweight Shadow DOM micro-capsule on selection without injecting heavy UI and dismisses on outside mousedown', async () => {
     const dom = new JSDOM('<main><p id="txt">Selectable text</p></main>', {
       url: 'https://example.com/post',
       pretendToBeVisual: true,
     })
     cleanups.push(() => dom.window.close())
 
-    let releaseInject
     const hostGlobal = {}
-    const uiApi = {
-      openSelectionToolbar: vi.fn(async () => {}),
-      handlePointerDownOutside: vi.fn(),
-      deleteToolbar: vi.fn(),
-      containsTarget: () => false,
-      hasToolbar: () => false,
-    }
     const browser = {
       storage: {
-        local: { get: vi.fn(async (defaults) => ({ ...defaults })) },
+        local: { get: vi.fn(async (defaults) => ({ ...defaults })), set: vi.fn(async () => {}) },
         onChanged: { addListener: vi.fn(), removeListener: vi.fn() },
       },
       runtime: {
-        sendMessage: vi.fn(
-          () =>
-            new Promise((resolve) => {
-              releaseInject = () => {
-                hostGlobal.__chatgptboxContentUi = uiApi
-                resolve({ ok: true })
-              }
-            }),
-        ),
+        sendMessage: vi.fn(async () => ({ ok: true })),
         onMessage: { addListener: vi.fn(), removeListener: vi.fn() },
       },
     }
@@ -318,13 +295,20 @@ describe('P2 thin content-script shell', () => {
     })
     cleanups.push(shell.dispose)
 
-    // Stub non-empty selection
     vi.spyOn(dom.window, 'getSelection').mockReturnValue({
       rangeCount: 1,
       isCollapsed: false,
       toString: () => 'Selectable text',
       getRangeAt: () => ({
         endContainer: dom.window.document.getElementById('txt').firstChild,
+        getBoundingClientRect: () => ({
+          left: 100,
+          right: 200,
+          top: 120,
+          bottom: 140,
+          width: 100,
+          height: 20,
+        }),
         cloneRange: () => ({
           startContainer: null,
           startOffset: 0,
@@ -336,14 +320,14 @@ describe('P2 thin content-script shell', () => {
 
     dom.window.document.dispatchEvent(new dom.window.MouseEvent('mouseup', { bubbles: true }))
     await vi.waitFor(() => {
-      expect(browser.runtime.sendMessage).toHaveBeenCalledTimes(1)
+      expect(dom.window.document.querySelector('[data-chatgptbox-micro-capsule]')).toBeTruthy()
     })
+    // Ordinary text selection loads ZERO heavy bundles.
+    expect(browser.runtime.sendMessage).not.toHaveBeenCalled()
 
-    // User clicks away before EnsureContentUi finishes
+    // Clicking outside dismisses the micro-capsule cleanly.
     dom.window.document.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true }))
-    releaseInject()
-    await new Promise((r) => setTimeout(r, 20))
-    expect(uiApi.openSelectionToolbar).not.toHaveBeenCalled()
+    expect(dom.window.document.querySelector('[data-chatgptbox-micro-capsule]')).toBeNull()
   })
 
   it('does not cache stale shell config if storage.onChanged fires while readShellConfig is in flight', async () => {
@@ -371,6 +355,7 @@ describe('P2 thin content-script shell', () => {
             }
             return { ...defaults, browserAssistantEnabled: true }
           }),
+          set: vi.fn(async () => {}),
         },
         onChanged: {
           addListener: (fn) => changeListeners.add(fn),
@@ -397,13 +382,21 @@ describe('P2 thin content-script shell', () => {
     releaseFirstRead()
     await new Promise((r) => setTimeout(r, 20))
 
-    // Next selection event must re-read fresh config instead of using stale in-flight result.
+    // Next selection event must re-read fresh config and mount micro-capsule without heavy injection.
     vi.spyOn(dom.window, 'getSelection').mockReturnValue({
       rangeCount: 1,
       isCollapsed: false,
       toString: () => 'Selectable text',
       getRangeAt: () => ({
         endContainer: dom.window.document.getElementById('txt').firstChild,
+        getBoundingClientRect: () => ({
+          left: 100,
+          right: 200,
+          top: 120,
+          bottom: 140,
+          width: 100,
+          height: 20,
+        }),
         cloneRange: () => ({
           startContainer: null,
           startOffset: 0,
@@ -415,8 +408,9 @@ describe('P2 thin content-script shell', () => {
     dom.window.document.dispatchEvent(new dom.window.MouseEvent('mouseup', { bubbles: true }))
     await vi.waitFor(() => {
       expect(getCount).toBe(2)
-      expect(sendMessage).toHaveBeenCalledTimes(1)
+      expect(dom.window.document.querySelector('[data-chatgptbox-micro-capsule]')).toBeTruthy()
     })
+    expect(sendMessage).not.toHaveBeenCalled()
   })
 
   it('tears down managed intervals registered via shared global registry on non-persisted pagehide', () => {

@@ -1,0 +1,30 @@
+// Minimal built-in static site key list shared by the lightweight <all_urls>
+// content-script shell so it never pulls schema metadata into content-script.js.
+
+export const BUILTIN_SITE_KEYS = Object.freeze([
+  'github',
+  'gitlab',
+  'youtube',
+  'reddit',
+  'stackoverflow',
+  'arxiv',
+  'bilibili',
+  'zhihu',
+  'juejin',
+  'mp.weixin.qq',
+  'quora',
+  'followin',
+  'google',
+  'bing',
+  'duckduckgo',
+  'kagi',
+  'baidu',
+  'brave',
+  'yahoo',
+  'startpage',
+  'yandex',
+  'naver',
+  'searx',
+  'ecosia',
+  'presearch',
+])

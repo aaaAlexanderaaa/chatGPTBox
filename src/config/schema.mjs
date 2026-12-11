@@ -1,6 +1,10 @@
-// Pure configuration metadata registry — zero re2js, zero UI/i18n, zero module imports.
+// Pure configuration metadata registry — zero re2js, zero UI/i18n, zero heavy imports.
 // Single owner for built-in sites, domain membership, runtime-state vs preference
 // separation, safe reset boundaries, and selective export domains.
+
+import { BUILTIN_SITE_KEYS } from './builtin-site-keys.mjs'
+
+export { BUILTIN_SITE_KEYS }
 
 export const BUILTIN_SITES = Object.freeze([
   // Content sites (12)
@@ -35,8 +39,6 @@ export const BUILTIN_SITES = Object.freeze([
 
 export const RETIRED_SITE_KEYS = Object.freeze(new Set(['neeva']))
 
-export const BUILTIN_SITE_KEYS = Object.freeze(BUILTIN_SITES.map((site) => site.key))
-
 // Runtime state, credentials, and host-local grants that must NEVER be wiped by
 // "Reset settings" and must NEVER be exported in portable config files.
 export const RUNTIME_STATE_KEYS = Object.freeze(
@@ -70,6 +72,7 @@ export const RUNTIME_STATE_KEYS = Object.freeze(
     'selectionTools',
     'selectionToolsDesc',
     'siteAdapters',
+    'functionUsageByDomain',
   ]),
 )
 
@@ -107,6 +110,8 @@ export const DOMAIN_CONFIG_KEYS = Object.freeze({
     'preferredLanguage',
     'clickIconAction',
     'hideContextMenu',
+    'selectionTriggerMode',
+    'inputDraftGuardEnabled',
   ],
   appearance: [
     'themeMode',
@@ -139,6 +144,8 @@ export const DOMAIN_CONFIG_KEYS = Object.freeze({
   ],
   engines: [
     'modelName',
+    'fastEngineSelection',
+    'deepEngineSelection',
     'l1Providers',
     'maxResponseTokenLength',
     'maxConversationContextLength',
@@ -167,6 +174,8 @@ export const DOMAIN_CONFIG_KEYS = Object.freeze({
     'chatgptNativePasteBuiltins',
     'chatgptNativePasteRichTextPolicy',
     'chatgptNativePasteScanLimit',
+    'outboundRedactionMode',
+    'localFallbackEngine',
   ],
   sites: [
     'chatgptNativeRewriteEnabled',
@@ -175,6 +184,8 @@ export const DOMAIN_CONFIG_KEYS = Object.freeze({
     'chatgptNativeModelLockEffort',
     'activeSiteAdapters',
     'siteEngineOverrides',
+    'mutedSites',
+    'sitePreferences',
     'siteRegex',
     'useSiteRegexOnly',
     'inputQuery',
@@ -210,7 +221,11 @@ export const DOMAIN_CONFIG_KEYS = Object.freeze({
 // Activation flags that require explicit host opt-in / dynamic script registration
 // (excluded from portable transfers, reset safely through activation services).
 export const ACTIVATION_ONLY_KEYS = Object.freeze(
-  new Set(['chatgptNativePasteEnabled', 'chatgptNativeModelLockEnabled']),
+  new Set([
+    'chatgptNativePasteEnabled',
+    'redactionEnabledSites',
+    'chatgptNativeModelLockEnabled',
+  ]),
 )
 
 export const CONFIG_DOMAINS = Object.freeze(Object.keys(DOMAIN_CONFIG_KEYS))

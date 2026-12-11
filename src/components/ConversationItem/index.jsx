@@ -4,6 +4,7 @@ import CopyButton from '../CopyButton'
 import ReadButton from '../ReadButton'
 import PropTypes from 'prop-types'
 import MarkdownRender from '../MarkdownRender/markdown.jsx'
+import { ErrorRecoveryCard } from '../ErrorRecoveryCard/index.jsx'
 import { useTranslation } from 'react-i18next'
 import { cn } from '../../utils/cn.mjs'
 
@@ -88,12 +89,8 @@ export function ConversationItem({ type, content, descName, onRetry, isStreaming
 
         {/* Error Content */}
         <div className="flex-1 min-w-0">
-          {onRetry && (
-            <button type="button" onClick={onRetry} className="gpt-util-icon" title={t('Retry')}>
-              <RefreshCw size={16} />
-            </button>
-          )}
           <MarkdownRender>{content}</MarkdownRender>
+          <ErrorRecoveryCard errorText={content} onRetry={onRetry} />
         </div>
       </div>
     )

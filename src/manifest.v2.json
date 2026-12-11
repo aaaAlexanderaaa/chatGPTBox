@@ -69,15 +69,17 @@
     }
   ],
   "web_accessible_resources": [
-    "logo.png"
+    "logo.png",
+    "locales/*.json",
+    "katex-fonts.css"
   ],
   "commands": {
-    "newChat": {
+    "openCommandBar": {
       "suggested_key": {
-        "default": "Ctrl+B",
-        "mac": "MacCtrl+B"
+        "default": "Alt+K",
+        "mac": "Alt+K"
       },
-      "description": "Create a new chat"
+      "description": "Open the browser assistant command bar"
     },
     "summarizePage": {
       "suggested_key": {

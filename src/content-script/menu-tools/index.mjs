@@ -4,6 +4,12 @@ import { openUrl } from '../../utils/open-url'
 import { RuntimeMessage } from '../../protocol/messages.mjs'
 
 export const config = {
+  openCommandBar: {
+    label: 'Command Bar',
+    genPrompt: async () => {
+      return ''
+    },
+  },
   newChat: {
     label: 'New Chat',
     genPrompt: async () => {

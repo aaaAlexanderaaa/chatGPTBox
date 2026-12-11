@@ -1,4 +1,5 @@
 import { isDedicatedChatgptProxyTabUrl } from '../utils/chatgpt-proxy-tab.mjs'
+import { normalizeDomainHost, normalizeDomainList } from '../config/native-chatgpt.mjs'
 // Site semantics live here; the provider module does not own native page UX.
 export {
   readEditableRange as nativeRangeText,
@@ -17,6 +18,79 @@ export function isNativeChatgptHostUrl(value) {
     hostname === 'chatgpt.com' &&
     !isDedicatedChatgptProxyTabUrl(value)
   )
+}
+
+export function isConfiguredRedactionHostUrl(value, enabledSites = [], chatgptEnabled = false) {
+  if (chatgptEnabled && isNativeChatgptUrl(value)) return true
+  let url
+  try {
+    url = new URL(value)
+  } catch {
+    return false
+  }
+  if (url.protocol !== 'https:' && url.hostname !== 'localhost') return false
+  if (isDedicatedChatgptProxyTabUrl(value)) return false
+  const host = normalizeDomainHost(url.hostname)
+  if (!host) return false
+  const allowed = normalizeDomainList(enabledSites)
+  if (!allowed.includes(host)) return false
+  if (host === 'chatgpt.com') return isNativeChatgptUrl(value)
+  return true
+}
+
+const EXCLUDED_GENERIC_INPUT_TYPES = new Set([
+  'password',
+  'hidden',
+  'checkbox',
+  'radio',
+  'file',
+  'submit',
+  'button',
+  'reset',
+  'image',
+  'range',
+  'color',
+  'date',
+  'datetime-local',
+  'month',
+  'time',
+  'week',
+  'number',
+])
+
+export function resolveGenericEditableTarget(doc, eventTarget = null) {
+  const candidates = [eventTarget, doc?.activeElement].filter(Boolean)
+  for (const start of candidates) {
+    let node = start.nodeType === 1 ? start : start.parentElement
+    while (node && node !== doc.body) {
+      if (node.matches?.('[data-chatgptbox-assistant], [data-chatgptbox-shadow-host]')) return null
+      if (node.tagName === 'TEXTAREA') {
+        if (node.disabled || node.readOnly) return null
+        return node
+      }
+      if (node.tagName === 'INPUT') {
+        const type = (node.type || 'text').toLowerCase()
+        if (EXCLUDED_GENERIC_INPUT_TYPES.has(type) || node.disabled || node.readOnly) return null
+        if (type === 'search' || node.getAttribute?.('role') === 'searchbox') return null
+        return node
+      }
+      if (node.isContentEditable || node.getAttribute?.('contenteditable') === 'true') {
+        if (node.getAttribute?.('aria-disabled') === 'true') return null
+        // Walk up to outermost contenteditable host
+        let host = node
+        while (
+          host.parentElement &&
+          (host.parentElement.isContentEditable ||
+            host.parentElement.getAttribute?.('contenteditable') === 'true')
+        ) {
+          host = host.parentElement
+        }
+        return host
+      }
+      node = node.parentElement
+    }
+  }
+  return null
 }
 
 export function isNativeChatgptHostPage(doc) {
@@ -135,6 +209,55 @@ function isUsableMainEditor(element, doc, checkViewportBox) {
     }
   }
   return true
+}
+
+const CHATGPT_MESSAGE_EDIT_CONTAINER_SELECTOR =
+  'article[data-testid^="conversation-turn-"], [data-testid^="conversation-turn-"], [data-turn="user"], [data-turn-id], [data-message-author-role="user"], [data-message-id]'
+
+export function nativeChatgptMessageEditEditor(doc, eventTarget = null) {
+  if (!isNativeChatgptPage(doc)) return null
+  const candidates = [eventTarget, doc?.activeElement].filter(Boolean)
+  const checkViewportBox = hasRealViewportLayout(doc)
+  for (const start of candidates) {
+    let node = start.nodeType === 1 ? start : start.parentElement
+    while (node && node !== doc.body) {
+      if (
+        node.matches?.(
+          '[data-chatgptbox-assistant], [data-chatgptbox-shadow-host], nav, aside, [role="dialog"]',
+        )
+      ) {
+        return null
+      }
+      const isCandidate =
+        node.tagName === 'TEXTAREA' ||
+        node.matches?.(
+          '[contenteditable="true" i], [contenteditable="plaintext-only" i], [contenteditable=""]',
+        )
+      if (isCandidate) {
+        let host = node
+        if (host.tagName !== 'TEXTAREA') {
+          while (
+            host.parentElement &&
+            host.parentElement.matches?.(
+              '[contenteditable="true" i], [contenteditable="plaintext-only" i], [contenteditable=""]',
+            )
+          ) {
+            host = host.parentElement
+          }
+        }
+        if (
+          host.closest?.(CHATGPT_MESSAGE_EDIT_CONTAINER_SELECTOR) &&
+          !host.closest?.('nav, aside, [role="dialog"]') &&
+          isUsableMainEditor(host, doc, checkViewportBox)
+        ) {
+          return host
+        }
+        return null
+      }
+      node = node.parentElement
+    }
+  }
+  return null
 }
 
 export function nativeChatgptEditor(doc) {

@@ -47,6 +47,9 @@ export function initSession({
   chatgptWebHistoryDisabledOverride = null,
   chatgptWebIncrementalOutput = null,
   chatgptWebThinkingEffortOverride = null,
+  sourceUrl = null,
+  sourceTitle = null,
+  attachments = null,
 } = {}) {
   return {
     // common
@@ -57,6 +60,9 @@ export function initSession({
     sessionId: uuidv4(),
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
+    sourceUrl: typeof sourceUrl === 'string' && sourceUrl ? sourceUrl : null,
+    sourceTitle: typeof sourceTitle === 'string' && sourceTitle ? sourceTitle : null,
+    attachments: Array.isArray(attachments) && attachments.length > 0 ? attachments : null,
 
     aiName:
       modelName || apiMode

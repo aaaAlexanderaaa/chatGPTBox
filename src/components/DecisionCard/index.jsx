@@ -21,7 +21,10 @@ function DecisionCard(props) {
 
   useEffect(() => {
     if (!props.container) return
-    applyChatGptBoxAppearance(props.container, config, resolvedTheme)
+    const target =
+      props.container.shadowRoot?.querySelector('[data-chatgptbox-shadow-mount]') ||
+      props.container
+    applyChatGptBoxAppearance(target, config, resolvedTheme)
   }, [
     resolvedTheme,
     config.accentColorLight,
@@ -116,6 +119,8 @@ function DecisionCard(props) {
                   question={question}
                   closeable={true}
                   onClose={closeChat}
+                  beforeSend={props.beforeSend}
+                  topBanner={props.topBanner}
                 />
               )
             case 'manually':
@@ -126,6 +131,8 @@ function DecisionCard(props) {
                     question={question}
                     closeable={true}
                     onClose={closeChat}
+                    beforeSend={props.beforeSend}
+                    topBanner={props.topBanner}
                   />
                 )
               }
@@ -166,6 +173,8 @@ function DecisionCard(props) {
                     question={question}
                     closeable={true}
                     onClose={closeChat}
+                    beforeSend={props.beforeSend}
+                    topBanner={props.topBanner}
                   />
                 )
               }
@@ -176,6 +185,8 @@ function DecisionCard(props) {
                     question={question}
                     closeable={true}
                     onClose={closeChat}
+                    beforeSend={props.beforeSend}
+                    topBanner={props.topBanner}
                   />
                 )
               }
@@ -227,6 +238,8 @@ DecisionCard.propTypes = {
   question: PropTypes.string.isRequired,
   siteConfig: PropTypes.object.isRequired,
   container: PropTypes.object.isRequired,
+  beforeSend: PropTypes.func,
+  topBanner: PropTypes.node,
 }
 
 export default DecisionCard

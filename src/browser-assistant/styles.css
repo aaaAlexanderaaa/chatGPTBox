@@ -18,6 +18,7 @@
   --accent-ink: #0058b0;
   --primary: #0071e3;
   --primary-foreground: #ffffff;
+  --status-ok: #18794e;
   --status-warn: #9a4a00;
   --status-warn-bg: #fff4d6;
   --status-danger: #ce2c31;
@@ -62,6 +63,7 @@
   --accent-ink: #8cc4ff;
   --primary: #3b9eff;
   --primary-foreground: #09131f;
+  --status-ok: #4cc38a;
   --status-warn: #ffb224;
   --status-warn-bg: #2b2111;
   --status-danger: #ff6369;
@@ -621,13 +623,22 @@
 .box-assistant-chat .input-box {
   position: relative;
   display: flex;
-  align-items: flex-end;
+  flex-direction: column;
+  align-items: stretch;
   gap: 8px;
   margin-top: 12px;
   padding: 12px 10px 8px;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--input);
+}
+
+.box-assistant-chat .input-box-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
 }
 
 .box-assistant-chat .input-box--focused {
@@ -707,6 +718,86 @@
 
 .box-assistant-comparison > div + div {
   border-color: var(--primary);
+}
+
+.box-diff-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.box-diff-header h4 {
+  margin: 0;
+}
+
+.box-diff-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.box-diff-stats {
+  font-size: 12px;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+
+.box-diff-stat-add {
+  color: var(--status-ok, #18794e);
+  font-weight: 600;
+}
+
+.box-diff-stat-del {
+  color: var(--status-danger, #ce2c31);
+  font-weight: 600;
+}
+
+.box-diff-toggle {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.box-diff-surface {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--secondary);
+  padding: 10px 12px;
+  max-height: 320px;
+  overflow: auto;
+}
+
+.box-assistant pre.box-diff-pre,
+.box-diff-pre {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  max-height: none;
+  overflow: visible;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.box-diff-del {
+  background: rgba(206, 44, 49, 0.16);
+  color: var(--status-danger, #ce2c31);
+  text-decoration: line-through;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+.box-diff-ins {
+  background: rgba(24, 121, 78, 0.16);
+  color: var(--status-ok, #18794e);
+  text-decoration: none;
+  border-radius: 3px;
+  padding: 0 2px;
 }
 
 .box-assistant-annotations {

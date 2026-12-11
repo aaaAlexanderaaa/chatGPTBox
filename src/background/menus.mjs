@@ -1,6 +1,7 @@
 import Browser from 'webextension-polyfill'
 import { defaultConfig, getPreferredLanguageKey, getUserConfig } from '../config/storage.mjs'
-import { changeLanguage, t } from 'i18next'
+import i18next, { t } from 'i18next'
+import { changeLanguageSafely } from '../_locales/language-sync.mjs'
 import { config as menuConfig } from '../content-script/menu-tools/index.mjs'
 import { RuntimeMessage } from '../protocol/messages.mjs'
 import { listFunctions, localizeFunction } from '../browser-assistant/catalog.mjs'
@@ -8,6 +9,33 @@ import { listFunctions, localizeFunction } from '../browser-assistant/catalog.mj
 const menuId = 'ChatGPTBox-Menu'
 const onClickMenu = (info, tab) => {
   const itemId = info.menuItemId.replace(menuId, '')
+  if (itemId === 'pickElement') {
+    void Browser.tabs.sendMessage(
+      tab.id,
+      { type: RuntimeMessage.TriggerElementPicker, data: {} },
+      { frameId: 0 },
+    )
+    return
+  }
+  if (itemId === 'regionCapture') {
+    void Browser.tabs.sendMessage(
+      tab.id,
+      { type: RuntimeMessage.TriggerRegionCapture, data: {} },
+      { frameId: 0 },
+    )
+    return
+  }
+  if (itemId === 'askImage' || itemId === 'extractImageText') {
+    void Browser.tabs.sendMessage(
+      tab.id,
+      {
+        type: RuntimeMessage.CreateChat,
+        data: { itemId, imageUrl: info.srcUrl || '' },
+      },
+      { frameId: info.frameId || 0 },
+    )
+    return
+  }
   if (itemId === 'browserAssistant' || itemId.startsWith('function:')) {
     void Browser.tabs.sendMessage(
       tab.id,
@@ -74,7 +102,7 @@ async function rebuildMenu() {
     const userConfig = await getUserConfig()
     if (userConfig.hideContextMenu) return
 
-    await changeLanguage(await getPreferredLanguageKey())
+    await changeLanguageSafely(i18next, await getPreferredLanguageKey())
     await Browser.contextMenus.create({
       id: menuId,
       title: 'ChatGPTBox',
@@ -87,6 +115,30 @@ async function rebuildMenu() {
         parentId: menuId,
         title: t('Functions…'),
         contexts: ['all'],
+      })
+      await Browser.contextMenus.create({
+        id: menuId + 'pickElement',
+        parentId: menuId,
+        title: t('Pick page block…'),
+        contexts: ['page', 'frame', 'selection'],
+      })
+      await Browser.contextMenus.create({
+        id: menuId + 'regionCapture',
+        parentId: menuId,
+        title: t('Region screenshot…'),
+        contexts: ['page', 'frame', 'selection', 'image'],
+      })
+      await Browser.contextMenus.create({
+        id: menuId + 'askImage',
+        parentId: menuId,
+        title: t('Ask AI about this image'),
+        contexts: ['image'],
+      })
+      await Browser.contextMenus.create({
+        id: menuId + 'extractImageText',
+        parentId: menuId,
+        title: t('Extract text or table from image'),
+        contexts: ['image'],
       })
     }
 

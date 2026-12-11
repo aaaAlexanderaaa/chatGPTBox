@@ -44,7 +44,12 @@ import {
 } from './engine-selection.mjs'
 
 import { normalizeLanguageKey, preferredLanguageKey } from './language-preference.mjs'
-import { NATIVE_CHATGPT_DEFAULTS, nativeChatgptConfig } from './native-chatgpt.mjs'
+import {
+  NATIVE_CHATGPT_DEFAULTS,
+  nativeChatgptConfig,
+  normalizeDomainList,
+  normalizeSitePreferences,
+} from './native-chatgpt.mjs'
 import { engineConfigDefaults } from '../engines/catalog.mjs'
 
 export function getNavigatorLanguage() {
@@ -90,10 +95,17 @@ export const defaultConfig = {
   codeThemeDark: 'github-dark',
   /** @type {string} */
   modelName: CHATGPT_WEB_DEFAULT_MODEL_KEY,
+  fastEngineSelection: '',
+  deepEngineSelection: '',
   apiMode: null,
 
   preferredLanguage: getNavigatorLanguage(),
   clickIconAction: 'popup',
+  selectionTriggerMode: 'minimal',
+  mutedSites: [],
+  sitePreferences: {},
+  inputDraftGuardEnabled: false,
+  functionUsageByDomain: {},
   insertAtTop: isMobile(),
   alwaysFloatingSidebar: false,
   allowEscToCloseAll: false,
@@ -382,6 +394,24 @@ export async function getUserConfig() {
     if (!['enter', 'mod+enter'].includes(config.sendMessageShortcut)) {
       config.sendMessageShortcut = 'enter'
       migrationPatch.sendMessageShortcut = 'enter'
+    }
+    if (!['minimal', 'modifier', 'off'].includes(config.selectionTriggerMode)) {
+      config.selectionTriggerMode = 'minimal'
+      migrationPatch.selectionTriggerMode = 'minimal'
+    }
+    config.fastEngineSelection =
+      typeof config.fastEngineSelection === 'string' ? config.fastEngineSelection.trim() : ''
+    config.deepEngineSelection =
+      typeof config.deepEngineSelection === 'string' ? config.deepEngineSelection.trim() : ''
+    config.mutedSites = normalizeDomainList(config.mutedSites)
+    config.sitePreferences = normalizeSitePreferences(config.sitePreferences)
+    config.inputDraftGuardEnabled = config.inputDraftGuardEnabled !== false
+    if (
+      !config.functionUsageByDomain ||
+      typeof config.functionUsageByDomain !== 'object' ||
+      Array.isArray(config.functionUsageByDomain)
+    ) {
+      config.functionUsageByDomain = {}
     }
     if (!['', 'low', 'medium', 'high'].includes(config.geminiWebThinkingLevel)) {
       config.geminiWebThinkingLevel = ''

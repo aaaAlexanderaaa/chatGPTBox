@@ -8,9 +8,11 @@ import Browser from 'webextension-polyfill'
  * Shared state for the settings surfaces (popup quick settings and the
  * options settings center): load once, update locally + persist.
  */
-export function useSettingsConfig() {
-  const [config, setConfig] = useState(defaultConfig)
-  const [readState, setReadState] = useState('loading')
+export function useSettingsConfig(initialConfig = null) {
+  const [config, setConfig] = useState(() =>
+    initialConfig ? { ...defaultConfig, ...initialConfig } : defaultConfig,
+  )
+  const [readState, setReadState] = useState(initialConfig ? 'ready' : 'loading')
 
   useEffect(() => {
     let loading = true,

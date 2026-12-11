@@ -187,9 +187,10 @@ it('adopts text from a native ChatGPT HTML result while preserving paragraphs, e
   const replacement = '种子 & 小苗交流\n欢迎新手。\n请提前一天报名，保留 <label> 示例。'
   await mount(captureContext({ target: draft }))
   await click('Run')
-  expect(root.querySelector('.box-assistant-comparison > div:last-child pre').textContent).toBe(
-    replacement,
-  )
+  // Word-level diff preview defaults to inline diff; toggling "Clean text" shows exact replacement
+  expect(root.querySelector('.box-diff-surface')).not.toBeNull()
+  await click('Clean text')
+  expect(root.querySelector('.box-diff-surface .box-diff-pre').textContent).toBe(replacement)
   await click('Apply rewrite')
   expect(draft.value).toBe(replacement)
   await click('Undo')

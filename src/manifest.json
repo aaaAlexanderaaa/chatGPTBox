@@ -89,7 +89,9 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "logo.png"
+        "logo.png",
+        "locales/*.json",
+        "katex-fonts.css"
       ],
       "matches": [
         "<all_urls>"
@@ -97,12 +99,12 @@
     }
   ],
   "commands": {
-    "newChat": {
+    "openCommandBar": {
       "suggested_key": {
-        "default": "Ctrl+B",
-        "mac": "MacCtrl+B"
+        "default": "Alt+K",
+        "mac": "Alt+K"
       },
-      "description": "Create a new chat"
+      "description": "Open the browser assistant command bar"
     },
     "summarizePage": {
       "suggested_key": {
@@ -122,7 +124,11 @@
       "description": "Open the independent conversation window"
     },
     "openSidePanel": {
-      "description": "Open the independent conversation side panel"
+      "suggested_key": {
+        "default": "Alt+Shift+S",
+        "mac": "Alt+Shift+S"
+      },
+      "description": "Open the browser assistant side panel"
     },
     "closeAllChats": {
       "description": "Close all chats in this page"

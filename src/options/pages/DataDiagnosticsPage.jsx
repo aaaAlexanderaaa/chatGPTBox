@@ -240,9 +240,16 @@ export function DataDiagnosticsPage({
     setConfirmingReset(false)
     const resetPatch = getResettableDefaults(defaultConfig)
     const chromium = Browser.runtime.getManifest().manifest_version === 3
-    if (chromium && config.chatgptNativePasteEnabled) {
+    if (
+      chromium &&
+      (config.chatgptNativePasteEnabled ||
+        (Array.isArray(config.redactionEnabledSites) && config.redactionEnabledSites.length > 0))
+    ) {
       await Browser.runtime
-        .sendMessage({ type: RuntimeMessage.SetNativePasteEnabled, data: { enabled: false } })
+        .sendMessage({
+          type: RuntimeMessage.SetNativePasteEnabled,
+          data: { enabled: false, sites: [] },
+        })
         .catch(() => {})
     }
     await setUserConfig(resetPatch)

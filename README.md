@@ -20,9 +20,10 @@ English &nbsp;&nbsp;|&nbsp;&nbsp; [中文](./README_CN.md)
 
 ## Features
 
-- A browser assistant for page reading, source annotations, and editable-input rewrite previews, with reusable functions you can edit and share. See the [usage guide](./docs/browser-assistant.md).
-- Chat on any page with floating chat, independent conversation page/window, and side-panel support.
-- Selection tools for translate / summarize / explain / rewrite, plus user-defined custom selection prompts.
+- Mouse-first all-site browser assistant: lightweight Shadow DOM selection micro-capsule (with 1-click site mute), toolbar Popup hub, full right-click menus (page, selection, input, image), global Command Bar (`Alt+K`), and page-aware Chrome Side Panel (`Alt+Shift+S`). See the [usage guide](./docs/browser-assistant.md).
+- Structured context and multimodal capture: Readability + Turndown Markdown extraction, DOM element picker, visible-region screenshot with black-box masking, image attach/paste (up to 4 images), offline PDF reading (`pdfjs-dist` + CJK CMaps), and explicit 2–5 multi-tab synthesis.
+- In-place writing and reading polish: word/CJK-char diff rewrite previews, blank-input drafting, auto-applied hoverable page annotations, opt-in long-draft loss protection, fast/deep dual-track engine routing, background task handoff, and inline error recovery.
+- All-site local privacy redaction: opt-in MV3 paste checking across configured AI sites, unified outbound prompt redaction with local Ollama fallback, and memory-only local placeholder display restore in Side Panel.
 - Site integrations for search engines and supported sites such as Google, GitHub, YouTube, Reddit, Stack Overflow, arXiv, Bilibili, and Zhihu.
 - Web engines: ChatGPT Web (default, no API key), Gemini Web, and Grok Web (experimental). Connect to a local agent with DeepSeek Harness, or configure OpenAI-compatible, Anthropic, Ollama, Completions, and Azure providers. TokenDance is the default provider row.
 - Local API Server Bridge, MCP server (`ask_chatgpt`, `ask_engine`, `get_engine_run`), macOS LaunchAgent installer (`npm run services`), and unified Drafts actions for ChatGPT and Gemini (`:c ` / `:g `).
@@ -115,8 +116,9 @@ Load the extension:
 
 ## Usage
 
-- Open chat: <kbd>Ctrl</kbd>+<kbd>B</kbd> (configurable in browser shortcuts).
-- Summarize page: <kbd>Alt</kbd>+<kbd>B</kbd> (via shortcut or context menu).
+- Open Command Bar: <kbd>Alt</kbd>+<kbd>K</kbd> (or click **Command Bar** in the toolbar Popup; configurable in browser shortcuts).
+- Open page-aware Side Panel: <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> (or click **Side Panel** in the toolbar Popup).
+- Summarize page: <kbd>Alt</kbd>+<kbd>B</kbd> (via shortcut or right-click menu).
 - Independent conversation panel: <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd>.
 - Select text on a page to open the selection toolbar.
 - Click the extension icon to open the quick workspace (chat plus daily controls). Use `Full settings` for the complete configuration workspace.

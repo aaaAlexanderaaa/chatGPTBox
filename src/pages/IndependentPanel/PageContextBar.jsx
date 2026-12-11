@@ -1,0 +1,676 @@
+// Page-aware toolbar strip for Chrome Side Panel / IndependentPanel.
+// Provides:
+// - Toggleable active-tab context attachment (HTML Markdown / PDF / YouTube / GitHub)
+// - Explicit 2-5 multi-tab checkbox picker
+// - Local PDF file drop/upload fallback when file:// fetch is blocked
+// - Deterministic URL-matched history switcher
+// - Background async task inbox (running + completed unread tasks with handoff)
+// - Extension-only volatile ephemeral local restore toggle & outbound redaction prompt
+
+import { useEffect, useRef, useState } from 'react'
+import PropTypes from 'prop-types'
+import Browser from 'webextension-polyfill'
+import { useTranslation } from 'react-i18next'
+import {
+  AlertCircle,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  FileText,
+  Globe,
+  History,
+  Layers,
+  Loader2,
+  ShieldAlert,
+  Square,
+  Upload,
+  X,
+} from 'lucide-react'
+import { RuntimeMessage } from '../../protocol/messages.mjs'
+import {
+  cancelAssistantTask,
+  listAssistantTasks,
+  markAssistantTaskRead,
+  queryUrlSessions,
+  requestAssistantTaskHandoff,
+  subscribeAssistantTasks,
+} from '../../services/assistant-tasks.mjs'
+import { extractPdfFromBytes, extractPdfFromUrl, isPdfUrl } from '../../services/pdf-reader.mjs'
+import { MAX_MULTI_TAB_SELECTION, assembleMultiTabMarkdown } from '../../services/tab-context.mjs'
+import { cn } from '../../utils/cn.mjs'
+
+const TASK_STATUS_LABELS = {
+  queued: 'Queued',
+  preparing: 'Preparing',
+  submitted: 'Submitted',
+  thinking: 'Thinking',
+  streaming: 'Generating',
+  completed: 'Completed',
+  stopped: 'Stopped',
+  incomplete: 'Incomplete',
+  failed: 'Failed',
+}
+
+export function PageContextBar({
+  activeTab,
+  panelWindowId = null,
+  attachedContext,
+  onAttachContext,
+  onClearContext,
+  onSelectSession,
+  onTaskSessionSynced,
+  pendingRedaction,
+  onResolveRedaction,
+  restoreCount = 0,
+  restoreDisplayEnabled = false,
+  onToggleRestoreDisplay,
+}) {
+  const { t } = useTranslation()
+  const [loadingContext, setLoadingContext] = useState(false)
+  const [contextError, setContextError] = useState('')
+  const [tabsOpen, setTabsOpen] = useState(false)
+  const [openTabs, setOpenTabs] = useState([])
+  const [checkedTabIds, setCheckedTabIds] = useState([])
+  const [urlSessions, setUrlSessions] = useState([])
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [tasks, setTasks] = useState([])
+  const [showAllTasks, setShowAllTasks] = useState(false)
+  const fileInputRef = useRef(null)
+  const onTaskSessionSyncedRef = useRef(onTaskSessionSynced)
+  onTaskSessionSyncedRef.current = onTaskSessionSynced
+
+  // Track background assistant tasks
+  useEffect(() => {
+    let active = true
+    void listAssistantTasks()
+      .then((list) => {
+        if (active && Array.isArray(list)) setTasks(list)
+      })
+      .catch(() => {})
+    const unsub = subscribeAssistantTasks((event) => {
+      if (!active) return
+      if (event.type === 'tasks_snapshot' && Array.isArray(event.tasks)) {
+        setTasks(event.tasks)
+      } else if (event.type === 'task_update' && event.task?.taskId) {
+        setTasks((prev) => {
+          const rest = prev.filter((item) => item.taskId !== event.task.taskId)
+          return [event.task, ...rest].slice(0, 40)
+        })
+      } else if (event.type === 'task_packet' && event.taskId) {
+        setTasks((prev) =>
+          prev.map((item) =>
+            item.taskId === event.taskId
+              ? { ...item, status: event.status || item.status }
+              : item,
+          ),
+        )
+      } else if (event.type === 'task_session_synced' && event.sessionId) {
+        onTaskSessionSyncedRef.current?.(event.sessionId, event.task || null)
+      }
+    })
+    return () => {
+      active = false
+      unsub()
+    }
+  }, [])
+
+  // Query URL-matched history whenever active tab URL changes
+  useEffect(() => {
+    let cancelled = false
+    if (!activeTab?.url || !/^https?:\/\//i.test(activeTab.url)) {
+      setUrlSessions([])
+      return undefined
+    }
+    void queryUrlSessions(activeTab.url)
+      .then((matches) => {
+        if (!cancelled) setUrlSessions(Array.isArray(matches) ? matches : [])
+      })
+      .catch(() => {
+        if (!cancelled) setUrlSessions([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [activeTab?.url])
+
+  const loadSingleActiveTab = async () => {
+    if (!activeTab?.id) return
+    setLoadingContext(true)
+    setContextError('')
+    try {
+      if (isPdfUrl(activeTab.url)) {
+        const pdf = await extractPdfFromUrl(activeTab.url, { title: activeTab.title || '' })
+        if (!pdf.ok) {
+          setContextError(pdf.message)
+          return
+        }
+        onAttachContext({
+          kind: 'pdf',
+          label: `${activeTab.title || 'PDF'} (${pdf.includedPages}/${pdf.totalPages}p)`,
+          markdown: pdf.markdown,
+          sourceUrl: activeTab.url,
+          sourceTitle: activeTab.title || '',
+          charCount: pdf.charCount,
+          truncated: pdf.truncated,
+        })
+        return
+      }
+      const res = await Browser.runtime.sendMessage({
+        type: RuntimeMessage.ExtractTabsContext,
+        data: { tabIds: [activeTab.id], maxTotalChars: 30000 },
+      })
+      const first = res?.tabs?.[0]
+      if (!first?.ok) {
+        setContextError(first?.error || t('Could not read current page'))
+        return
+      }
+      if (first.needsPdfExtraction) {
+        const pdfUrl = first.pdfUrl || first.url || activeTab.url
+        const pdf = await extractPdfFromUrl(pdfUrl, {
+          title: first.title || activeTab.title || '',
+        })
+        if (!pdf.ok) {
+          setContextError(pdf.message)
+          return
+        }
+        onAttachContext({
+          kind: 'pdf',
+          label: `${first.title || 'PDF'} (${pdf.includedPages}/${pdf.totalPages}p)`,
+          markdown: pdf.markdown,
+          sourceUrl: first.url || activeTab.url,
+          sourceTitle: first.title || activeTab.title || '',
+          charCount: pdf.charCount,
+          truncated: pdf.truncated,
+        })
+        return
+      }
+      onAttachContext({
+        kind: first.kind || 'markdown',
+        label: first.title || activeTab.title || activeTab.url,
+        markdown: first.markdown,
+        sourceUrl: first.url || activeTab.url,
+        sourceTitle: first.title || activeTab.title || '',
+        charCount: first.charCount || first.markdown.length,
+        truncated: Boolean(first.truncated),
+      })
+    } catch (error) {
+      setContextError(error?.message || t('Could not read current page'))
+    } finally {
+      setLoadingContext(false)
+    }
+  }
+
+  const openMultiTabPicker = async () => {
+    setTabsOpen((prev) => !prev)
+    setHistoryOpen(false)
+    if (tabsOpen) return
+    try {
+      const list = await Browser.runtime.sendMessage({
+        type: RuntimeMessage.ListOpenTabs,
+        data: Number.isInteger(panelWindowId) ? { windowId: panelWindowId } : {},
+      })
+      const tabs = Array.isArray(list) ? list : []
+      setOpenTabs(tabs)
+      const liveIds = new Set(tabs.filter((tab) => tab.readable).map((tab) => tab.id))
+      setCheckedTabIds((prev) => {
+        const kept = prev.filter((id) => liveIds.has(id))
+        if (kept.length > 0) return kept
+        return activeTab?.id && liveIds.has(activeTab.id) ? [activeTab.id] : []
+      })
+    } catch (error) {
+      setContextError(error?.message || t('Could not list open tabs'))
+    }
+  }
+
+  const applyMultiTabSelection = async () => {
+    if (checkedTabIds.length === 0) return
+    setLoadingContext(true)
+    setContextError('')
+    setTabsOpen(false)
+    try {
+      const res = await Browser.runtime.sendMessage({
+        type: RuntimeMessage.ExtractTabsContext,
+        data: { tabIds: checkedTabIds.slice(0, MAX_MULTI_TAB_SELECTION), maxTotalChars: 36000 },
+      })
+      const rawTabs = Array.isArray(res?.tabs) ? res.tabs : []
+      const hydrated = await Promise.all(
+        rawTabs.map(async (item) => {
+          if (item.ok && item.needsPdfExtraction && (item.pdfUrl || item.url)) {
+            const pdf = await extractPdfFromUrl(item.pdfUrl || item.url, {
+              title: item.title,
+              maxChars: Math.floor(36000 / Math.max(1, rawTabs.length)),
+            })
+            if (pdf.ok) {
+              return {
+                ...item,
+                needsPdfExtraction: false,
+                markdown: pdf.markdown,
+                charCount: pdf.charCount,
+                truncated: pdf.truncated,
+              }
+            }
+            return { ...item, ok: false, error: pdf.message }
+          }
+          return item
+        }),
+      )
+      const combined = assembleMultiTabMarkdown(hydrated, { maxTotalChars: 36000 })
+      if (!combined.markdown) {
+        setContextError(t('None of the selected tabs could be read.'))
+        return
+      }
+      onAttachContext({
+        kind: 'multi-tab',
+        label: t('{{count}} tabs attached', { count: combined.includedCount }),
+        markdown: combined.markdown,
+        sourceUrl: activeTab?.url || '',
+        sourceTitle: activeTab?.title || '',
+        charCount: combined.totalChars,
+        skipped: combined.skipped,
+      })
+    } catch (error) {
+      setContextError(error?.message || t('Could not extract selected tabs'))
+    } finally {
+      setLoadingContext(false)
+    }
+  }
+
+  const handleLocalPdfFile = async (file) => {
+    if (!file) return
+    setLoadingContext(true)
+    setContextError('')
+    try {
+      const buffer = await file.arrayBuffer()
+      const pdf = await extractPdfFromBytes(buffer, { title: file.name })
+      if (!pdf.ok) {
+        setContextError(pdf.message)
+        return
+      }
+      onAttachContext({
+        kind: 'pdf',
+        label: `${file.name} (${pdf.includedPages}/${pdf.totalPages}p)`,
+        markdown: pdf.markdown,
+        sourceUrl: activeTab?.url || '',
+        sourceTitle: file.name,
+        charCount: pdf.charCount,
+        truncated: pdf.truncated,
+      })
+    } catch (error) {
+      setContextError(error?.message || t('Could not parse PDF file'))
+    } finally {
+      setLoadingContext(false)
+    }
+  }
+
+  const runningOrUnreadTasks = tasks.filter(
+    (task) =>
+      ['queued', 'preparing', 'submitted', 'thinking', 'streaming'].includes(task.status) ||
+      task.unread === true,
+  )
+
+  const handleOpenTask = async (task) => {
+    try {
+      await markAssistantTaskRead(task.taskId)
+      const handed = await requestAssistantTaskHandoff(task.taskId, { openSidePanel: false })
+      if (handed?.sessionId) onSelectSession?.(handed.sessionId)
+    } catch {
+      // ignore
+    }
+  }
+
+  const visibleTasks = showAllTasks ? runningOrUnreadTasks : runningOrUnreadTasks.slice(0, 3)
+  const pillIsPdf = attachedContext
+    ? attachedContext.kind === 'pdf'
+    : isPdfUrl(activeTab?.url)
+  const pillIsMultiTab = attachedContext?.kind === 'multi-tab'
+
+  return (
+    <div className="border-b border-border bg-card/40 px-3 py-2 space-y-2 shrink-0 text-xs">
+      {/* Main context pills row */}
+      <div className="flex items-center flex-wrap gap-1.5">
+        <button
+          type="button"
+          disabled={!activeTab?.id || loadingContext}
+          onClick={() => (attachedContext ? onClearContext() : void loadSingleActiveTab())}
+          className={cn(
+            'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border transition-colors max-w-[220px]',
+            attachedContext
+              ? 'bg-primary/15 border-primary/40 text-primary font-medium'
+              : 'bg-secondary/70 border-border text-foreground hover:bg-secondary',
+          )}
+          title={activeTab?.url || t('Attach current page context')}
+        >
+          {loadingContext ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+          ) : pillIsMultiTab ? (
+            <Layers className="w-3.5 h-3.5 shrink-0" />
+          ) : pillIsPdf ? (
+            <FileText className="w-3.5 h-3.5 shrink-0" />
+          ) : (
+            <Globe className="w-3.5 h-3.5 shrink-0" />
+          )}
+          <span className="truncate">
+            {attachedContext
+              ? `${attachedContext.label} (${attachedContext.charCount})`
+              : isPdfUrl(activeTab?.url)
+              ? t('Attach PDF')
+              : t('Attach page')}
+          </span>
+          {attachedContext && <X className="w-3 h-3 shrink-0" />}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void openMultiTabPicker()}
+          className={cn(
+            'inline-flex items-center gap-1 px-2 py-1 rounded-full border border-border bg-secondary/70 hover:bg-secondary text-foreground transition-colors',
+            tabsOpen && 'border-primary/50 bg-primary/10 text-primary',
+          )}
+          title={t('Select up to 5 open tabs to compare or summarize')}
+        >
+          <Layers className="w-3.5 h-3.5" />
+          <span>{t('+ Tabs')}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-full border border-border bg-secondary/70 hover:bg-secondary text-foreground transition-colors"
+          title={t('Read a local PDF file offline')}
+        >
+          <Upload className="w-3.5 h-3.5" />
+          <span>PDF</span>
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="application/pdf,.pdf"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0]
+            if (file) void handleLocalPdfFile(file)
+            e.target.value = ''
+          }}
+        />
+
+        {urlSessions.length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              setHistoryOpen((prev) => !prev)
+              setTabsOpen(false)
+            }}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-full border border-border bg-secondary/70 hover:bg-secondary text-foreground transition-colors"
+          >
+            <History className="w-3.5 h-3.5" />
+            <span>{t('Page history ({{count}})', { count: urlSessions.length })}</span>
+          </button>
+        )}
+
+        {restoreCount > 0 && (
+          <button
+            type="button"
+            onClick={onToggleRestoreDisplay}
+            className={cn(
+              'inline-flex items-center gap-1 px-2 py-1 rounded-full border transition-colors ml-auto',
+              restoreDisplayEnabled
+                ? 'bg-primary/15 border-primary/40 text-primary'
+                : 'bg-secondary/70 border-border text-muted-foreground hover:text-foreground',
+            )}
+            title={t(
+              'Temporarily display original non-secret placeholders locally in this panel (memory only, never saved)',
+            )}
+          >
+            {restoreDisplayEnabled ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+            <span>
+              {restoreDisplayEnabled
+                ? t('Showing local originals ({{count}})', { count: restoreCount })
+                : t('Restore {{count}} placeholders locally', { count: restoreCount })}
+            </span>
+          </button>
+        )}
+      </div>
+
+      {/* Multi-tab selector drawer */}
+      {tabsOpen && (
+        <div className="rounded-lg border border-border bg-card p-2 space-y-1.5">
+          <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+            <span>
+              {t('Select up to {{max}} tabs ({{count}} selected)', {
+                max: MAX_MULTI_TAB_SELECTION,
+                count: checkedTabIds.length,
+              })}
+            </span>
+            <button
+              type="button"
+              disabled={checkedTabIds.length === 0}
+              onClick={() => void applyMultiTabSelection()}
+              className="px-2 py-0.5 rounded bg-primary text-primary-foreground font-medium disabled:opacity-40"
+            >
+              {t('Attach selected')}
+            </button>
+          </div>
+          <div className="max-h-40 overflow-y-auto space-y-1">
+            {openTabs.map((tab) => {
+              const checked = checkedTabIds.includes(tab.id)
+              const disabled =
+                !tab.readable || (!checked && checkedTabIds.length >= MAX_MULTI_TAB_SELECTION)
+              return (
+                <label
+                  key={tab.id}
+                  className={cn(
+                    'flex items-center gap-2 px-1.5 py-1 rounded hover:bg-secondary/60 cursor-pointer',
+                    disabled && 'opacity-50 cursor-not-allowed',
+                  )}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    disabled={disabled}
+                    onChange={() => {
+                      setCheckedTabIds((prev) =>
+                        prev.includes(tab.id)
+                          ? prev.filter((id) => id !== tab.id)
+                          : [...prev, tab.id].slice(0, MAX_MULTI_TAB_SELECTION),
+                      )
+                    }}
+                  />
+                  <span className="truncate flex-1">{tab.title || tab.url}</span>
+                  {!tab.readable && (
+                    <span className="text-[10px] text-muted-foreground shrink-0">
+                      {t('Restricted')}
+                    </span>
+                  )}
+                  {tab.isPdf && (
+                    <span className="text-[10px] text-primary shrink-0">PDF</span>
+                  )}
+                </label>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* URL-matched history drawer */}
+      {historyOpen && urlSessions.length > 0 && (
+        <div className="rounded-lg border border-border bg-card p-2 space-y-1">
+          <div className="text-[11px] text-muted-foreground mb-1">
+            {t('Previous conversations on this page')}
+          </div>
+          {urlSessions.slice(0, 6).map((s) => (
+            <button
+              key={s.sessionId}
+              type="button"
+              onClick={() => {
+                setHistoryOpen(false)
+                onSelectSession?.(s.sessionId)
+              }}
+              className="w-full text-left px-2 py-1 rounded hover:bg-secondary flex items-center justify-between gap-2"
+            >
+              <span className="truncate">{s.sessionName || t('Untitled chat')}</span>
+              <span className="text-[10px] text-muted-foreground shrink-0">
+                {s.conversationRecords?.length || 0} {t('msgs')}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Skipped multi-tab warning */}
+      {Array.isArray(attachedContext?.skipped) && attachedContext.skipped.length > 0 && (
+        <div role="status" className="text-[11px] text-muted-foreground">
+          {t('Skipped {{count}} unreadable or over-budget tab(s): {{titles}}', {
+            count: attachedContext.skipped.length,
+            titles: attachedContext.skipped.map((s) => s.title || s.url).join(', '),
+          })}
+        </div>
+      )}
+
+      {/* Background async tasks inbox */}
+      {runningOrUnreadTasks.length > 0 && (
+        <div className="space-y-1">
+          {visibleTasks.map((task) => {
+            const running = ['queued', 'preparing', 'submitted', 'thinking', 'streaming'].includes(
+              task.status,
+            )
+            const failed = ['failed', 'incomplete', 'stopped'].includes(task.status)
+            const label = task.functionName || task.displayPrompt || t('Background task')
+            return (
+              <div
+                key={task.taskId}
+                className="flex items-center gap-2 px-2 py-1 rounded-md border border-border bg-secondary/60"
+              >
+                {running ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-primary shrink-0" />
+                ) : failed ? (
+                  <AlertCircle
+                    className="w-3.5 h-3.5 shrink-0"
+                    style={{ color: 'var(--status-danger, #ce2c31)' }}
+                  />
+                ) : (
+                  <CheckCircle2
+                    className="w-3.5 h-3.5 shrink-0"
+                    style={{ color: 'var(--status-ok, #18794e)' }}
+                  />
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleOpenTask(task)}
+                  className="flex-1 text-left truncate hover:underline"
+                >
+                  {label} · {t(TASK_STATUS_LABELS[task.status] || task.status)}
+                </button>
+                {running && (
+                  <button
+                    type="button"
+                    aria-label={t('Stop task')}
+                    onClick={() => void cancelAssistantTask(task.taskId)}
+                    className="p-0.5 rounded hover:bg-destructive/15 text-destructive"
+                  >
+                    <Square className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            )
+          })}
+          {runningOrUnreadTasks.length > 3 && (
+            <button
+              type="button"
+              onClick={() => setShowAllTasks((prev) => !prev)}
+              className="text-[11px] text-primary hover:underline px-1"
+            >
+              {showAllTasks
+                ? t('Show fewer tasks')
+                : t('+{{count}} more tasks', { count: runningOrUnreadTasks.length - 3 })}
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Inline Outbound Redaction Confirmation */}
+      {pendingRedaction && (
+        <div
+          role="alert"
+          className="rounded-lg border p-2.5 space-y-1.5"
+          style={{
+            borderColor: 'var(--status-warn-border, #e5a93c)',
+            background: 'var(--status-warn-bg, #fff4d6)',
+          }}
+        >
+          <div className="flex items-center gap-1.5 font-semibold" style={{ color: 'var(--status-warn, #9a4a00)' }}>
+            <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              {t('Sensitive content detected ({{count}} matches)', {
+                count: pendingRedaction.check.matches?.length || 0,
+              })}
+            </span>
+          </div>
+          {pendingRedaction.check.reason && (
+            <p className="text-[11px] text-foreground/80">{pendingRedaction.check.reason}</p>
+          )}
+          <div className="flex flex-wrap gap-1.5">
+            {(pendingRedaction.check.redactedText ||
+              pendingRedaction.check.redactedConversationRecords) && (
+              <button
+                type="button"
+                onClick={() => onResolveRedaction('redacted')}
+                className="px-2 py-1 rounded bg-primary text-primary-foreground font-medium"
+              >
+                {t('Send redacted')}
+              </button>
+            )}
+            {pendingRedaction.check.localFallbackEngine && (
+              <button
+                type="button"
+                onClick={() => onResolveRedaction('local')}
+                className="px-2 py-1 rounded border border-border bg-card hover:bg-secondary"
+              >
+                {t('Use local model')}
+              </button>
+            )}
+            {pendingRedaction.check.action !== 'block' && !pendingRedaction.check.hasSecrets && (
+              <button
+                type="button"
+                onClick={() => onResolveRedaction('original')}
+                className="px-2 py-1 rounded border border-border bg-card hover:bg-secondary"
+              >
+                {t('Send original once')}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onResolveRedaction('cancel')}
+              className="px-2 py-1 rounded border border-border bg-card hover:bg-secondary"
+            >
+              {t('Cancel')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {contextError && (
+        <div role="alert" className="text-[11px] text-destructive flex items-center justify-between gap-2">
+          <span>{contextError}</span>
+          <button type="button" onClick={() => setContextError('')} aria-label={t('Dismiss')}>
+            <X className="w-3 h-3" />
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+PageContextBar.propTypes = {
+  activeTab: PropTypes.object,
+  panelWindowId: PropTypes.number,
+  attachedContext: PropTypes.object,
+  onAttachContext: PropTypes.func.isRequired,
+  onClearContext: PropTypes.func.isRequired,
+  onSelectSession: PropTypes.func,
+  onTaskSessionSynced: PropTypes.func,
+  pendingRedaction: PropTypes.object,
+  onResolveRedaction: PropTypes.func,
+  restoreCount: PropTypes.number,
+  restoreDisplayEnabled: PropTypes.bool,
+  onToggleRestoreDisplay: PropTypes.func,
+}

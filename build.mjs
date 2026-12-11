@@ -174,6 +174,11 @@ async function runWebpack(isWithoutKatex, minimal, callback) {
       },
     },
     module: {
+      parser: {
+        javascript: {
+          exportsPresence: 'error',
+        },
+      },
       rules: [
         {
           test: /\.m?jsx?$/,
@@ -286,6 +291,38 @@ async function zipFolder(dir) {
   await archive.finalize()
 }
 
+const CJK_CMAP_PATTERN =
+  /^(?:Adobe-(?:GB1|CNS1|Japan1|Korea1)|Uni(?:GB|CNS|JIS|KS)|GB|CNS|B5|ETen|HKscs|Identity)/
+
+async function copyStaticSupportAssets(targetDir) {
+  const lazyLocales = ['de', 'es', 'fr', 'in', 'it', 'ja', 'ko', 'pt', 'ru', 'tr']
+  await fs.ensureDir(`${targetDir}/locales`)
+  await Promise.all(
+    lazyLocales.map((lang) =>
+      fs.copy(`src/_locales/${lang}/main.json`, `${targetDir}/locales/${lang}.json`),
+    ),
+  )
+
+  // Offline pdfjs-dist runtime + trimmed CJK cmaps (loaded lazily only on PDF tabs).
+  const pdfTarget = `${targetDir}/pdfjs`
+  const cmapTarget = `${pdfTarget}/cmaps`
+  await fs.ensureDir(cmapTarget)
+  await Promise.all([
+    fs.copy('node_modules/pdfjs-dist/build/pdf.min.mjs', `${pdfTarget}/pdf.min.mjs`),
+    fs.copy(
+      'node_modules/pdfjs-dist/build/pdf.worker.min.mjs',
+      `${pdfTarget}/pdf.worker.min.mjs`,
+    ),
+  ])
+  const allCmaps = await fs.readdir('node_modules/pdfjs-dist/cmaps')
+  const keptCmaps = allCmaps.filter((name) => name.endsWith('.bcmap') && CJK_CMAP_PATTERN.test(name))
+  await Promise.all(
+    keptCmaps.map((name) =>
+      fs.copy(`node_modules/pdfjs-dist/cmaps/${name}`, `${cmapTarget}/${name}`),
+    ),
+  )
+}
+
 async function copyFiles(entryPoints, targetDir) {
   if (!fs.existsSync(targetDir)) await fs.mkdir(targetDir)
   await Promise.all(
@@ -293,6 +330,7 @@ async function copyFiles(entryPoints, targetDir) {
       await fs.copy(entryPoint.src, `${targetDir}/${entryPoint.dst}`)
     }),
   )
+  await copyStaticSupportAssets(targetDir)
 }
 
 async function finishOutput(outputDirSuffix) {
@@ -301,6 +339,16 @@ async function finishOutput(outputDirSuffix) {
   if (!(await fs.pathExists('build/shared.css'))) {
     await fs.writeFile('build/shared.css', '/* shared stylesheet placeholder */\n')
   }
+
+  // Extract inlined data:font/woff2 KaTeX @font-face declarations from compiled
+  // shared.css into a standalone host-page stylesheet (zero layout CSS, zero
+  // /node_modules/ URLs) so Shadow DOM math elements render KaTeX fonts cleanly.
+  const sharedCssText = await fs.readFile('build/shared.css', 'utf8').catch(() => '')
+  const katexFontBlocks = sharedCssText.match(/@font-face\s*\{[^}]*KaTeX[^}]*\}/g) || []
+  await fs.writeFile(
+    'build/katex-fonts.css',
+    katexFontBlocks.length > 0 ? `${katexFontBlocks.join('\n')}\n` : '/* no katex fonts */\n',
+  )
 
   const commonFiles = [
     { src: 'build/native-chatgpt-early.js', dst: 'native-chatgpt-early.js' },
@@ -316,6 +364,7 @@ async function finishOutput(outputDirSuffix) {
 
     { src: 'build/shared.js', dst: 'shared.js' },
     { src: 'build/shared.css', dst: 'shared.css' },
+    { src: 'build/katex-fonts.css', dst: 'katex-fonts.css' },
     { src: 'build/content-script-ui.css', dst: 'content-script.css' }, // shared page chrome
 
     { src: 'build/content-script.js', dst: 'content-script.js' },

@@ -6,7 +6,9 @@ import { installNativePaste } from './paste-controller.mjs'
 let controller = null,
   configEpoch = 0,
   active = false,
-  confirmedOff = false
+  confirmedOff = false,
+  lastRedactionSites = []
+const normalizeHost = () => (window.location?.hostname || '').toLowerCase().replace(/\.$/, '')
 const read = async () => {
   const epoch = ++configEpoch,
     current = controller
@@ -17,7 +19,12 @@ const read = async () => {
       preferredLanguage: 'auto',
     })
     if (active && epoch === configEpoch && current === controller) {
-      confirmedOff = value.chatgptNativePasteEnabled === false
+      const host = normalizeHost()
+      lastRedactionSites = Array.isArray(value.redactionEnabledSites)
+        ? value.redactionEnabledSites
+        : []
+      const siteListed = host && lastRedactionSites.includes(host)
+      confirmedOff = value.chatgptNativePasteEnabled === false && !siteListed
       current.configure(value)
     }
   } catch {
@@ -26,14 +33,30 @@ const read = async () => {
 }
 const changed = (changes, area) => {
   if (!active || area !== 'local') return
-  if (
-    'chatgptNativePasteEnabled' in changes &&
-    changes.chatgptNativePasteEnabled.newValue !== true
-  ) {
+  const host = normalizeHost()
+  const nextSites =
+    'redactionEnabledSites' in changes
+      ? Array.isArray(changes.redactionEnabledSites?.newValue)
+        ? changes.redactionEnabledSites.newValue
+        : []
+      : lastRedactionSites
+  lastRedactionSites = nextSites
+  const siteListed = Boolean(host && nextSites.includes(host))
+  if ('chatgptNativePasteEnabled' in changes && changes.chatgptNativePasteEnabled?.newValue !== true) {
+    if (host === 'chatgpt.com' || !siteListed) {
+      ++configEpoch
+      confirmedOff = true
+      controller?.configure({ ...NATIVE_CHATGPT_DEFAULTS, chatgptNativePasteEnabled: false })
+      return
+    }
+  }
+  if ('redactionEnabledSites' in changes && host && host !== 'chatgpt.com' && !siteListed) {
     ++configEpoch
     confirmedOff = true
-    controller.configure({ ...NATIVE_CHATGPT_DEFAULTS, chatgptNativePasteEnabled: false })
-  } else if (
+    controller?.configure({ ...NATIVE_CHATGPT_DEFAULTS, chatgptNativePasteEnabled: false })
+    return
+  }
+  if (
     [...Object.keys(NATIVE_CHATGPT_DEFAULTS), 'preferredLanguage'].some((key) => key in changes)
   )
     void read()

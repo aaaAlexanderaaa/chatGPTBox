@@ -32,13 +32,21 @@ import {
   MessageSquare,
   Search,
   X,
+  Copy,
+  Check,
 } from 'lucide-react'
 import { ThemeSwitcher } from '../../components/ThemeSwitcher.jsx'
+import { PageContextBar } from './PageContextBar.jsx'
+import { evaluateOutboundRedaction } from '../../services/outbound-redaction.mjs'
+import { createEphemeralRestoreMap } from '../../redaction/ephemeral-restore.mjs'
+import { extractPdfFromBytes } from '../../services/pdf-reader.mjs'
+import { getSelectionString } from '../../config/engine-selection.mjs'
+import { copyTextWhenReady } from '../../utils/clipboard.mjs'
 import PropTypes from 'prop-types'
 
 function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {}) {
   const { t } = useTranslation()
-  const [isNarrow, setIsNarrow] = useState(window.innerWidth < 480)
+  const [isNarrow, setIsNarrow] = useState(window.innerWidth < 760)
   const [collapsed, setCollapsed] = useState(isNarrow)
   const config = useConfig(null, false)
   const windowTheme = useWindowTheme()
@@ -50,7 +58,20 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
   const [currentSession, setCurrentSession] = useState(null)
   const [sessionReloadNonce, setSessionReloadNonce] = useState(0)
   const [sessionSaveError, setSessionSaveError] = useState(null)
+  const [activeTab, setActiveTab] = useState(null)
+  const [panelWindowId, setPanelWindowId] = useState(null)
+  const [attachedContext, setAttachedContext] = useState(null)
+  const [pendingRedaction, setPendingRedaction] = useState(null)
+  const [restoreDisplayEnabled, setRestoreDisplayEnabled] = useState(false)
+  const [restoreCount, setRestoreCount] = useState(0)
+  const [copiedSessionMd, setCopiedSessionMd] = useState(false)
+  const [pdfDropHint, setPdfDropHint] = useState('')
+  const ephemeralRestoreRef = useRef(createEphemeralRestoreMap())
+  const redactionCountersRef = useRef({})
+  const redactionResolverRef = useRef(null)
   const lastPersistedSession = useRef(null)
+  const sessionIdRef = useRef(sessionId)
+  sessionIdRef.current = sessionId
   const currentStop = useRef(null)
   const draftFlushRef = useRef(null)
   const rootRef = useRef(null)
@@ -63,12 +84,12 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
     if (el && typeof ResizeObserver === 'function') {
       const observer = new ResizeObserver((entries) => {
         const width = entries[0]?.contentRect?.width ?? el.clientWidth
-        if (width > 0) setIsNarrow(width < 480)
+        if (width > 0) setIsNarrow(width < 760)
       })
       observer.observe(el)
       return () => observer.disconnect()
     }
-    const onResize = () => setIsNarrow(window.innerWidth < 480)
+    const onResize = () => setIsNarrow(window.innerWidth < 760)
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])
@@ -127,9 +148,14 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
   useEffect(() => {
     // eslint-disable-next-line
     ;(async () => {
-      const urlFrom = new URLSearchParams(window.location.search).get('from')
+      const params = new URLSearchParams(window.location.search)
+      const urlFrom = params.get('from')
+      const requestedSessionId = params.get('sessionId')
       const sessions = await getSessions()
-      if (
+      if (requestedSessionId && sessions.some((s) => s.sessionId === requestedSessionId)) {
+        setSessions(sessions)
+        await setSessionIdSafe(requestedSessionId)
+      } else if (
         urlFrom !== 'store' &&
         sessions[0].conversationRecords &&
         sessions[0].conversationRecords.length > 0
@@ -141,6 +167,114 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
       }
     })()
   }, [])
+
+  // Track active browser tab strictly scoped to this Side Panel's own window
+  useEffect(() => {
+    if (embedded || !Browser.tabs?.query) return undefined
+    let disposed = false
+    let ownWindowId = null
+    const ensureOwnWindowId = async () => {
+      if (ownWindowId != null) return ownWindowId
+      try {
+        const win = await Browser.windows?.getCurrent?.()
+        if (!disposed && Number.isInteger(win?.id)) {
+          ownWindowId = win.id
+          setPanelWindowId(win.id)
+        }
+      } catch {
+        // ignore if windows API unavailable
+      }
+      return ownWindowId
+    }
+    const syncActiveTab = async () => {
+      try {
+        const windowId = await ensureOwnWindowId()
+        const query =
+          windowId != null
+            ? { active: true, windowId }
+            : { active: true, currentWindow: true }
+        const [tab] = await Browser.tabs.query(query)
+        if (!disposed && tab) {
+          if (ownWindowId == null && Number.isInteger(tab.windowId)) {
+            ownWindowId = tab.windowId
+            setPanelWindowId(tab.windowId)
+          }
+          setActiveTab({ id: tab.id, windowId: tab.windowId, title: tab.title || '', url: tab.url || '' })
+        }
+      } catch {
+        // ignore
+      }
+    }
+    void syncActiveTab()
+    const onActivated = (activeInfo) => {
+      if (
+        ownWindowId != null &&
+        Number.isInteger(activeInfo?.windowId) &&
+        activeInfo.windowId !== ownWindowId
+      ) {
+        return
+      }
+      void syncActiveTab()
+    }
+    const onUpdated = (_tabId, info, tab) => {
+      if (!tab?.active || !(info?.url || info?.title || info?.status === 'complete')) return
+      if (ownWindowId == null) {
+        void syncActiveTab()
+        return
+      }
+      if (tab.windowId !== ownWindowId) return
+      setActiveTab({ id: tab.id, windowId: tab.windowId, title: tab.title || '', url: tab.url || '' })
+    }
+    Browser.tabs.onActivated?.addListener?.(onActivated)
+    Browser.tabs.onUpdated?.addListener?.(onUpdated)
+    return () => {
+      disposed = true
+      Browser.tabs.onActivated?.removeListener?.(onActivated)
+      Browser.tabs.onUpdated?.removeListener?.(onUpdated)
+    }
+  }, [embedded])
+
+  // Clear volatile in-memory placeholder map, counters, and pending prompts on session switch/unmount
+  useEffect(() => {
+    ephemeralRestoreRef.current.clear()
+    redactionCountersRef.current = {}
+    if (redactionResolverRef.current) {
+      redactionResolverRef.current('cancel')
+      redactionResolverRef.current = null
+    }
+    setPendingRedaction(null)
+    setRestoreCount(0)
+    setRestoreDisplayEnabled(false)
+    return () => {
+      ephemeralRestoreRef.current.clear()
+      redactionCountersRef.current = {}
+      if (redactionResolverRef.current) {
+        redactionResolverRef.current('cancel')
+        redactionResolverRef.current = null
+      }
+    }
+  }, [sessionId])
+
+  // Switch live to handed-off sessions when Side Panel is already open
+  useEffect(() => {
+    if (embedded) return undefined
+    const storageEvents = Browser.storage?.onChanged || Browser.storage?.local?.onChanged
+    if (!storageEvents?.addListener) return undefined
+    const onStorage = (changes, area) => {
+      if (area && area !== 'local') return
+      const next = changes?.pendingSidePanelSession?.newValue
+      if (next?.sessionId && next.sessionId !== sessionId) {
+        void getSessions()
+          .then((list) => {
+            setSessions(list)
+            return setSessionIdSafe(next.sessionId)
+          })
+          .catch(() => {})
+      }
+    }
+    storageEvents.addListener(onStorage)
+    return () => storageEvents.removeListener(onStorage)
+  }, [embedded, sessionId])
 
   useEffect(() => {
     if ('sessions' in config && config['sessions']) setSessions(config['sessions'])
@@ -196,6 +330,151 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
     await setSessionIdSafe(sessions[0].sessionId)
   }
 
+  const copyConversationAsMarkdown = () => {
+    const records = currentSession?.conversationRecords || []
+    if (records.length === 0) return
+    const lines = []
+    if (currentSession?.sourceUrl) {
+      lines.push(`> Source: [${currentSession.sourceTitle || currentSession.sourceUrl}](${currentSession.sourceUrl})`, '')
+    }
+    for (const rec of records) {
+      // Export always uses the stored, redacted conversation records (display restore is view-only).
+      lines.push(`### User\n\n${rec.question || ''}\n`, `### Assistant\n\n${rec.answer || ''}\n`)
+    }
+    void copyTextWhenReady(() => lines.join('\n').trim())
+      .then(() => {
+        setCopiedSessionMd(true)
+        setTimeout(() => setCopiedSessionMd(false), 1800)
+      })
+      .catch(() => {})
+  }
+
+  const handleResolveRedaction = (choice) => {
+    const resolver = redactionResolverRef.current
+    redactionResolverRef.current = null
+    setPendingRedaction(null)
+    resolver?.(choice)
+  }
+
+  const handleBeforeSend = async ({ question, attachments = [], session, isRetry = false }) => {
+    const includeContext = !isRetry && Boolean(attachedContext?.markdown)
+    const rawCombined = includeContext
+      ? `${question}\n\n---\nContext (${attachedContext.label}):\n${attachedContext.markdown}`
+      : question
+    const engineSelection = getSelectionString(session)
+    const sourceUrl = (includeContext ? attachedContext?.sourceUrl : '') || activeTab?.url || ''
+    const sourceTitle = (includeContext ? attachedContext?.sourceTitle : '') || activeTab?.title || ''
+    const hostname = (() => {
+      try {
+        return sourceUrl ? new URL(sourceUrl).hostname : ''
+      } catch {
+        return ''
+      }
+    })()
+    const check = evaluateOutboundRedaction(rawCombined, {
+      config,
+      hostname,
+      engineSelection,
+      conversationRecords: session?.conversationRecords,
+      isRetry,
+      counters: redactionCountersRef.current,
+    })
+
+    const recordReversible = (entries = []) => {
+      let added = 0
+      for (const entry of entries) {
+        if (ephemeralRestoreRef.current.record(entry.placeholder, entry.original, entry.kind)) {
+          added += 1
+        }
+      }
+      if (added > 0) setRestoreCount(ephemeralRestoreRef.current.size())
+    }
+
+    let finalQuestion = rawCombined
+    let displayQuestion = question
+    let nextEngine = engineSelection
+    let outboundConversationRecords = null
+    if (check.action === 'allow') {
+      finalQuestion = check.text ?? rawCombined
+    } else if (check.action === 'redacted') {
+      finalQuestion = check.redactedText
+      displayQuestion = includeContext
+        ? check.redactedText.split('\n\n---\nContext (')[0]
+        : check.redactedText
+      outboundConversationRecords = check.redactedConversationRecords || null
+      recordReversible(check.reversibleEntries)
+    } else if (check.action === 'switch_local' && check.localFallbackEngine) {
+      finalQuestion = rawCombined
+      nextEngine = check.localFallbackEngine
+      outboundConversationRecords = null
+    } else {
+      const choice = await new Promise((resolve) => {
+        redactionResolverRef.current = resolve
+        setPendingRedaction({ check })
+      })
+      if (choice === 'cancel' || !choice) return { cancel: true }
+      if (choice === 'redacted' && (check.redactedText || check.redactedConversationRecords)) {
+        finalQuestion = check.redactedText ?? rawCombined
+        displayQuestion = includeContext
+          ? finalQuestion.split('\n\n---\nContext (')[0]
+          : finalQuestion
+        outboundConversationRecords = check.redactedConversationRecords || null
+        recordReversible(check.reversibleEntries)
+      } else if (choice === 'local' && check.localFallbackEngine) {
+        finalQuestion = rawCombined
+        nextEngine = check.localFallbackEngine
+        outboundConversationRecords = null
+      } else if (choice === 'original' && check.action !== 'block' && !check.hasSecrets) {
+        finalQuestion = rawCombined
+        outboundConversationRecords = null
+      } else {
+        return { cancel: true }
+      }
+    }
+
+    if (includeContext && attachedContext) setAttachedContext(null)
+
+    return {
+      question: finalQuestion,
+      displayQuestion,
+      attachments,
+      engineSelection: nextEngine,
+      outboundConversationRecords,
+      sourceUrl,
+      sourceTitle,
+    }
+  }
+
+  const handlePanelDrop = async (e) => {
+    if (embedded) return
+    const files = Array.from(e.dataTransfer?.files || [])
+    const pdfFile = files.find(
+      (f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name || ''),
+    )
+    if (!pdfFile) return
+    e.preventDefault()
+    setPdfDropHint('')
+    try {
+      const buffer = await pdfFile.arrayBuffer()
+      const pdf = await extractPdfFromBytes(buffer, { title: pdfFile.name })
+      if (!pdf.ok) {
+        setPdfDropHint(pdf.message)
+        return
+      }
+      setAttachedContext({
+        kind: 'pdf',
+        label: `${pdfFile.name} (${pdf.includedPages}/${pdf.totalPages}p)`,
+        markdown: pdf.markdown,
+        sourceUrl: activeTab?.url || '',
+        sourceTitle: pdfFile.name,
+        charCount: pdf.charCount,
+        truncated: pdf.truncated,
+      })
+    } catch (error) {
+      setPdfDropHint(error?.message || t('Could not parse dropped PDF file'))
+    }
+  }
+
   const reopenSavedConversation = async () => {
     try {
       await draftFlushRef.current?.()
@@ -213,9 +492,27 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
     }
   }
 
+  const handleTaskSessionSynced = async (syncedSessionId) => {
+    try {
+      const saved = await getSession(syncedSessionId)
+      if (saved?.currentSessions) setSessions(saved.currentSessions)
+      if (syncedSessionId === sessionIdRef.current && saved?.session) {
+        lastPersistedSession.current = saved.session
+        setCurrentSession(saved.session)
+        setSessionReloadNonce((n) => n + 1)
+      }
+    } catch {
+      // ignore reload errors
+    }
+  }
+
   return (
     <div
       ref={rootRef}
+      onDragOver={(e) => {
+        if (!embedded && e.dataTransfer?.types?.includes('Files')) e.preventDefault()
+      }}
+      onDrop={(e) => void handlePanelDrop(e)}
       className={cn(
         embedded ? 'h-full' : 'h-screen',
         'flex bg-background text-foreground overflow-hidden',
@@ -397,6 +694,21 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
             </h1>
           </div>
           <div className="flex items-center gap-2">
+            {currentSession?.conversationRecords?.length > 0 && (
+              <button
+                type="button"
+                onClick={copyConversationAsMarkdown}
+                title={t('Copy conversation as Markdown')}
+                aria-label={t('Copy conversation as Markdown')}
+                className="p-2 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
+              >
+                {copiedSessionMd ? (
+                  <Check className="w-4 h-4" style={{ color: 'var(--status-ok, #18794e)' }} />
+                ) : (
+                  <Copy className="w-4 h-4" />
+                )}
+              </button>
+            )}
             <div className="panel-header-theme">
               <ThemeSwitcher
                 value={config.themeMode}
@@ -422,8 +734,55 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
           </div>
         </div>
 
+        {/* Page-Aware Context, Multi-Tab, URL History & Async Task Inbox */}
+        {!embedded && (
+          <PageContextBar
+            activeTab={activeTab}
+            panelWindowId={panelWindowId}
+            attachedContext={attachedContext}
+            onAttachContext={(ctx) => {
+              setPdfDropHint('')
+              setAttachedContext(ctx)
+            }}
+            onClearContext={() => setAttachedContext(null)}
+            onSelectSession={(id) => void setSessionIdSafe(id)}
+            onTaskSessionSynced={(id) => void handleTaskSessionSynced(id)}
+            pendingRedaction={pendingRedaction}
+            onResolveRedaction={handleResolveRedaction}
+            restoreCount={restoreCount}
+            restoreDisplayEnabled={restoreDisplayEnabled}
+            onToggleRestoreDisplay={() => setRestoreDisplayEnabled((prev) => !prev)}
+          />
+        )}
+        {pdfDropHint && (
+          <div
+            role="alert"
+            className="px-3 py-1.5 text-xs text-destructive bg-destructive/10 shrink-0 flex items-center justify-between gap-2"
+          >
+            <span className="min-w-0">{pdfDropHint}</span>
+            <button
+              type="button"
+              aria-label={t('Close')}
+              onClick={() => setPdfDropHint('')}
+              className="p-0.5 rounded hover:bg-destructive/20 shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* Chat Content */}
         <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
+          {currentSession?.handedOffTaskId && (
+            <div
+              role="status"
+              className="px-3 py-1.5 text-xs bg-secondary/70 text-muted-foreground border-b border-border shrink-0"
+            >
+              {t(
+                'Background task is still running. This conversation will update automatically when it finishes.',
+              )}
+            </div>
+          )}
           {sessionSaveError && sessionSaveError.sessionId === currentSession?.sessionId && (
             <div role="alert" className="p-3 shrink-0">
               <p>{t(sessionSaveError.message)}</p>
@@ -448,6 +807,14 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
                   readOnly={sessionSaveError?.sessionId === currentSession.sessionId}
                   notClampSize={true}
                   pageMode={true}
+                  autoFocus={true}
+                  enableImagePaste={true}
+                  beforeSend={!embedded ? handleBeforeSend : undefined}
+                  transformDisplayAnswer={
+                    restoreDisplayEnabled
+                      ? (text) => ephemeralRestoreRef.current.restoreDisplayText(text)
+                      : undefined
+                  }
                   draftKey={`independent-draft-${currentSession.sessionId}`}
                   onSaveError={handleSessionSaveError}
                   onUpdate={(_port, session, _items, stop) => {

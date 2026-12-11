@@ -61,11 +61,31 @@ export const RuntimeMessage = {
   EngineRequest: 'ENGINE_REQUEST',
   EngineBridgeRequest: 'ENGINE_BRIDGE_REQUEST',
 
+  // Browser assistant tasks, URL history, context capture, and site preferences
+  AssistantTaskList: 'ASSISTANT_TASK_LIST',
+  AssistantTaskCreate: 'ASSISTANT_TASK_CREATE',
+  AssistantTaskCancel: 'ASSISTANT_TASK_CANCEL',
+  AssistantTaskDelete: 'ASSISTANT_TASK_DELETE',
+  AssistantTaskMarkRead: 'ASSISTANT_TASK_MARK_READ',
+  AssistantTaskHandoff: 'ASSISTANT_TASK_HANDOFF',
+  QueryUrlSessions: 'QUERY_URL_SESSIONS',
+  RecordFunctionUsage: 'RECORD_FUNCTION_USAGE',
+  CaptureVisibleRegion: 'CAPTURE_VISIBLE_REGION',
+  FetchImageAttachment: 'FETCH_IMAGE_ATTACHMENT',
+  ListOpenTabs: 'LIST_OPEN_TABS',
+  ExtractTabContext: 'EXTRACT_TAB_CONTEXT',
+  ExtractTabsContext: 'EXTRACT_TABS_CONTEXT',
+  TriggerElementPicker: 'TRIGGER_ELEMENT_PICKER',
+  TriggerRegionCapture: 'TRIGGER_REGION_CAPTURE',
+  InputDraftSave: 'INPUT_DRAFT_SAVE',
+  InputDraftClear: 'INPUT_DRAFT_CLEAR',
+
   // Tab / window navigation
   NewUrl: 'NEW_URL',
   OpenUrl: 'OPEN_URL',
   OpenChatWindow: 'OPEN_CHAT_WINDOW',
   SetNativePasteEnabled: 'SET_NATIVE_PASTE_ENABLED',
+  SetRedactionEnabledSites: 'SET_REDACTION_ENABLED_SITES',
   OpenNativePasteReview: 'OPEN_NATIVE_PASTE_REVIEW',
   AuthenticateNativePasteReview: 'AUTHENTICATE_NATIVE_PASTE_REVIEW',
   CloseNativePasteReview: 'CLOSE_NATIVE_PASTE_REVIEW',
@@ -195,3 +215,6 @@ export const GeminiProxyControlAction = Object.freeze({ ListModels: 'gemini_web_
 // Explicit Port name for extension UI -> background chat conversations so
 // registerPortListener uses a positive whitelist instead of a fragile blacklist.
 export const CONVERSATION_CHAT_PORT = 'conversation-chat'
+
+// Explicit Port name for subscribing to background assistant task updates.
+export const ASSISTANT_TASK_PORT = 'assistant-task-stream'

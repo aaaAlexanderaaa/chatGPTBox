@@ -20,9 +20,10 @@
 
 ## 功能
 
-- 浏览器助手在网页上提供正文速览、选文解答、原文标注和输入改写预览；可以保存、修改和分享自己的做法。参见[使用说明](./docs/browser-assistant.md)。
-- 在任意页面使用浮动聊天、独立对话页面/窗口和侧边栏。
-- 选择工具支持翻译/摘要/解释/改写，以及用户自定义的选择提示词。
+- 鼠标优先的全站浏览器助手：全 Shadow DOM 隔离的划词轻量胶囊（支持一键静音当前站）、工具栏弹窗中枢、完整右键菜单（网页/选文/输入框/图片）、全局命令条（`Alt+K`）以及页面感知 Chrome 侧边栏（`Alt+Shift+S`）。参见[使用说明](./docs/browser-assistant.md)。
+- 结构化上下文与多模态输入：Readability + Turndown Markdown 正文提取、DOM 点选区块、框选区域截图与涂黑遮挡、图片粘贴/上传（最多 4 张）、内置离线 PDF 解析（`pdfjs-dist` + 中日韩字库），以及侧边栏手动勾选 2–5 个多标签汇总。
+- 原地阅读与写作增强：词/汉字级 Diff 改写预览、空白输入框起草、自动高亮与悬停边注、可选的网页长草稿防丢失保护、快响/深思考双轨引擎、后台任务持续运行与侧边栏接管、内联错误恢复卡与增量流式 Markdown（支持表格一键复制 CSV/Markdown）。
+- 全站本地隐私脱敏：支持为多个 AI 网站开启 MV3 本地粘贴脱敏，在所有入口统一执行外发提示词脱敏（支持敏感时自动切换本地 Ollama），并在侧边栏提供仅存内存的非密钥占位符本地还原显示。
 - 网站集成支持搜索引擎和各类网站，包括 Google、GitHub、YouTube、Reddit、Stack Overflow、arXiv、Bilibili 和知乎。
 - Web 引擎：ChatGPT Web（默认，无需 API Key）、Gemini Web 和 Grok Web（实验性）。通过 DeepSeek Harness 连接本机 agent，或配置 OpenAI 兼容、Anthropic、Ollama、Completions 和 Azure 提供商；默认提供商为 TokenDance。
 - 本地 API 服务桥接、MCP 服务（`ask_chatgpt`、`ask_engine`、`get_engine_run`）、macOS 登录自启管理（`npm run services`），以及统一支持 ChatGPT 和 Gemini（`:c ` / `:g ` 前缀）的 Drafts 动作。
@@ -115,7 +116,8 @@ npm run build:extension # 生产构建并更新 ../browser-extensions/chatgptbox
 
 ## 使用
 
-- 打开聊天：<kbd>Ctrl</kbd>+<kbd>B</kbd>（可在浏览器快捷键中自定义）。
+- 打开全局命令条：<kbd>Alt</kbd>+<kbd>K</kbd>（或点击工具栏弹窗中的“命令条”，可在浏览器快捷键中自定义）。
+- 打开页面感知侧边栏：<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>（或点击工具栏弹窗中的“侧边栏”）。
 - 摘要页面：<kbd>Alt</kbd>+<kbd>B</kbd>（通过快捷键或右键菜单）。
 - 独立对话面板：<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd>。
 - 在页面上选择文本即可打开选择工具栏。

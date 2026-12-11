@@ -54,6 +54,7 @@ import { startModuleBackgrounds } from '../modules/background-services.mjs'
 import { applyActionBadge, setRateLimitedFlag } from './action-badge.mjs'
 import { sidePanelPaths } from './sidepanel-path.mjs'
 import { createMessageRouter } from './message-router.mjs'
+import { createAssistantTaskService } from './assistant-task-service.mjs'
 import { startNativePasteActivation } from './native-paste-activation.mjs'
 import { startNativeModelLockActivation } from './native-model-lock-activation.mjs'
 import { engineRuntime } from '../engines/browser-runtime.mjs'
@@ -84,6 +85,29 @@ const providerCtx = {
 
 async function executeApi(session, port, config) {
   await executeApiFromRegistry(session, port, config, providerCtx)
+}
+
+const assistantTaskService = createAssistantTaskService({
+  executeApi: executeApiFromRegistry,
+  providerCtx,
+})
+
+async function syncSidePanelActionBehavior() {
+  try {
+    // eslint-disable-next-line no-undef
+    if (typeof chrome === 'undefined' || !chrome.sidePanel?.setPanelBehavior) return
+    const config = await getUserConfig().catch(() => defaultConfig)
+    const openOnClick = config.clickIconAction === 'sidepanel'
+    // eslint-disable-next-line no-undef
+    await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: openOnClick })
+    // eslint-disable-next-line no-undef
+    if (chrome.action?.setPopup) {
+      // eslint-disable-next-line no-undef
+      await chrome.action.setPopup({ popup: openOnClick ? '' : 'popup.html?popup=true' })
+    }
+  } catch (error) {
+    console.debug('Side panel action behavior sync skipped:', error?.message || error)
+  }
 }
 
 // --- chatgpt-web first-run detection (roadmap D / D-15) --------------------
@@ -162,6 +186,8 @@ Browser.runtime.onInstalled.addListener((details) => {
   void engineRuntime()
     .initialize({ freshInstall: details?.reason === 'install' })
     .catch(() => {})
+  void assistantTaskService.reconcileOrphaned().catch(() => {})
+  void syncSidePanelActionBehavior()
   void ensureChatgptWebConversationSyncAlarm()
   void ensureChatgptWebFirstRun()
   void reconcileChatgptWebHydrateStateWithFallback()
@@ -169,6 +195,8 @@ Browser.runtime.onInstalled.addListener((details) => {
 })
 
 Browser.runtime.onStartup?.addListener(() => {
+  void assistantTaskService.reconcileOrphaned().catch(() => {})
+  void syncSidePanelActionBehavior()
   void ensureChatgptWebConversationSyncAlarm()
   void ensureChatgptWebFirstRun()
   void reconcileChatgptWebHydrateStateWithFallback()
@@ -202,6 +230,9 @@ Browser.alarms?.onAlarm.addListener((alarm) => {
 const storageChanges = Browser.storage?.onChanged || Browser.storage?.local?.onChanged
 storageChanges?.addListener((changes) => {
   if (!changes) return
+  if ('clickIconAction' in changes) {
+    void syncSidePanelActionBehavior()
+  }
   const schedulingKeys = [
     'chatgptWebEnabled',
     'chatgptWebHistorySyncEnabled',
@@ -225,16 +256,19 @@ storageChanges?.addListener((changes) => {
 })
 
 void ensureChatgptWebConversationSyncAlarm()
+void assistantTaskService.reconcileOrphaned().catch(() => {})
+void syncSidePanelActionBehavior()
 
 // --- message router -------------------------------------------------------
 
 startNativePasteActivation()
 startNativeModelLockActivation()
-Browser.runtime.onMessage.addListener(createMessageRouter())
+Browser.runtime.onMessage.addListener(createMessageRouter({ assistantTaskService }))
 
 // --- onConnect: proxy response + API bridge -------------------------------
 
 Browser.runtime.onConnect.addListener((port) => {
+  if (assistantTaskService.handleTaskPort(port)) return
   if (handleProxyResponsePort(port)) return
   if (handleGrokProxyResponsePort(port)) return
   if (handleApiBridgeProxyPort(port)) return

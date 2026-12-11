@@ -11,27 +11,60 @@ function extractContentText(content) {
     .join('')
 }
 
+function extractContentPartsForResponses(content, role) {
+  const textType = role === 'assistant' ? 'output_text' : 'input_text'
+  if (typeof content === 'string') {
+    const trimmed = content.trim()
+    return trimmed ? [{ type: textType, text: trimmed }] : []
+  }
+  if (!Array.isArray(content)) return []
+  const parts = []
+  for (const part of content) {
+    if (typeof part === 'string') {
+      if (part.trim()) parts.push({ type: textType, text: part })
+      continue
+    }
+    if (!part || typeof part !== 'object') continue
+    if (role !== 'assistant' && part.type === 'image_url') {
+      const url = typeof part.image_url === 'string' ? part.image_url : part.image_url?.url
+      if (typeof url === 'string' && url.trim()) {
+        parts.push({ type: 'input_image', image_url: url.trim() })
+      }
+      continue
+    }
+    if (role !== 'assistant' && part.type === 'input_image' && typeof part.image_url === 'string') {
+      parts.push({ type: 'input_image', image_url: part.image_url })
+      continue
+    }
+    const text =
+      typeof part.text === 'string'
+        ? part.text
+        : typeof part.output_text === 'string'
+        ? part.output_text
+        : ''
+    if (text.trim()) parts.push({ type: textType, text })
+  }
+  return parts
+}
+
 export function convertMessagesToResponsesInput(messages) {
   const input = []
   let instructions = ''
 
   for (const message of Array.isArray(messages) ? messages : []) {
     const role = String(message?.role || '')
-    const text = extractContentText(message?.content).trim()
-    if (!text) continue
-
     if (role === 'system') {
-      instructions = instructions ? `${instructions}\n\n${text}` : text
+      const text = extractContentText(message?.content).trim()
+      if (text) instructions = instructions ? `${instructions}\n\n${text}` : text
       continue
     }
 
     if (role === 'user' || role === 'assistant') {
       // The Responses API only accepts `output_text` parts on assistant turns;
       // sending `input_text` there fails every follow-up request with a 400.
-      input.push({
-        role,
-        content: [{ type: role === 'assistant' ? 'output_text' : 'input_text', text }],
-      })
+      const content = extractContentPartsForResponses(message?.content, role)
+      if (!content.length) continue
+      input.push({ role, content })
     }
   }
 

@@ -1,5 +1,8 @@
 // Kept dependency-free: document-start entries read only these settings,
 // without importing engine configuration, credentials or migration machinery.
+import { normalizeDomainHost, normalizeDomainList } from './domain-utils.mjs'
+export { normalizeDomainHost, normalizeDomainList }
+
 export const NATIVE_MODEL_LOCK_SOURCES = Object.freeze(['follow', 'custom'])
 export const NATIVE_MODEL_LOCK_EFFORTS = Object.freeze([
   '',
@@ -9,6 +12,36 @@ export const NATIVE_MODEL_LOCK_EFFORTS = Object.freeze([
   'xhigh',
   'max',
 ])
+
+export const OUTBOUND_REDACTION_MODES = Object.freeze(['off', 'warn', 'redact', 'local_only'])
+
+export const PRESET_REDACTION_SITES = Object.freeze([
+  { host: 'chatgpt.com', label: 'ChatGPT' },
+  { host: 'claude.ai', label: 'Claude' },
+  { host: 'gemini.google.com', label: 'Gemini' },
+  { host: 'grok.com', label: 'Grok' },
+  { host: 'www.perplexity.ai', label: 'Perplexity' },
+  { host: 'chat.deepseek.com', label: 'DeepSeek' },
+])
+
+export function normalizeOutboundRedactionMode(value) {
+  return OUTBOUND_REDACTION_MODES.includes(value) ? value : 'off'
+}
+
+export function normalizeSitePreferences(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const out = {}
+  for (const [rawHost, entry] of Object.entries(value)) {
+    const host = normalizeDomainHost(rawHost)
+    if (!host || !entry || typeof entry !== 'object' || Array.isArray(entry)) continue
+    const next = {}
+    if (typeof entry.engine === 'string' && entry.engine.trim()) next.engine = entry.engine.trim()
+    if (typeof entry.redactOutbound === 'boolean') next.redactOutbound = entry.redactOutbound
+    if (typeof entry.muted === 'boolean') next.muted = entry.muted
+    if (Object.keys(next).length > 0) out[host] = next
+  }
+  return out
+}
 
 export const REDACTION_BUILTIN_IDS = Object.freeze([
   'secret',
@@ -97,6 +130,9 @@ export const NATIVE_CHATGPT_DEFAULTS = Object.freeze({
   chatgptNativePasteBuiltins: REDACTION_BUILTIN_DEFAULTS,
   chatgptNativePasteRichTextPolicy: 'plain',
   chatgptNativePasteScanLimit: 100000,
+  redactionEnabledSites: [],
+  outboundRedactionMode: 'off',
+  localFallbackEngine: '',
   chatgptNativeModelLockEnabled: false,
   chatgptNativeModelLockSource: 'follow',
   chatgptNativeModelLockSlug: '',
@@ -116,6 +152,10 @@ export function nativeChatgptConfig(value = {}) {
       value.chatgptNativePasteRichTextPolicy,
     ),
     chatgptNativePasteScanLimit: normalizeNativePasteScanLimit(value.chatgptNativePasteScanLimit),
+    redactionEnabledSites: normalizeDomainList(value.redactionEnabledSites),
+    outboundRedactionMode: normalizeOutboundRedactionMode(value.outboundRedactionMode),
+    localFallbackEngine:
+      typeof value.localFallbackEngine === 'string' ? value.localFallbackEngine.trim() : '',
     chatgptNativeModelLockEnabled: value.chatgptNativeModelLockEnabled === true,
     chatgptNativeModelLockSource: normalizeNativeModelLockSource(
       value.chatgptNativeModelLockSource,

@@ -15,9 +15,23 @@ import {
 } from '../services/clients/chatgpt-web/conversation-cache.mjs'
 import {
   applyLocalSessionMutation,
+  querySessionsByUrl,
   registerLocalSessionMutationOwner,
 } from '../services/local-session.mjs'
-import { setNativePasteEnabled } from './native-paste-activation.mjs'
+import { incrementDomainFunctionUsage } from '../services/assistant-tasks.mjs'
+import {
+  captureVisibleRegionForSender,
+  fetchImageAttachmentByUrl,
+} from './capture-service.mjs'
+import {
+  extractTabsContextForExtensionPage,
+  listOpenTabsForExtensionPage,
+} from './tab-context-service.mjs'
+import { createInputDraftService } from './input-draft-service.mjs'
+import {
+  setNativePasteEnabled,
+  setRedactionEnabledSites,
+} from './native-paste-activation.mjs'
 import { ensureContentUiForSender } from './content-ui-injector.mjs'
 import { getUserConfig, setUserConfig } from '../config/storage.mjs'
 import { openUrl } from '../utils/open-url'
@@ -57,7 +71,10 @@ import {
 } from './sender-trust.mjs'
 import { handleDshModuleMessage } from '../modules/background-services.mjs'
 
-export function createMessageRouter() {
+export function createMessageRouter({
+  assistantTaskService = null,
+  inputDraftService = createInputDraftService(),
+} = {}) {
   registerChatgptWebCacheMutationOwner()
   registerLocalSessionMutationOwner()
   const geminiSettingsCall = (method, sender, data) => {
@@ -109,6 +126,106 @@ export function createMessageRouter() {
         return { ok: false, error: { code: error.code, message: error.message || String(error) } }
       }
     },
+    [RuntimeMessage.QueryUrlSessions]: async (message, sender) => {
+      requireExtensionPageSender(sender, 'URL session lookup requires an extension page')
+      const url = message.data?.url || sender?.tab?.url || ''
+      return querySessionsByUrl(url)
+    },
+    [RuntimeMessage.RecordFunctionUsage]: async (message, sender) => {
+      if (!isExtensionSender(sender)) throw new Error('Function usage tracking requires extension sender')
+      const functionId = message.data?.functionId
+      if (!functionId) return { ok: false }
+      const config = await getUserConfig()
+      const next = incrementDomainFunctionUsage(
+        config.functionUsageByDomain,
+        message.data?.hostname || '',
+        functionId,
+      )
+      await setUserConfig({ functionUsageByDomain: next })
+      return { ok: true }
+    },
+    [RuntimeMessage.CaptureVisibleRegion]: (_message, sender) =>
+      captureVisibleRegionForSender(sender),
+    [RuntimeMessage.FetchImageAttachment]: (message, sender) =>
+      fetchImageAttachmentByUrl(message.data?.imageUrl, sender),
+    [RuntimeMessage.ListOpenTabs]: (message, sender) =>
+      listOpenTabsForExtensionPage(sender, message?.data || {}),
+    [RuntimeMessage.ExtractTabsContext]: (message, sender) =>
+      extractTabsContextForExtensionPage(message.data || {}, sender),
+    [RuntimeMessage.InputDraftSave]: async (message, sender) => {
+      if (!isExtensionSender(sender)) throw new Error('Input draft save requires extension sender')
+      return inputDraftService.saveDraft(message.data || {})
+    },
+    [RuntimeMessage.InputDraftClear]: async (message, sender) => {
+      if (!isExtensionSender(sender)) throw new Error('Input draft clear requires extension sender')
+      return inputDraftService.clearDraft(message.data || {})
+    },
+    [RuntimeMessage.AssistantTaskList]: async (_message, sender) => {
+      requireExtensionPageSender(sender, 'Assistant task list requires an extension page')
+      if (!assistantTaskService) return []
+      return assistantTaskService.listTasks()
+    },
+    [RuntimeMessage.AssistantTaskCreate]: async (message, sender) => {
+      if (!isExtensionSender(sender)) throw new Error('Assistant task create requires extension sender')
+      if (!assistantTaskService) throw new Error('Assistant task service unavailable')
+      return assistantTaskService.startTask(message.data || {}, sender)
+    },
+    [RuntimeMessage.AssistantTaskCancel]: async (message, sender) => {
+      if (!isExtensionSender(sender)) throw new Error('Assistant task cancel requires extension sender')
+      if (!assistantTaskService) return { ok: false }
+      return assistantTaskService.cancelTask(message.data?.taskId)
+    },
+    [RuntimeMessage.AssistantTaskDelete]: async (message, sender) => {
+      requireExtensionPageSender(sender, 'Assistant task delete requires an extension page')
+      if (!assistantTaskService) return []
+      return assistantTaskService.deleteTask(message.data?.taskId)
+    },
+    [RuntimeMessage.AssistantTaskMarkRead]: async (message, sender) => {
+      if (!isExtensionSender(sender)) throw new Error('Assistant task mark read requires extension sender')
+      if (!assistantTaskService) return []
+      return assistantTaskService.markRead(message.data?.taskId || null)
+    },
+    [RuntimeMessage.AssistantTaskHandoff]: async (message, sender) => {
+      if (!isExtensionSender(sender)) throw new Error('Assistant task handoff requires extension sender')
+      if (!assistantTaskService) throw new Error('Assistant task service unavailable')
+      const result = await assistantTaskService.handoffTaskToSession(message.data?.taskId)
+      if (message.data?.openSidePanel) {
+        const targetPath = `IndependentPanel.html?from=store&sessionId=${encodeURIComponent(
+          result.sessionId,
+        )}`
+        // Signal any already-open Side Panel / IndependentPanel to switch to this session immediately.
+        await Browser.storage.local
+          .set({ pendingSidePanelSession: { sessionId: result.sessionId, ts: Date.now() } })
+          .catch(() => {})
+        let opened = false
+        // eslint-disable-next-line no-undef
+        if (typeof chrome !== 'undefined' && chrome.sidePanel) {
+          let tabId = message.data?.tabId || sender?.tab?.id
+          let windowId = message.data?.windowId || sender?.tab?.windowId
+          if (!tabId) {
+            const [activeTab] = await Browser.tabs.query({ active: true, currentWindow: true })
+            tabId = activeTab?.id
+            windowId = windowId || activeTab?.windowId
+          }
+          if (tabId && windowId) {
+            sidePanelPaths.remember(tabId, targetPath)
+            try {
+              // eslint-disable-next-line no-undef
+              await chrome.sidePanel.setOptions({ tabId, path: targetPath, enabled: true })
+              // eslint-disable-next-line no-undef
+              await chrome.sidePanel.open({ windowId, tabId })
+              opened = true
+            } catch (error) {
+              console.debug('Side panel open on handoff fell back to panel tab:', error)
+            }
+          }
+        }
+        if (!opened) {
+          await Browser.tabs.create({ url: Browser.runtime.getURL(targetPath) }).catch(() => {})
+        }
+      }
+      return result
+    },
     [RuntimeMessage.ChatgptWebCacheMutation]: (message, sender) => {
       if (
         !isExtensionSender(sender) ||
@@ -125,6 +242,8 @@ export function createMessageRouter() {
     },
     [RuntimeMessage.SetNativePasteEnabled]: (message, sender) =>
       setNativePasteEnabled(message, sender),
+    [RuntimeMessage.SetRedactionEnabledSites]: (message, sender) =>
+      setRedactionEnabledSites(message, sender),
     [RuntimeMessage.EnsureContentUi]: (_message, sender) => ensureContentUiForSender(sender),
     [RuntimeMessage.OpenNativePasteReview]: (message, sender) =>
       openNativePasteReview(message, sender),
@@ -205,6 +324,12 @@ export function createMessageRouter() {
       }
     },
     [RuntimeMessage.OpenSidePanel]: async (message, sender) => {
+      const requestedPath = message?.data?.path
+      // Surfaces may ask for a specific panel page (e.g. the dsh cockpit
+      // narrow layout); whitelist extension pages so this can never be
+      // pointed outside the extension.
+      const path = whitelistSidePanelPath(requestedPath)
+      let opened = false
       // eslint-disable-next-line no-undef
       if (typeof chrome !== 'undefined' && chrome.sidePanel) {
         // Extension pages (e.g. the dsh cockpit) have no sender.tab — fall
@@ -216,11 +341,6 @@ export function createMessageRouter() {
           tabId = activeTab?.id
           windowId = windowId || activeTab?.windowId
         }
-        const requestedPath = message?.data?.path
-        // Surfaces may ask for a specific panel page (e.g. the dsh cockpit
-        // narrow layout); whitelist extension pages so this can never be
-        // pointed outside the extension.
-        const path = whitelistSidePanelPath(requestedPath)
         if (tabId) sidePanelPaths.remember(tabId, path)
         if (tabId && windowId) {
           try {
@@ -232,10 +352,14 @@ export function createMessageRouter() {
             })
             // eslint-disable-next-line no-undef
             await chrome.sidePanel.open({ windowId, tabId })
+            opened = true
           } catch (error) {
-            console.debug('Failed to open side panel:', error)
+            console.debug('Failed to open side panel, falling back to tab:', error)
           }
         }
+      }
+      if (!opened) {
+        await Browser.tabs.create({ url: Browser.runtime.getURL(path) }).catch(() => {})
       }
     },
     [RuntimeMessage.RefreshMenu]: async () => {

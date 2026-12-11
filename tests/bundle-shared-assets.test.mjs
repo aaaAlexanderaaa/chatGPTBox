@@ -60,9 +60,9 @@ describe('production bundle sharing invariants', () => {
     expect(buildSrc).toMatch(/'content-script-ui':\s*\{[^}]*dependOn:\s*'shared'/s)
   })
 
-  it('injects shared.css before content-script.css and shared.js before content-script-ui.js on demand', () => {
+  it('injects zero host CSS and injects shared.js before content-script-ui.js on demand', () => {
     const injector = read('src/background/content-ui-injector.mjs')
-    expect(injector).toContain("['shared.css', 'content-script.css']")
+    expect(injector).toContain('CONTENT_UI_CSS_FILES = Object.freeze([])')
     expect(injector).toContain("['shared.js', 'content-script-ui.js']")
   })
 

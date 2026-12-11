@@ -1,6 +1,7 @@
 import Browser from 'webextension-polyfill'
 import { languageList } from '../../config/language.mjs'
 import { preferredLanguageKey as resolveLanguageKey } from '../../config/language-preference.mjs'
+import { changeLanguageSafely } from '../../_locales/language-sync.mjs'
 import { RuntimeMessage } from '../../protocol/messages.mjs'
 
 export function buildLanguageOptions(t = (value) => value) {
@@ -24,7 +25,7 @@ export async function applyPreferredLanguage(preferredLanguageKey, { config, upd
   await updateConfig({ preferredLanguage: preferredLanguageKey })
 
   const lang = resolveLanguageKey({ ...config, preferredLanguage: preferredLanguageKey })
-  await i18n.changeLanguage(lang)
+  await changeLanguageSafely(i18n, lang)
   await Browser.runtime.sendMessage({ type: RuntimeMessage.RefreshMenu }).catch(() => {})
 
   const tabs = await Browser.tabs.query({})

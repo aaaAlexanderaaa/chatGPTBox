@@ -2,7 +2,7 @@
 doc_type: guide
 status: current
 authority: guidance
-last_reconciled: 2026-11-28
+last_reconciled: 2026-12-11
 ---
 
 # Execution records
@@ -13,6 +13,7 @@ IDs, and task instructions apply only to their original work.
 
 | Record                                                                 | State and remaining limit                                                                                                                                                                   |
 | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Browser assistant overhaul](2026-12-11-browser-assistant-overhaul.md) | Completed: mouse-first Command Bar, 100% Shadow DOM, all-site paste/outbound redaction, multimodal/PDF/picker/multi-tab capture, diff writing, page-aware Side Panel, dual-track routing |
 | [Gemini concurrency](2026-11-16-gemini-concurrency.md) | Completed: three independent write slots, isolated holds and same-conversation exclusion |
 | [Drafts shared settings](2026-11-15-drafts-shared-settings.md) | Completed: More settings, shared preferences and preserved credentials/recovery |
 | [Drafts engine prefixes](2026-11-15-drafts-engine-prefix.md) | Completed: five common actions, prefix selection and retained v2/v3 recovery |

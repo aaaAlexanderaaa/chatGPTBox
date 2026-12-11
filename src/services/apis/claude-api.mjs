@@ -1,5 +1,6 @@
 import { getUserConfig } from '../../config/storage.mjs'
 import {
+  buildMultimodalUserContent,
   completionOutcome,
   getRequestConversationRecords,
   pushRecord,
@@ -36,7 +37,10 @@ export async function generateAnswersWithClaudeApi(port, question, session) {
     getRequestConversationRecords(session).slice(-config.maxConversationContextLength),
     false,
   )
-  prompt.push({ role: 'user', content: question })
+  prompt.push({
+    role: 'user',
+    content: buildMultimodalUserContent(question, session?.attachments, 'anthropic'),
+  })
 
   let answer = ''
   let finished = false

@@ -166,7 +166,9 @@ export const SETTINGS_SEARCH_ITEMS = [
   // General & Shortcuts
   { id: 'trigger-mode', page: 'general', label: 'Trigger Mode', keywords: 'trigger manual auto question mark', configKey: 'triggerMode' },
   { id: 'language', page: 'general', label: 'Preferred Language', keywords: 'language locale zh en ui', configKey: 'preferredLanguage' },
-  { id: 'click-icon', page: 'general', label: 'When Icon Clicked', keywords: 'toolbar popup click action', configKey: 'clickIconAction' },
+  { id: 'click-icon', page: 'general', label: 'When Icon Clicked', keywords: 'toolbar popup side panel click action', configKey: 'clickIconAction' },
+  { id: 'selection-trigger', page: 'general', label: 'Text Selection Trigger', keywords: 'selection capsule minimal modifier off', configKey: 'selectionTriggerMode' },
+  { id: 'input-draft-guard', page: 'general', label: 'Protect unsent long drafts', keywords: 'draft backup restore textarea loss protection', configKey: 'inputDraftGuardEnabled' },
   { id: 'context-menu', page: 'general', label: 'Hide context menu', keywords: 'right click menu hide', configKey: 'hideContextMenu' },
   { id: 'shortcuts', page: 'general', sectionId: 'keyboard-shortcuts', label: 'Keyboard Shortcuts', keywords: 'hotkey command keybinding chrome shortcuts' },
 
@@ -185,6 +187,8 @@ export const SETTINGS_SEARCH_ITEMS = [
 
   // Engines & API
   { id: 'default-engine', page: 'engines', label: 'Default engine', keywords: 'model provider openai anthropic deepseek ollama', configKey: 'modelName' },
+  { id: 'fast-engine', page: 'engines', label: 'Fast track engine', keywords: 'fast quick selection translate rewrite model', configKey: 'fastEngineSelection' },
+  { id: 'deep-engine', page: 'engines', label: 'Deep track engine', keywords: 'deep thinking page pdf multi tab model', configKey: 'deepEngineSelection' },
   { id: 'l1-providers', page: 'engines', label: 'API providers', keywords: 'api key base url custom openrouter ollama keep alive', configKey: 'l1Providers' },
   { id: 'api-generation', page: 'engines', sectionId: 'api-generation', label: 'API Generation Parameters', keywords: 'max tokens context length temperature crop text regenerate', configKey: 'maxResponseTokenLength' },
 
@@ -199,12 +203,16 @@ export const SETTINGS_SEARCH_ITEMS = [
 
   // Privacy & Redaction
   { id: 'paste-check', page: 'privacy', label: 'Local paste redaction', keywords: 'privacy redaction clipboard chatgpt projects', configKey: 'chatgptNativePasteEnabled' },
+  { id: 'redaction-sites', page: 'privacy', sectionId: 'all-site-redaction', label: 'Protected AI websites', keywords: 'claude gemini grok deepseek perplexity domains all site', configKey: 'redactionEnabledSites' },
+  { id: 'outbound-redaction', page: 'privacy', sectionId: 'all-site-redaction', label: 'Outbound prompt redaction', keywords: 'outbound policy warn redact local only ollama fallback', configKey: 'outboundRedactionMode' },
+  { id: 'local-fallback', page: 'privacy', sectionId: 'all-site-redaction', label: 'Local fallback model', keywords: 'ollama local privacy fallback', configKey: 'localFallbackEngine' },
   { id: 'builtin-packs', page: 'privacy', label: 'Built-in Detector Packs', keywords: 'secrets pii network aws jwt email phone id card bank card ip', configKey: 'chatgptNativePasteBuiltins' },
   { id: 'glossary', page: 'privacy', sectionId: 'glossary', label: 'Glossary & Aliases', keywords: 'glossary alias literal terms names', configKey: 'chatgptNativePasteGlossary' },
   { id: 'bulk-yaml', page: 'privacy', sectionId: 'bulk', label: 'Bulk Config (AI-Ready YAML / JSON)', keywords: 'yaml json bulk import ai prompt re2 regex', configKey: 'chatgptNativePasteTerms' },
   { id: 'redaction-advanced', page: 'privacy', sectionId: 'redaction-advanced', label: 'Rich-text Paste Policy & Scan Limit', keywords: 'rich text html plain review scan limit chars', configKey: 'chatgptNativePasteRichTextPolicy' },
 
   // Sites & Enhancements
+  { id: 'muted-sites', page: 'sites', label: 'Muted Websites', keywords: 'mute quiet disable selection capsule domains', configKey: 'mutedSites' },
   { id: 'chatgpt-rewrite', page: 'sites', label: 'ChatGPT Rewrite Draft & Model Lock', keywords: 'rewrite draft default model lock chatgpt.com', configKey: 'chatgptNativeModelLockEnabled' },
   { id: 'site-rules', page: 'sites', label: 'Site Rules & Per-Site Engine Override', keywords: 'github youtube reddit google bing bilibili zhihu', configKey: 'activeSiteAdapters' },
   { id: 'other-search', page: 'sites', sectionId: 'other-search-sites', label: 'Other Search Engines', keywords: 'yahoo startpage kagi yandex naver brave searx ecosia' },

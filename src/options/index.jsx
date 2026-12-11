@@ -2,10 +2,11 @@ import { render } from 'preact'
 import { useEffect } from 'preact/hooks'
 import '../_locales/i18n-react'
 import Browser from 'webextension-polyfill'
-import { changeLanguage } from 'i18next'
+import i18next from 'i18next'
 import { ExternalLink, MessageSquare } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { getPreferredLanguageKey } from '../config/storage.mjs'
+import { changeLanguageSafely } from '../_locales/language-sync.mjs'
 // Register the module settings cards for THIS bundle too: options.html is
 // where the Engines section (and its module cards) renders.
 import '../modules/settings-cards.mjs'
@@ -17,14 +18,14 @@ function OptionsApp() {
   const { t } = useTranslation()
 
   useEffect(() => {
-    getPreferredLanguageKey().then((lang) => changeLanguage(lang))
+    getPreferredLanguageKey().then((lang) => changeLanguageSafely(i18next, lang))
     document.body.style.margin = '0'
     document.body.style.overflow = 'hidden'
     document.documentElement.classList.add('chatgptbox-extension-page')
 
     const listener = (message) => {
       if (message.type === RuntimeMessage.ChangeLang) {
-        changeLanguage(message.data.lang)
+        void changeLanguageSafely(i18next, message.data.lang)
       }
     }
     Browser.runtime.onMessage.addListener(listener)

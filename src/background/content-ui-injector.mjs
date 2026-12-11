@@ -1,27 +1,37 @@
-// On-demand injector for the heavy page UI bundle (shared.js + content-script-ui.js
-// plus shared.css + content-script.css). Keeps ordinary web pages on the lightweight
-// content-script.js shell until a user action or active site adapter actually needs UI.
+// On-demand injector for the heavy page UI bundle (shared.js + content-script-ui.js).
+// All injected page surfaces mount inside Shadow DOM with self-contained tokens,
+// so ZERO CSS files are injected into the host document's <head>.
 
 import Browser from 'webextension-polyfill'
 import { isExtensionSender } from './sender-trust.mjs'
 
-export const CONTENT_UI_CSS_FILES = Object.freeze(['shared.css', 'content-script.css'])
+export const CONTENT_UI_CSS_FILES = Object.freeze([])
 export const CONTENT_UI_JS_FILES = Object.freeze(['shared.js', 'content-script-ui.js'])
 
 const inflightByTarget = new Map()
 
 async function injectMv3(browser, { tabId, frameId, documentId }) {
   let target = documentId ? { tabId, documentIds: [documentId] } : { tabId, frameIds: [frameId] }
+  if (CONTENT_UI_CSS_FILES.length > 0) {
+    try {
+      await browser.scripting.insertCSS({ target, files: [...CONTENT_UI_CSS_FILES] })
+    } catch (error) {
+      if (!documentId || !/documentIds|unexpected property/i.test(error?.message || '')) {
+        throw error
+      }
+      target = { tabId, frameIds: [frameId] }
+      await browser.scripting.insertCSS({ target, files: [...CONTENT_UI_CSS_FILES] })
+    }
+  }
   try {
-    await browser.scripting.insertCSS({ target, files: [...CONTENT_UI_CSS_FILES] })
+    await browser.scripting.executeScript({ target, files: [...CONTENT_UI_JS_FILES] })
   } catch (error) {
     if (!documentId || !/documentIds|unexpected property/i.test(error?.message || '')) {
       throw error
     }
     target = { tabId, frameIds: [frameId] }
-    await browser.scripting.insertCSS({ target, files: [...CONTENT_UI_CSS_FILES] })
+    await browser.scripting.executeScript({ target, files: [...CONTENT_UI_JS_FILES] })
   }
-  await browser.scripting.executeScript({ target, files: [...CONTENT_UI_JS_FILES] })
 }
 
 async function injectMv2(browser, { tabId, frameId }) {

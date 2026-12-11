@@ -1,6 +1,7 @@
 import './genui.css'
 
 export const katexShadowCss = ''
+export function ensureKatexHostFonts() {}
 
 import rehypeRaw from 'rehype-raw'
 import rehypeHighlight from 'rehype-highlight'

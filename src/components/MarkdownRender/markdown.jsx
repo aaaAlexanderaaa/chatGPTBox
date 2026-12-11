@@ -1,11 +1,25 @@
+import Browser from 'webextension-polyfill'
 import './mykatex.min.css'
 import katexRawCss from './mykatex.min.css?raw'
 import './genui.css'
 
-// Host documents already receive @font-face declarations with inlined woff2
-// fonts through shared.css. Strip raw /node_modules font URLs before injecting
-// KaTeX layout rules into Shadow DOM roots.
+// Host documents no longer receive shared.css. Strip raw /node_modules font URLs
+// before injecting KaTeX layout rules into Shadow DOM roots, and register the
+// pre-inlined data:font/woff2 @font-face stylesheet (katex-fonts.css) once at
+// document root so Chromium Shadow DOM math renders KaTeX fonts with zero 404s.
 export const katexShadowCss = katexRawCss.replace(/@font-face\s*\{[^}]*\}\s*/g, '')
+
+export function ensureKatexHostFonts(doc = typeof document !== 'undefined' ? document : null) {
+  if (!doc?.head) return
+  if (doc.head.querySelector('[data-chatgptbox-katex-fonts]')) return
+  const href = Browser.runtime?.getURL?.('katex-fonts.css')
+  if (!href) return
+  const link = doc.createElement('link')
+  link.rel = 'stylesheet'
+  link.href = href
+  link.setAttribute('data-chatgptbox-katex-fonts', '')
+  doc.head.append(link)
+}
 
 import rehypeRaw from 'rehype-raw'
 import rehypeHighlight from 'rehype-highlight'

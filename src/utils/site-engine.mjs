@@ -13,6 +13,18 @@ import {
 export { matchSiteName } from './match-site-name.mjs'
 
 /**
+ * Returns the explicit per-site engine selection override if configured for
+ * `siteName`, or `''` when no explicit site override exists (never falls back
+ * to the global default model so callers such as dual-track routing can
+ * distinguish a site rule from the global default).
+ */
+export function resolveExplicitSiteEngineOverride(config, siteName) {
+  const override = siteName ? config?.siteEngineOverrides?.[siteName] : null
+  const selection = selectionFromSiteOverride(override)
+  return parseEngineSelection(selection) ? selection : ''
+}
+
+/**
  * The engine a conversation started on `siteName` should use: the site's
  * explicit override when one is set, else the global default selection.
  * The returned shape matches how config itself carries a selection, so it
@@ -23,10 +35,9 @@ export { matchSiteName } from './match-site-name.mjs'
  * @returns {{ modelName?: string, apiMode?: object|null }}
  */
 export function resolveEngineForSite(config, siteName) {
-  const override = siteName ? config?.siteEngineOverrides?.[siteName] : null
-  const selection = selectionFromSiteOverride(override)
-  if (parseEngineSelection(selection)) {
-    return { modelName: selection, apiMode: null }
+  const explicit = resolveExplicitSiteEngineOverride(config, siteName)
+  if (explicit) {
+    return { modelName: explicit, apiMode: null }
   }
   return { modelName: config?.modelName, apiMode: config?.apiMode ?? null }
 }

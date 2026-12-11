@@ -70,7 +70,9 @@ function FloatingToolbar(props) {
 
   useEffect(() => {
     if (!props.container) return
-    applyChatGptBoxAppearance(props.container, config, resolvedTheme)
+    const mount =
+      props.container.shadowRoot?.querySelector('[data-chatgptbox-shadow-mount]') || props.container
+    applyChatGptBoxAppearance(mount, config, resolvedTheme)
   }, [
     resolvedTheme,
     config.accentColorLight,
@@ -98,8 +100,11 @@ function FloatingToolbar(props) {
   }, [isPreparingPrompt])
 
   const removeContainer = useCallback(() => {
+    const mount =
+      props.container?.shadowRoot?.querySelector('[data-chatgptbox-shadow-mount]') ||
+      props.container
     try {
-      preactRender(null, props.container)
+      if (mount) preactRender(null, mount)
     } catch {
       // ignore
     }
@@ -256,6 +261,8 @@ function FloatingToolbar(props) {
                 dockable={props.dockable}
                 onDock={onDock}
                 onUpdate={onUpdate}
+                beforeSend={props.beforeSend}
+                topBanner={props.topBanner}
                 waitForTrigger={prompt && !triggered && !selection}
               />
             </div>
@@ -392,6 +399,8 @@ FloatingToolbar.propTypes = {
   onOpenAssistant: PropTypes.func,
   functionContext: PropTypes.object,
   showFunctionPicker: PropTypes.bool,
+  beforeSend: PropTypes.func,
+  topBanner: PropTypes.node,
 }
 
 export default FloatingToolbar

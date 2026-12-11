@@ -3,12 +3,15 @@ import { getKeysForDomains } from './schema.mjs'
 import { clampNumericConfig } from './numeric-config.mjs'
 import { PROVIDER_SCHEMA_VERSION, normalizeL1Providers } from './engine-selection.mjs'
 import {
+  normalizeDomainList,
   normalizeNativeModelLockEffort,
   normalizeNativeModelLockSlug,
   normalizeNativeModelLockSource,
   normalizeNativePasteBuiltins,
   normalizeNativePasteRichTextPolicy,
   normalizeNativePasteScanLimit,
+  normalizeOutboundRedactionMode,
+  normalizeSitePreferences,
 } from './native-chatgpt.mjs'
 import { validatePasteRules, validatePasteGlossary } from '../redaction/rules.mjs'
 
@@ -93,6 +96,40 @@ export function sanitizeImportedConfig(imported, existingConfig = null) {
   if ('sendMessageShortcut' in filtered) {
     filtered.sendMessageShortcut =
       filtered.sendMessageShortcut === 'mod+enter' ? 'mod+enter' : 'enter'
+  }
+  if ('selectionTriggerMode' in filtered) {
+    filtered.selectionTriggerMode = ['minimal', 'modifier', 'off'].includes(
+      filtered.selectionTriggerMode,
+    )
+      ? filtered.selectionTriggerMode
+      : 'minimal'
+  }
+  if ('fastEngineSelection' in filtered) {
+    filtered.fastEngineSelection =
+      typeof filtered.fastEngineSelection === 'string' ? filtered.fastEngineSelection.trim() : ''
+  }
+  if ('deepEngineSelection' in filtered) {
+    filtered.deepEngineSelection =
+      typeof filtered.deepEngineSelection === 'string' ? filtered.deepEngineSelection.trim() : ''
+  }
+  if ('mutedSites' in filtered) {
+    filtered.mutedSites = normalizeDomainList(filtered.mutedSites)
+  }
+  if ('redactionEnabledSites' in filtered) {
+    filtered.redactionEnabledSites = normalizeDomainList(filtered.redactionEnabledSites)
+  }
+  if ('outboundRedactionMode' in filtered) {
+    filtered.outboundRedactionMode = normalizeOutboundRedactionMode(filtered.outboundRedactionMode)
+  }
+  if ('localFallbackEngine' in filtered) {
+    filtered.localFallbackEngine =
+      typeof filtered.localFallbackEngine === 'string' ? filtered.localFallbackEngine.trim() : ''
+  }
+  if ('sitePreferences' in filtered) {
+    filtered.sitePreferences = normalizeSitePreferences(filtered.sitePreferences)
+  }
+  if ('inputDraftGuardEnabled' in filtered) {
+    filtered.inputDraftGuardEnabled = filtered.inputDraftGuardEnabled !== false
   }
   if ('geminiWebThinkingLevel' in filtered) {
     filtered.geminiWebThinkingLevel = ['', 'low', 'medium', 'high'].includes(
