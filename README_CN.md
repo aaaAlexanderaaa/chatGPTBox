@@ -227,6 +227,8 @@ ChatGPTBox 运行在浏览器中，也可配合本地网关和 MCP 进程使用�
 
 ### 尚未发布
 
+### v5.1.2
+
 - 新增 ChatGPT Web 认证过期与运行时失配的发送前自动恢复：发送前校验本地缓存与 MAIN 快照中的 JWT `exp`，在只读历史、模型列表与长任务轮询路径上合并执行 `cache: 'no-store'` 的 `/api/auth/session` 刷新；在发送前令牌过期或 `CHATGPT_WEB_RUNTIME_UNSUPPORTED` / 校验初始化失败时自动重载空闲的 `?chatgptbox_proxy=1` 代理标签页一次；同账号发送前静默令牌/代际轮换（`CHATGPT_WEB_TOKEN_ROTATED`）自动重取一次新快照，真实切号/切空间（`BINDING_CHANGED`）与可能已发出的写请求仍严格中断不重放。
 - 新增 Gemini Web 后台标签页多项自动恢复：在隐藏的扩展专用写标签页自动清理 Gemini 跨标签恢复的纯文本草稿，并在 MAIN 内备份与还原已验证的 `localStorage` 草稿键（不触碰前台激活页、用户自有页、生成中页面或附件）；后台慢加载等待放宽至 12 秒并支持超过 2 秒短暂唤醒一次，仅在页面可见登录按钮时才锁定 `accountPause`；复用的 `readTab` 遇到令牌失效或 401/403 时原地重载并重试一次再决定是否暂停；达到 3 标签上限时新增只读 `history.read` 补齐回收与未占槽空白标签回收；思考档位子菜单受后台节流时自动短暂唤醒一次；设置页「检查 Gemini 页面」在用户标签仅含纯文本草稿时仍可完成模型探测与就绪检查。
 - 加固代理页、桥接页、Grok Web 与通用引擎运行时的自愈能力：为 ChatGPT/Grok 代理页、Gemini `readTab` 与 `ApiServer.html` 设置 `autoDiscardable: false` 并在被浏览器休眠丢弃时自动重载唤醒；扩展重载/更新后自动刷新已打开的 `ApiServer.html` 桥接页，浏览器启动时自动唤醒休眠桥接页；通用引擎在返回 `ENGINE_BUSY` 前自动对已结束且带 `nativeRef` 的阻塞 run 执行一次只读 `recover()` 释放已完成槽位；加固 Grok 代理冷启动等待、`grok-proxy.js` 回执与 `undefined` 自动补注、发送前 401/登录失败空闲重载一次，并修复已取消请求 tombstone 影响空闲判定的问题。
