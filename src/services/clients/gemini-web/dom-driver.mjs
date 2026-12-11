@@ -32,12 +32,29 @@ export async function inspectGeminiPageDom(options = {}) {
       return fail('GEMINI_PAGE_REQUIRED', 'Open Gemini in this browser and sign in first.')
     }
 
+    const findVisibleSignInButton = () =>
+      [...document.querySelectorAll('a[href], button')].some((el) => {
+        if (!visible(el)) return false
+        const href = el.getAttribute('href') || ''
+        const text = normalized(el.textContent)
+        return (
+          href.includes('accounts.google.com/ServiceLogin') || /^(?:Sign in|登录|登入)$/i.test(text)
+        )
+      })
+
     const editors = [
       ...document.querySelectorAll(
         'rich-textarea .ql-editor[contenteditable="true"], rich-textarea [contenteditable="true"], div[role="textbox"][contenteditable="true"]',
       ),
     ].filter(visible)
     if (editors.length === 0) {
+      if (findVisibleSignInButton()) {
+        return fail(
+          'GEMINI_SIGN_IN_REQUIRED',
+          'Sign in to Gemini in this browser. No login or account switch is automated.',
+          { accountBlocked: true },
+        )
+      }
       return fail('GEMINI_EDITOR_UNAVAILABLE', 'Gemini editor is not ready yet. Check its tab.', {
         hydrating: true,
       })
@@ -62,19 +79,11 @@ export async function inspectGeminiPageDom(options = {}) {
       )
 
     if (!accountEl) {
-      const signInBtn = [...document.querySelectorAll('a[href], button')].some((el) => {
-        if (!visible(el)) return false
-        const href = el.getAttribute('href') || ''
-        const text = normalized(el.textContent)
-        return (
-          href.includes('accounts.google.com/ServiceLogin') ||
-          /^(?:Sign in|登录|登入)$/i.test(text)
-        )
-      })
+      const signInBtn = findVisibleSignInButton()
       return fail(
         'GEMINI_SIGN_IN_REQUIRED',
         'Sign in to Gemini in this browser. No login or account switch is automated.',
-        signInBtn ? { accountBlocked: true } : { accountBlocked: true, hydrating: true },
+        signInBtn ? { accountBlocked: true } : { hydrating: true },
       )
     }
 
@@ -144,7 +153,12 @@ export async function inspectGeminiPageDom(options = {}) {
       const text = normalized(el.textContent)
       if (!text) return false
       // Ignore benign live-region status updates that are not errors.
-      if (el.getAttribute('role') === 'alert' && !/error|limit|quota|something went wrong|try again|unavailable|出错|上限|配额|失败/i.test(text)) {
+      if (
+        el.getAttribute('role') === 'alert' &&
+        !/error|limit|quota|something went wrong|try again|unavailable|出错|上限|配额|失败/i.test(
+          text,
+        )
+      ) {
         return false
       }
       return true
@@ -167,7 +181,9 @@ export async function inspectGeminiPageDom(options = {}) {
     )
     const busy = stopButtons.length > 0 || dictating
 
-    const editorText = normalized((editor.innerText || editor.textContent || '').replace(/\u200B/g, ''))
+    const editorText = normalized(
+      (editor.innerText || editor.textContent || '').replace(/\u200B/g, ''),
+    )
     const hasAttachmentChip = [
       ...document.querySelectorAll(
         'uploader-file-preview, [data-test-id*="file-preview"], .file-preview-card, .upload-card-button',
@@ -203,6 +219,7 @@ export async function inspectGeminiPageDom(options = {}) {
       thinking: thinkingHint,
       busy,
       draft,
+      hasAttachmentChip,
       editorText,
       turnCount: Math.max(userQueryCount, modelResponseCount),
       userQueryCount,
@@ -394,9 +411,7 @@ export function queryGeminiModeMenuDom(options = {}) {
     const idx = models.findIndex((item) => {
       if (item.disabled || item.locked) return false
       const lower = item.label.toLowerCase()
-      return options.matchPatterns.some((pattern) =>
-        lower.includes(String(pattern).toLowerCase()),
-      )
+      return options.matchPatterns.some((pattern) => lower.includes(String(pattern).toLowerCase()))
     })
     if (idx >= 0 && !models[idx].checked && modelEls[idx]) {
       modelEls[idx].click()
@@ -415,7 +430,9 @@ export function queryGeminiModeMenuDom(options = {}) {
       const shortText = normalized(opt.shortLabel || '')
       const fullText = normalized(opt.label || '')
       if (effort === 'high') {
-        return /^(?:High|Max|高)$/i.test(shortText) || /\b(?:High|Max)\b|高|超级详尽/i.test(fullText)
+        return (
+          /^(?:High|Max|高)$/i.test(shortText) || /\b(?:High|Max)\b|高|超级详尽/i.test(fullText)
+        )
       }
       if (effort === 'medium') {
         return (
@@ -477,15 +494,15 @@ export function locateGeminiComposerDom(options = {}) {
       height: Math.round(rect.height),
     }
   }
-  const isDisabled = (el) =>
-    Boolean(el.disabled || el.getAttribute('aria-disabled') === 'true')
+  const isDisabled = (el) => Boolean(el.disabled || el.getAttribute('aria-disabled') === 'true')
 
   const editor = [
     ...document.querySelectorAll(
       'rich-textarea .ql-editor[contenteditable="true"], rich-textarea [contenteditable="true"], div[role="textbox"][contenteditable="true"]',
     ),
   ].find(visible)
-  if (!editor) return { ok: false, code: 'GEMINI_EDITOR_UNAVAILABLE', message: 'Gemini editor not found.' }
+  if (!editor)
+    return { ok: false, code: 'GEMINI_EDITOR_UNAVAILABLE', message: 'Gemini editor not found.' }
 
   if (options.focusEditor) {
     editor.scrollIntoView({ block: 'nearest' })
@@ -509,7 +526,9 @@ export function locateGeminiComposerDom(options = {}) {
     const inserted =
       typeof document.execCommand === 'function' &&
       document.execCommand('insertText', false, options.insertText)
-    const afterExec = normalized((editor.innerText || editor.textContent || '').replace(/\u200B/g, ''))
+    const afterExec = normalized(
+      (editor.innerText || editor.textContent || '').replace(/\u200B/g, ''),
+    )
     if (!inserted || afterExec !== normalized(options.insertText)) {
       editor.textContent = ''
       const lines = options.insertText.replace(/\r\n?/g, '\n').split('\n')
@@ -529,7 +548,44 @@ export function locateGeminiComposerDom(options = {}) {
     }
   }
 
-  const editorText = normalized((editor.innerText || editor.textContent || '').replace(/\u200B/g, ''))
+  const editorText = normalized(
+    (editor.innerText || editor.textContent || '').replace(/\u200B/g, ''),
+  )
+  const trackText =
+    typeof options.trackDraftText === 'string' && options.trackDraftText
+      ? options.trackDraftText
+      : typeof options.insertText === 'string' && options.insertText
+      ? options.insertText
+      : ''
+  if (trackText) {
+    try {
+      const backupSym = Symbol.for('chatgptbox.geminiDraftBackup')
+      const backup = document[backupSym]
+      if (backup && backup.beforeStorage && typeof window.localStorage !== 'undefined') {
+        backup.insertedText = trackText
+        const needle = normalized(trackText)
+        const snippet = needle.slice(0, 80)
+        const jsonSnippet = snippet ? JSON.stringify(snippet).slice(1, -1) : ''
+        const proven = new Set(Array.isArray(backup.provenKeys) ? backup.provenKeys : [])
+        for (let i = 0; i < window.localStorage.length; i += 1) {
+          const key = window.localStorage.key(i)
+          if (!key) continue
+          const val = window.localStorage.getItem(key)
+          if (typeof val !== 'string' || val === backup.beforeStorage[key]) continue
+          const normVal = normalized(val)
+          if (
+            (snippet && normVal.includes(snippet)) ||
+            (jsonSnippet && val.includes(jsonSnippet))
+          ) {
+            proven.add(key)
+          }
+        }
+        backup.provenKeys = [...proven]
+      }
+    } catch {
+      // Ignore storage access errors in restricted environments.
+    }
+  }
   const sendButton = [
     ...document.querySelectorAll(
       'button.send-button, [data-test-id="send-button-container"] button, button[aria-label*="Send" i], button[aria-label*="发送"]',
@@ -578,6 +634,284 @@ export function locateGeminiComposerDom(options = {}) {
   }
 }
 
+export function clearGeminiRestoredDraftDom(options = {}) {
+  const normalized = (value) =>
+    String(value || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+  const visible = (el) => {
+    if (!el) return false
+    const rect = el.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return false
+    const st = getComputedStyle(el)
+    return st.visibility !== 'hidden' && st.display !== 'none'
+  }
+  const valueMatchesText = (storedVal, text) => {
+    if (typeof storedVal !== 'string' || !storedVal || !text) return false
+    const snippet = text.slice(0, 80)
+    const jsonSnippet = JSON.stringify(snippet).slice(1, -1)
+    return (
+      normalized(storedVal).includes(snippet) ||
+      storedVal.includes(snippet) ||
+      (jsonSnippet && storedVal.includes(jsonSnippet))
+    )
+  }
+
+  const editors = [
+    ...document.querySelectorAll(
+      'rich-textarea .ql-editor[contenteditable="true"], rich-textarea [contenteditable="true"], div[role="textbox"][contenteditable="true"]',
+    ),
+  ].filter(visible)
+  if (editors.length !== 1) {
+    return {
+      ok: false,
+      code: 'GEMINI_EDITOR_UNAVAILABLE',
+      message: 'Gemini editor is unavailable.',
+      dispatched: false,
+    }
+  }
+  const editor = editors[0]
+
+  const stopButtons = [
+    ...document.querySelectorAll(
+      'button[aria-label*="Stop" i], button[aria-label*="停止"], button[aria-label*="Cancel send" i], button[aria-label*="取消发送"]',
+    ),
+  ].filter(visible)
+  const dictating = [...document.querySelectorAll('button[aria-label]')].some(
+    (btn) => visible(btn) && /^Stop dictation(?: |$)/i.test(btn.getAttribute('aria-label') || ''),
+  )
+  if (stopButtons.length > 0 || dictating) {
+    return { ok: false, code: 'GEMINI_PAGE_BUSY', busy: true, dispatched: false }
+  }
+
+  const hasAttachmentChip = [
+    ...document.querySelectorAll(
+      'uploader-file-preview, [data-test-id*="file-preview"], .file-preview-card, .upload-card-button',
+    ),
+  ].some(visible)
+  if (hasAttachmentChip) {
+    return { ok: false, code: 'GEMINI_PAGE_BUSY', hasAttachmentChip: true, dispatched: false }
+  }
+
+  const beforeText = normalized(
+    (editor.innerText || editor.textContent || '').replace(/\u200B/g, ''),
+  )
+  if (!beforeText) {
+    return { ok: true, cleared: false, editorText: '' }
+  }
+
+  const backupSym = Symbol.for('chatgptbox.geminiDraftBackup')
+  let backup = document[backupSym]
+  if (!backup || options.resetBackup === true) {
+    const beforeStorage = {}
+    const matchedKeys = []
+    try {
+      if (typeof window.localStorage !== 'undefined') {
+        for (let i = 0; i < window.localStorage.length; i += 1) {
+          const key = window.localStorage.key(i)
+          if (!key) continue
+          const val = window.localStorage.getItem(key)
+          if (typeof val !== 'string' || val.length > 500000) continue
+          beforeStorage[key] = val
+          if (valueMatchesText(val, beforeText)) matchedKeys.push(key)
+        }
+      }
+    } catch {
+      // Ignore storage access errors in restricted environments.
+    }
+    backup = {
+      beforeText,
+      beforeStorage,
+      matchedKeys,
+      afterClearValues: {},
+      provenKeys: [...matchedKeys],
+      insertedText: '',
+    }
+    document[backupSym] = backup
+  }
+
+  editor.scrollIntoView({ block: 'nearest' })
+  editor.focus()
+  try {
+    const sel = window.getSelection?.()
+    if (sel) {
+      const range = document.createRange()
+      range.selectNodeContents(editor)
+      sel.removeAllRanges()
+      sel.addRange(range)
+    }
+  } catch {
+    // Ignore selection API errors in synthetic environments.
+  }
+  if (typeof document.execCommand === 'function') {
+    document.execCommand('delete', false)
+  }
+  let afterText = normalized((editor.innerText || editor.textContent || '').replace(/\u200B/g, ''))
+  if (afterText) {
+    editor.textContent = ''
+    const p = document.createElement('p')
+    p.appendChild(document.createElement('br'))
+    editor.appendChild(p)
+    editor.dispatchEvent(
+      new InputEvent('input', {
+        bubbles: true,
+        inputType: 'deleteContentBackward',
+        data: null,
+      }),
+    )
+    afterText = normalized((editor.innerText || editor.textContent || '').replace(/\u200B/g, ''))
+  }
+
+  try {
+    if (backup && typeof window.localStorage !== 'undefined') {
+      const proven = new Set(Array.isArray(backup.provenKeys) ? backup.provenKeys : [])
+      for (const [key, prevVal] of Object.entries(backup.beforeStorage || {})) {
+        const nextVal = window.localStorage.getItem(key)
+        if (nextVal !== prevVal) {
+          backup.afterClearValues[key] = nextVal
+          if (
+            backup.matchedKeys.includes(key) ||
+            nextVal === null ||
+            nextVal === '' ||
+            (typeof nextVal === 'string' &&
+              !valueMatchesText(nextVal, beforeText) &&
+              valueMatchesText(prevVal, beforeText))
+          ) {
+            if (backup.matchedKeys.includes(key)) proven.add(key)
+          }
+        }
+      }
+      backup.provenKeys = [...proven]
+    }
+  } catch {
+    // Ignore storage access errors in restricted environments.
+  }
+
+  return {
+    ok: true,
+    cleared: !afterText,
+    editorText: afterText,
+  }
+}
+
+export function restoreGeminiSavedDraftDom(options = {}) {
+  const normalized = (value) =>
+    String(value || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+  const visible = (el) => {
+    if (!el) return false
+    const rect = el.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return false
+    const st = getComputedStyle(el)
+    return st.visibility !== 'hidden' && st.display !== 'none'
+  }
+  const valueMatchesText = (storedVal, text) => {
+    if (typeof storedVal !== 'string' || !storedVal || !text) return false
+    const snippet = normalized(text).slice(0, 80)
+    if (!snippet) return false
+    const jsonSnippet = JSON.stringify(snippet).slice(1, -1)
+    return (
+      normalized(storedVal).includes(snippet) ||
+      storedVal.includes(snippet) ||
+      (jsonSnippet && storedVal.includes(jsonSnippet))
+    )
+  }
+
+  let clearedOwnDraft = false
+  if (typeof options.clearMatchingEditorText === 'string' && options.clearMatchingEditorText) {
+    const stopVisible = [
+      ...document.querySelectorAll(
+        'button[aria-label*="Stop" i], button[aria-label*="停止"], button[aria-label*="Cancel send" i], button[aria-label*="取消发送"]',
+      ),
+    ].some(visible)
+    if (!stopVisible) {
+      const editor = [
+        ...document.querySelectorAll(
+          'rich-textarea .ql-editor[contenteditable="true"], rich-textarea [contenteditable="true"], div[role="textbox"][contenteditable="true"]',
+        ),
+      ].find(visible)
+      if (editor) {
+        const currentText = normalized(
+          (editor.innerText || editor.textContent || '').replace(/\u200B/g, ''),
+        )
+        if (currentText && currentText === normalized(options.clearMatchingEditorText)) {
+          editor.focus()
+          try {
+            const sel = window.getSelection?.()
+            if (sel) {
+              const range = document.createRange()
+              range.selectNodeContents(editor)
+              sel.removeAllRanges()
+              sel.addRange(range)
+            }
+          } catch {
+            // Ignore selection API errors in synthetic environments.
+          }
+          if (typeof document.execCommand === 'function') {
+            document.execCommand('delete', false)
+          }
+          if (normalized((editor.innerText || editor.textContent || '').replace(/\u200B/g, ''))) {
+            editor.textContent = ''
+            const p = document.createElement('p')
+            p.appendChild(document.createElement('br'))
+            editor.appendChild(p)
+            editor.dispatchEvent(
+              new InputEvent('input', {
+                bubbles: true,
+                inputType: 'deleteContentBackward',
+                data: null,
+              }),
+            )
+          }
+          clearedOwnDraft = true
+        }
+      }
+    }
+  }
+
+  const backupSym = Symbol.for('chatgptbox.geminiDraftBackup')
+  const backup = document[backupSym]
+  if (!backup) {
+    return { ok: true, restoredCount: 0, clearedOwnDraft }
+  }
+  delete document[backupSym]
+
+  let restoredCount = 0
+  try {
+    if (typeof window.localStorage !== 'undefined' && backup.beforeStorage) {
+      const proven = new Set([
+        ...(Array.isArray(backup.matchedKeys) ? backup.matchedKeys : []),
+        ...(Array.isArray(backup.provenKeys) ? backup.provenKeys : []),
+      ])
+      for (const key of proven) {
+        if (!Object.prototype.hasOwnProperty.call(backup.beforeStorage, key)) continue
+        const beforeVal = backup.beforeStorage[key]
+        const currentVal = window.localStorage.getItem(key)
+        if (currentVal === beforeVal) continue
+        const hasRecordedClearVal = Object.prototype.hasOwnProperty.call(
+          backup.afterClearValues || {},
+          key,
+        )
+        const untouchedByNewerUserDraft =
+          currentVal === null ||
+          currentVal === '' ||
+          currentVal === '{}' ||
+          currentVal === '[]' ||
+          (hasRecordedClearVal && currentVal === backup.afterClearValues[key]) ||
+          (backup.insertedText && valueMatchesText(currentVal, backup.insertedText))
+        if (!untouchedByNewerUserDraft) continue
+        window.localStorage.setItem(key, beforeVal)
+        restoredCount += 1
+      }
+    }
+  } catch {
+    // Ignore storage access errors in restricted environments.
+  }
+
+  return { ok: true, restoredCount, clearedOwnDraft }
+}
+
 export function extractGeminiDomResponse(options = {}) {
   const visible = (el) => {
     if (!el) return false
@@ -614,8 +948,14 @@ export function extractGeminiDomResponse(options = {}) {
     if (tag === 'BR') return '\n'
     if (tag === 'HR') return '\n\n---\n\n'
     // Preserve KaTeX LaTeX annotation when present.
-    if (node.classList?.contains('katex') || node.classList?.contains('math-block') || node.classList?.contains('math-inline')) {
-      const tex = node.querySelector('annotation[encoding="application/x-tex"]')?.textContent?.trim()
+    if (
+      node.classList?.contains('katex') ||
+      node.classList?.contains('math-block') ||
+      node.classList?.contains('math-inline')
+    ) {
+      const tex = node
+        .querySelector('annotation[encoding="application/x-tex"]')
+        ?.textContent?.trim()
       if (tex) {
         const display =
           node.classList.contains('katex-display') ||
@@ -704,7 +1044,11 @@ export function extractGeminiDomResponse(options = {}) {
     ),
   ].some(visible)
   const answerNowVisible = [...document.querySelectorAll('button')].some(
-    (btn) => visible(btn) && /^(?:Answer now|立即回答|马上回答)$/i.test(normalized(btn.innerText || btn.textContent || '')),
+    (btn) =>
+      visible(btn) &&
+      /^(?:Answer now|立即回答|马上回答)$/i.test(
+        normalized(btn.innerText || btn.textContent || ''),
+      ),
   )
   const challengeVisible = [
     ...document.querySelectorAll(
@@ -719,7 +1063,9 @@ export function extractGeminiDomResponse(options = {}) {
     if (!text) return false
     if (
       el.getAttribute('role') === 'alert' &&
-      !/error|limit|quota|something went wrong|try again|unavailable|出错|上限|配额|失败/i.test(text)
+      !/error|limit|quota|something went wrong|try again|unavailable|出错|上限|配额|失败/i.test(
+        text,
+      )
     ) {
       return false
     }
@@ -792,10 +1138,23 @@ export async function runGeminiSameOriginBatchexecute(options = {}) {
         /^(?:Google Account|Google 账号|Google 帳戶):/i.test(el.getAttribute('aria-label') || ''),
       )
     if (!accountEl) {
+      const signInBtn = [...document.querySelectorAll('a[href], button')].some((el) => {
+        const rect = el.getBoundingClientRect()
+        if (rect.width <= 0 || rect.height <= 0) return false
+        const st = getComputedStyle(el)
+        if (st.visibility === 'hidden' || st.display === 'none') return false
+        const href = el.getAttribute('href') || ''
+        const text = normalized(el.textContent)
+        return (
+          href.includes('accounts.google.com/ServiceLogin') || /^(?:Sign in|登录|登入)$/i.test(text)
+        )
+      })
       return fail(
         'GEMINI_SIGN_IN_REQUIRED',
         'Sign in to Gemini in this browser. No login or account switch is automated.',
-        { accountBlocked: true, hydrating: true },
+        signInBtn
+          ? { accountBlocked: true, staleSessionCandidate: true }
+          : { hydrating: true, staleSessionCandidate: true },
       )
     }
     const accountIdentity =
@@ -825,9 +1184,14 @@ export async function runGeminiSameOriginBatchexecute(options = {}) {
     const bl = wiz?.cfb2h
     const fSid = wiz?.FdrFJe
     if (!at || !bl) {
-      return fail('GEMINI_HISTORY_UNAVAILABLE', 'Gemini page session parameters are not ready yet.', {
-        hydrating: true,
-      })
+      return fail(
+        'GEMINI_HISTORY_UNAVAILABLE',
+        'Gemini page session parameters are not ready yet.',
+        {
+          hydrating: true,
+          staleSessionCandidate: true,
+        },
+      )
     }
 
     const rpcId = String(options.rpcId || '')
@@ -863,7 +1227,9 @@ export async function runGeminiSameOriginBatchexecute(options = {}) {
             ? 'GEMINI_SIGN_IN_REQUIRED'
             : 'GEMINI_HISTORY_UNAVAILABLE',
           `Gemini history request failed (HTTP ${response.status}).`,
-          response.status === 401 || response.status === 403 ? { accountBlocked: true } : {},
+          response.status === 401 || response.status === 403
+            ? { accountBlocked: true, staleSessionCandidate: true }
+            : {},
         )
       }
       const raw = await response.text()

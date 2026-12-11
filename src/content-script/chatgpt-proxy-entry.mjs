@@ -16,6 +16,7 @@ import {
   uploadChatgptWebImages,
 } from '../services/clients/chatgpt-web/image-upload.mjs'
 import { isDedicatedChatgptProxyTabUrl } from '../utils/chatgpt-proxy-tab.mjs'
+import { isChatgptAuthExpiredError } from '../utils/chatgpt-auth-token.mjs'
 import { ChatgptProxyControlAction, RuntimeMessage } from '../protocol/messages.mjs'
 import { collectProtocolProbeSnapshotPayload } from './protocol-probe.mjs'
 
@@ -44,12 +45,22 @@ async function handleChatgptProxyRequest(session, requestId) {
 }
 
 async function ensureChatgptAccessToken() {
+  return await fetchChatgptAccessToken({ forceRefresh: false })
+}
+
+async function fetchChatgptAccessToken({ forceRefresh = false } = {}) {
   try {
-    return await getChatGptAccessToken()
+    return await getChatGptAccessToken({ forceRefresh })
   } catch {
-    const resp = await fetch('https://chatgpt.com/api/auth/session')
+    const resp = await fetch('https://chatgpt.com/api/auth/session', {
+      credentials: 'include',
+      cache: 'no-store',
+    })
     const data = await resp.json().catch(() => ({}))
-    if (!data.accessToken) throw new Error('UNAUTHORIZED')
+    if (!data?.accessToken) {
+      await setAccessToken('').catch(() => {})
+      throw new Error('UNAUTHORIZED')
+    }
     await setAccessToken(data.accessToken)
     return data.accessToken
   }
@@ -76,8 +87,16 @@ async function handleChatgptProxyControlRequest(action, payload = {}) {
       return await refreshChatgptWebConversation(payload || {})
     case ChatgptProxyControlAction.SyncConversations:
       return await syncChatgptWebConversationCache(payload || {})
-    case ChatgptProxyControlAction.ListModels:
-      return await refreshChatGptWebModelList({ accessToken })
+    case ChatgptProxyControlAction.ListModels: {
+      try {
+        const models = await refreshChatGptWebModelList({ accessToken })
+        if (Array.isArray(models) && models.length > 0) return models
+      } catch (error) {
+        if (!isChatgptAuthExpiredError(error)) throw error
+      }
+      const refreshedToken = await fetchChatgptAccessToken({ forceRefresh: true })
+      return await refreshChatGptWebModelList({ accessToken: refreshedToken })
+    }
     default:
       throw new Error(`Unsupported proxy control action: ${action}`)
   }
@@ -98,7 +117,10 @@ async function overwriteAccessToken() {
       console.error('json error', error)
     }
   } else {
-    const resp = await fetch('https://chatgpt.com/api/auth/session')
+    const resp = await fetch('https://chatgpt.com/api/auth/session', {
+      credentials: 'include',
+      cache: 'no-store',
+    })
     data = await resp.json().catch(() => ({}))
   }
   if (data && data.accessToken) {
@@ -146,7 +168,15 @@ async function run() {
         .catch(() => {})
         .then(() => handleChatgptProxyControlRequest(message.data?.action, message.data?.payload))
         .then((data) => ({ ok: true, data }))
-        .catch((error) => ({ ok: false, error: error?.message || String(error) }))
+        .catch((error) => ({
+          ok: false,
+          error: error?.message || String(error),
+          ...(error?.code ? { errorCode: error.code } : {}),
+          ...(Number.isInteger(error?.status) ? { status: error.status } : {}),
+          ...(error?.chatgptWebNotDispatched === true || error?.dispatched === false
+            ? { dispatched: false }
+            : {}),
+        }))
     } else if (message.type === RuntimeMessage.ProtocolProbeCollect) {
       const payload = collectProtocolProbeSnapshotPayload(
         message.data?.trigger || 'collect_request',

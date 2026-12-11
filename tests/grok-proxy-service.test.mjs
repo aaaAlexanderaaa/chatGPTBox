@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   acquireGrokWebSessionLock,
+  ensureGrokProxyTab,
   executeGrokWebControlRequest,
   handleGrokProxyResponsePort,
+  sendGrokProxyControlRequest,
   sendGrokProxyRequest,
 } from '../src/background/grok-proxy-service.mjs'
 import {
@@ -801,5 +803,233 @@ describe('handleGrokProxyResponsePort', () => {
     expect(handleGrokProxyResponsePort(proxyPort)).toBe(true)
     expect(stops.some((msg) => msg?.stop)).toBe(true)
     expect(disconnected).toBe(1)
+  })
+})
+
+describe('Grok proxy startup, discard wake, and idle 401 reload (P1-6)', () => {
+  it('pins autoDiscardable=false, wakes discarded proxy tabs, and waits for newly created tabs to finish loading', async () => {
+    const proxyUrl = 'https://grok.com/?chatgptbox_proxy=1'
+    const updates = []
+    const reloads = []
+    const injected = []
+    const updatedListeners = []
+    const tabsApi = {
+      query: async () => [{ id: 10, url: proxyUrl, discarded: true, status: 'unloaded' }],
+      get: async (id) => ({ id, url: proxyUrl, discarded: false, status: 'complete' }),
+      update: async (id, patch) => {
+        updates.push({ id, patch })
+        return { id, ...patch }
+      },
+      reload: async (id) => {
+        reloads.push(id)
+        queueMicrotask(() => {
+          for (const fn of [...updatedListeners]) {
+            fn(id, { status: 'complete', url: proxyUrl }, { id, url: proxyUrl, status: 'complete' })
+          }
+        })
+      },
+      onUpdated: {
+        addListener: (fn) => updatedListeners.push(fn),
+        removeListener: (fn) => {
+          const idx = updatedListeners.indexOf(fn)
+          if (idx >= 0) updatedListeners.splice(idx, 1)
+        },
+      },
+      onRemoved: { addListener() {}, removeListener() {} },
+    }
+    const woke = await ensureGrokProxyTab({
+      tabs: tabsApi,
+      injectContentScript: async (id) => injected.push(id),
+    })
+    expect(woke).toMatchObject({ id: 10, url: proxyUrl })
+    expect(updates).toContainEqual({ id: 10, patch: { autoDiscardable: false } })
+    expect(reloads).toEqual([10])
+    expect(injected).toEqual([10])
+
+    // Cold-start creation waits for status === 'complete' and injects grok-proxy.js.
+    injected.length = 0
+    let createdStatus = 'loading'
+    const coldTabsApi = {
+      query: async () => [],
+      get: async (id) => ({ id, url: proxyUrl, status: createdStatus }),
+      update: async (id, patch) => {
+        updates.push({ id, patch })
+        return { id, ...patch }
+      },
+      onUpdated: {
+        addListener: (fn) => updatedListeners.push(fn),
+        removeListener: (fn) => {
+          const idx = updatedListeners.indexOf(fn)
+          if (idx >= 0) updatedListeners.splice(idx, 1)
+        },
+      },
+      onRemoved: { addListener() {}, removeListener() {} },
+    }
+    const created = await ensureGrokProxyTab({
+      tabs: coldTabsApi,
+      createTab: async () => {
+        queueMicrotask(() => {
+          createdStatus = 'complete'
+          for (const fn of [...updatedListeners]) {
+            fn(
+              11,
+              { status: 'complete', url: proxyUrl },
+              { id: 11, url: proxyUrl, status: 'complete' },
+            )
+          }
+        })
+        return { id: 11, url: proxyUrl, status: 'loading' }
+      },
+      injectContentScript: async (id) => injected.push(id),
+    })
+    expect(created).toMatchObject({ id: 11, status: 'complete' })
+    expect(injected).toEqual([11])
+  })
+
+  it('injects grok-proxy.js and retries once when sendMessage resolves undefined', async () => {
+    let controlCalls = 0
+    const injected = []
+    const data = await sendGrokProxyControlRequest(
+      20,
+      GrokProxyControlAction.ListConversations,
+      {},
+      {
+        retryDelayMs: 0,
+        injectContentScript: async (id) => injected.push(id),
+        sendMessage: async () => {
+          controlCalls += 1
+          if (controlCalls === 1) return undefined
+          return { ok: true, data: { items: [{ id: 'g1' }] } }
+        },
+      },
+    )
+    expect(controlCalls).toBe(2)
+    expect(injected).toEqual([20])
+    expect(data).toEqual({ items: [{ id: 'g1' }] })
+
+    // Streaming sendGrokProxyRequest with requireAck: true also injects on undefined ack.
+    let streamCalls = 0
+    injected.length = 0
+    const pending = sendGrokProxyRequest(
+      21,
+      { sessionId: 'ack-test' },
+      { postMessage() {} },
+      {
+        requireAck: true,
+        retryDelayMs: 0,
+        connectTimeoutMs: 5_000,
+        injectContentScript: async (id) => injected.push(id),
+        sendMessage: async (_id, msg) => {
+          streamCalls += 1
+          if (streamCalls === 1) return undefined
+          const listeners = []
+          const proxyPort = {
+            name: `grok-proxy-response:${msg.data.requestId}`,
+            postMessage() {},
+            disconnect() {},
+            onMessage: { addListener: (fn) => listeners.push(fn) },
+            onDisconnect: { addListener() {} },
+          }
+          queueMicrotask(() => {
+            handleGrokProxyResponsePort(proxyPort)
+            for (const fn of listeners) fn({ answer: 'ok', done: true })
+          })
+          return { ok: true, accepted: true }
+        },
+      },
+    )
+    await pending
+    expect(streamCalls).toBe(2)
+    expect(injected).toEqual([21])
+  })
+
+  it('reloads idle Grok proxy tab once on read-only 401 and pre-POST login failure, never on BINDING_CHANGED', async () => {
+    const proxyUrl = 'https://grok.com/?chatgptbox_proxy=1'
+    const reloads = []
+    const tabsApi = {
+      query: async () => [{ id: 30, url: proxyUrl, status: 'complete' }],
+      get: async (id) => ({ id, url: proxyUrl, status: 'complete' }),
+      update: async () => ({}),
+      reload: async (id) => {
+        reloads.push(id)
+      },
+    }
+
+    // Read-only ListConversations 401 -> reload once and succeed.
+    let readCalls = 0
+    const listed = await executeGrokWebControlRequest(
+      GrokProxyControlAction.ListConversations,
+      {},
+      {
+        tabs: tabsApi,
+        injectContentScript: async () => {},
+        sendMessage: async () => {
+          readCalls += 1
+          if (readCalls === 1) {
+            return { ok: false, error: 'Grok request failed (401)', status: 401 }
+          }
+          return { ok: true, data: { items: [{ id: 'recovered' }] } }
+        },
+      },
+    )
+    expect(readCalls).toBe(2)
+    expect(reloads).toEqual([30])
+    expect(listed).toEqual({ items: [{ id: 'recovered' }] })
+
+    // Pre-POST write control login failure -> reload once and succeed.
+    reloads.length = 0
+    let writeCalls = 0
+    const created = await executeGrokWebControlRequest(
+      GrokProxyControlAction.CreateConversation,
+      { query: 'hello' },
+      {
+        tabs: tabsApi,
+        injectContentScript: async () => {},
+        sendMessage: async () => {
+          writeCalls += 1
+          if (writeCalls === 1) {
+            return {
+              ok: true,
+              data: {
+                dispatched: false,
+                error: 'Please login at https://grok.com first',
+                errorCode: 'GROK_AUTH_RETRYABLE',
+                status: 401,
+              },
+            }
+          }
+          return { ok: true, data: { dispatched: true, conversationId: 'c-new', answer: 'hi' } }
+        },
+      },
+    )
+    expect(writeCalls).toBe(2)
+    expect(reloads).toEqual([30])
+    expect(created).toMatchObject({ dispatched: true, conversationId: 'c-new' })
+
+    // Account switch (BINDING_CHANGED) -> must NOT reload.
+    reloads.length = 0
+    let bindingCalls = 0
+    const blocked = await executeGrokWebControlRequest(
+      GrokProxyControlAction.CreateConversation,
+      { query: 'hello' },
+      {
+        tabs: tabsApi,
+        injectContentScript: async () => {},
+        sendMessage: async () => {
+          bindingCalls += 1
+          return {
+            ok: true,
+            data: {
+              dispatched: false,
+              error: 'The original Grok account changed. No message was sent.',
+              errorCode: 'BINDING_CHANGED',
+            },
+          }
+        },
+      },
+    )
+    expect(bindingCalls).toBe(1)
+    expect(reloads).toEqual([])
+    expect(blocked).toMatchObject({ dispatched: false, errorCode: 'BINDING_CHANGED' })
   })
 })

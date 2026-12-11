@@ -2,37 +2,61 @@ import { clearOldAccessToken, getUserConfig, setAccessToken } from '../config/in
 import Browser from 'webextension-polyfill'
 import { t } from 'i18next'
 import { apiModeToModelName, modelNameToDesc } from '../utils/model-name-convert.mjs'
+import {
+  isChatgptAccessTokenExpired,
+  isChatgptAuthExpiredError,
+} from '../utils/chatgpt-auth-token.mjs'
 import { prepareLocalSessionDispatch } from './local-session.mjs'
 import { CONVERSATION_CHAT_PORT, isProviderAdmissionMessage } from '../protocol/messages.mjs'
 
-export async function getChatGptAccessToken() {
-  await clearOldAccessToken()
-  const userConfig = await getUserConfig()
-  if (userConfig.accessToken) {
-    return userConfig.accessToken
-  } else {
-    const resp = await fetch('https://chatgpt.com/api/auth/session', {
-      credentials: 'include',
-    })
+let inflightAccessTokenRefresh = null
+
+async function fetchFreshChatGptAccessToken({ clearOnFailure = false } = {}) {
+  if (inflightAccessTokenRefresh) return inflightAccessTokenRefresh
+  inflightAccessTokenRefresh = (async () => {
+    let resp
+    try {
+      resp = await fetch('https://chatgpt.com/api/auth/session', {
+        credentials: 'include',
+        cache: 'no-store',
+      })
+    } catch (error) {
+      if (clearOnFailure) await setAccessToken('').catch(() => {})
+      throw error
+    }
     if (resp.status === 403) {
+      if (clearOnFailure) await setAccessToken('').catch(() => {})
       throw new Error('CLOUDFLARE')
     }
     const data = await resp.json().catch(() => ({}))
-    if (!data.accessToken) {
+    if (!data?.accessToken) {
+      await setAccessToken('').catch(() => {})
       throw new Error('UNAUTHORIZED')
     }
     await setAccessToken(data.accessToken)
     return data.accessToken
+  })()
+  try {
+    return await inflightAccessTokenRefresh
+  } finally {
+    inflightAccessTokenRefresh = null
   }
+}
+
+export async function getChatGptAccessToken({ forceRefresh = false } = {}) {
+  if (!forceRefresh) {
+    await clearOldAccessToken()
+    const userConfig = await getUserConfig()
+    if (userConfig.accessToken && !isChatgptAccessTokenExpired(userConfig.accessToken)) {
+      return userConfig.accessToken
+    }
+  }
+  return await fetchFreshChatGptAccessToken({ clearOnFailure: forceRefresh })
 }
 
 export function handlePortError(session, port, err) {
   console.error(err)
-  const isUnauthorized =
-    err?.code === 'UNAUTHORIZED' ||
-    err?.message === 'UNAUTHORIZED' ||
-    (typeof err?.message === 'string' &&
-      ['authentication token has expired'].some((m) => err.message.includes(m)))
+  const isUnauthorized = isChatgptAuthExpiredError(err)
   if (isUnauthorized) {
     void setAccessToken('').catch(() => {})
   }

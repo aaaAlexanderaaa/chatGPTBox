@@ -11,10 +11,12 @@ import {
   resolveGeminiWebTarget,
 } from '../../../config/gemini-web.mjs'
 import {
+  clearGeminiRestoredDraftDom,
   extractGeminiDomResponse,
   inspectGeminiPageDom,
   locateGeminiComposerDom,
   queryGeminiModeMenuDom,
+  restoreGeminiSavedDraftDom,
   runGeminiSameOriginBatchexecute,
 } from './dom-driver.mjs'
 import {
@@ -104,6 +106,84 @@ export function createGeminiPageDriver({ browser, now = Date.now, delay }) {
     await delay(150)
   }
 
+  async function isTabActive(tabId) {
+    if (typeof browser.tabs?.get !== 'function') return false
+    const tab = await browser.tabs.get(tabId).catch(() => null)
+    return tab?.active === true
+  }
+
+  // Gemini Web restores unsent text drafts across newly opened /app tabs.
+  // On a hidden, extension-owned tab with text-only draft content (never an
+  // active foreground tab, unowned tab, busy tab, or attachment), snapshot the
+  // page's localStorage draft state inside MAIN, clear the editor, verify it is
+  // empty, and restore any proven user draft key after our turn is accepted or
+  // aborted pre-send.
+  async function clearRestoredDraftIfAllowed(entry, dom, { ownedDocument }) {
+    if (!dom?.draft) return { ok: true, dom }
+    if (!ownedDocument) {
+      return failResult(
+        'GEMINI_OWNED_TAB_REQUIRED',
+        'Use a fresh extension-owned Gemini tab without a draft or active turn.',
+        { dispatched: false },
+      )
+    }
+    if (dom.busy) {
+      return failResult(
+        'GEMINI_PAGE_BUSY',
+        'Gemini is currently generating a response on this tab. Wait for it to finish before continuing.',
+        { dispatched: false },
+      )
+    }
+    if (dom.hasAttachmentChip === true) {
+      return failResult(
+        'GEMINI_PAGE_BUSY',
+        'Gemini has an unsent attachment in its input box. Clear or send it on gemini.google.com before continuing.',
+        { dispatched: false },
+      )
+    }
+    if (await isTabActive(entry.tabId)) {
+      return failResult(
+        'GEMINI_PAGE_BUSY',
+        'Gemini has unsent draft text in this active tab. Clear or send it on gemini.google.com before continuing.',
+        { dispatched: false },
+      )
+    }
+    const cleared = await execInTab(entry, clearGeminiRestoredDraftDom, [{}])
+    if (!cleared?.ok) {
+      return failResult(
+        cleared?.code || 'GEMINI_PAGE_BUSY',
+        cleared?.hasAttachmentChip
+          ? 'Gemini has an unsent attachment in its input box. Clear or send it on gemini.google.com before continuing.'
+          : 'Gemini has unsent draft text in its input box (Gemini restores unsent drafts across new tabs). Clear or send it on gemini.google.com before continuing.',
+        { dispatched: false },
+      )
+    }
+    await delay(150)
+    const rechecked = await execInTab(entry, inspectGeminiPageDom, [
+      {
+        accountSalt: entry.accountSalt,
+        expectedAccountFingerprint: entry.accountFingerprint,
+        requireBoundAccount: true,
+      },
+    ])
+    if (!rechecked?.ok) return rechecked
+    if (rechecked.busy) {
+      return failResult(
+        'GEMINI_PAGE_BUSY',
+        'Gemini is currently generating a response on this tab. Wait for it to finish before continuing.',
+        { dispatched: false },
+      )
+    }
+    if (rechecked.draft) {
+      return failResult(
+        'GEMINI_PAGE_BUSY',
+        'Gemini kept unsent draft text in its input box even after clearing. Clear or send it on gemini.google.com before continuing.',
+        { dispatched: false },
+      )
+    }
+    return { ok: true, dom: rechecked }
+  }
+
   // Chromium/Brave suspends requestAnimationFrame and defers Gemini WebChannel/WAA
   // startup on newly created tabs that have never been painted. Briefly activating the
   // tab inside its window (without raising OS window focus) flushes the request and
@@ -188,9 +268,10 @@ export function createGeminiPageDriver({ browser, now = Date.now, delay }) {
       ],
       { pinDocument: Boolean(entry.documentId) },
     )
-    if (!dom?.ok) return dom || failResult('GEMINI_NATIVE_OPERATION_FAILED', 'No inspection result.')
+    if (!dom?.ok)
+      return dom || failResult('GEMINI_NATIVE_OPERATION_FAILED', 'No inspection result.')
     let extra = {}
-    if (data.probeModels === true && dom.ready) {
+    if (data.probeModels === true && !dom.busy) {
       const probed = await probeAvailableModels(entry)
       extra = {
         ...(probed.availableModels?.length ? { availableModels: probed.availableModels } : {}),
@@ -207,7 +288,7 @@ export function createGeminiPageDriver({ browser, now = Date.now, delay }) {
   }
 
   async function configure(entry, data = {}) {
-    const dom = await execInTab(entry, inspectGeminiPageDom, [
+    let dom = await execInTab(entry, inspectGeminiPageDom, [
       {
         accountSalt: entry.accountSalt,
         expectedAccountFingerprint: entry.accountFingerprint,
@@ -224,13 +305,6 @@ export function createGeminiPageDriver({ browser, now = Date.now, delay }) {
         typeof data.conversationId === 'string' &&
         data.conversationId.startsWith('c_') &&
         dom.conversationId === data.conversationId)
-    if (dom.draft) {
-      return failResult(
-        'GEMINI_PAGE_BUSY',
-        'Gemini has unsent draft text in its input box (Gemini restores unsent drafts across new tabs). Clear or send it on gemini.google.com before continuing.',
-        { dispatched: false },
-      )
-    }
     if (dom.busy) {
       return failResult(
         'GEMINI_PAGE_BUSY',
@@ -244,6 +318,11 @@ export function createGeminiPageDriver({ browser, now = Date.now, delay }) {
         'Only an idle, extension-owned Gemini tab can apply its model and thinking settings.',
         { dispatched: false },
       )
+    }
+    if (dom.draft) {
+      const cleared = await clearRestoredDraftIfAllowed(entry, dom, { ownedDocument })
+      if (!cleared.ok) return cleared
+      dom = cleared.dom
     }
 
     const target = resolveGeminiWebTarget(data.modelId || '', data.thinkingEffort || '')
@@ -323,7 +402,9 @@ export function createGeminiPageDriver({ browser, now = Date.now, delay }) {
         if (postPick?.upsellDialog) {
           return failConfigure(
             'GEMINI_MODEL_MISMATCH',
-            `Model "${target.modelLabel || target.modelId}" requires a higher Gemini subscription tier on this account.`,
+            `Model "${
+              target.modelLabel || target.modelId
+            }" requires a higher Gemini subscription tier on this account.`,
             { dispatched: false },
           )
         }
@@ -349,7 +430,14 @@ export function createGeminiPageDriver({ browser, now = Date.now, delay }) {
         await execInTab(entry, queryGeminiModeMenuDom, [{ action: 'openThinking' }])
         await delay(300)
       }
-      const subMenu = await execInTab(entry, queryGeminiModeMenuDom, [])
+      let subMenu = await execInTab(entry, queryGeminiModeMenuDom, [])
+      if (!(subMenu?.thinkingOptions || []).length) {
+        subMenu = await withBriefTabWake(entry, async () => {
+          await execInTab(entry, queryGeminiModeMenuDom, [{ action: 'openThinking' }])
+          await delay(350)
+          return execInTab(entry, queryGeminiModeMenuDom, [])
+        })
+      }
       const opt = (subMenu?.thinkingOptions || []).find((item) =>
         thinkingOptionMatches(item, wantThinking),
       )
@@ -385,7 +473,9 @@ export function createGeminiPageDriver({ browser, now = Date.now, delay }) {
     if (wantModel.length && verified.model && !modelMatchesPatterns(verified.model, wantModel)) {
       return failResult(
         'GEMINI_MODEL_MISMATCH',
-        `Gemini remained on "${verified.model}" instead of "${target.modelLabel || target.modelId}".`,
+        `Gemini remained on "${verified.model}" instead of "${
+          target.modelLabel || target.modelId
+        }".`,
         { dispatched: false },
       )
     }
@@ -397,7 +487,7 @@ export function createGeminiPageDriver({ browser, now = Date.now, delay }) {
   }
 
   async function connect(entry, data = {}) {
-    const dom = await execInTab(entry, inspectGeminiPageDom, [
+    let dom = await execInTab(entry, inspectGeminiPageDom, [
       {
         accountSalt: entry.accountSalt,
         expectedAccountFingerprint: entry.accountFingerprint,
@@ -423,13 +513,6 @@ export function createGeminiPageDriver({ browser, now = Date.now, delay }) {
         typeof data.conversationId === 'string' &&
         data.conversationId.startsWith('c_') &&
         dom.conversationId === data.conversationId)
-    if (dom.draft) {
-      return failResult(
-        'GEMINI_PAGE_BUSY',
-        'Gemini has unsent draft text in its input box (Gemini restores unsent drafts across new tabs). Clear or send it on gemini.google.com before continuing.',
-        { dispatched: false },
-      )
-    }
     if (dom.busy) {
       return failResult(
         'GEMINI_PAGE_BUSY',
@@ -446,6 +529,11 @@ export function createGeminiPageDriver({ browser, now = Date.now, delay }) {
         'Use a fresh extension-owned Gemini tab without a draft or active turn.',
         { dispatched: false },
       )
+    }
+    if (dom.draft) {
+      const cleared = await clearRestoredDraftIfAllowed(entry, dom, { ownedDocument })
+      if (!cleared.ok) return cleared
+      dom = cleared.dom
     }
     tabSessions.set(entry.tabId, {
       ownerId: entry.ownerId,
@@ -465,7 +553,7 @@ export function createGeminiPageDriver({ browser, now = Date.now, delay }) {
         { dispatched: false },
       )
     }
-    const dom = await execInTab(entry, inspectGeminiPageDom, [
+    let dom = await execInTab(entry, inspectGeminiPageDom, [
       {
         accountSalt: entry.accountSalt,
         expectedAccountFingerprint: entry.accountFingerprint,
@@ -473,12 +561,17 @@ export function createGeminiPageDriver({ browser, now = Date.now, delay }) {
       },
     ])
     if (!dom?.ok) return dom
-    if (session.turn || dom.busy || dom.draft) {
+    if (session.turn || dom.busy) {
       return failResult(
         'GEMINI_PAGE_BUSY',
         'Gemini has an active operation or a draft. Check its tab; nothing will be overwritten.',
         { dispatched: false },
       )
+    }
+    if (dom.draft) {
+      const cleared = await clearRestoredDraftIfAllowed(entry, dom, { ownedDocument: true })
+      if (!cleared.ok) return cleared
+      dom = cleared.dom
     }
     const question = data.question
     if (typeof question !== 'string' || !question.trim() || question.length > 50000) {
@@ -496,7 +589,7 @@ export function createGeminiPageDriver({ browser, now = Date.now, delay }) {
       )
     }
 
-    const composerBefore = await execInTab(entry, locateGeminiComposerDom, [{ focusEditor: true }])
+    let composerBefore = await execInTab(entry, locateGeminiComposerDom, [{ focusEditor: true }])
     if (!composerBefore?.ok || !composerBefore.editorPoint) {
       return failResult(
         'GEMINI_EDITOR_UNAVAILABLE',
@@ -505,17 +598,35 @@ export function createGeminiPageDriver({ browser, now = Date.now, delay }) {
       )
     }
     if (composerBefore.editorText) {
-      return failResult(
-        'GEMINI_PAGE_BUSY',
-        'Gemini already has draft text in the editor. Check its tab.',
-        { dispatched: false },
+      const cleared = await clearRestoredDraftIfAllowed(
+        entry,
+        { ...dom, draft: true, editorText: composerBefore.editorText },
+        { ownedDocument: true },
       )
+      if (!cleared.ok) return cleared
+      composerBefore = await execInTab(entry, locateGeminiComposerDom, [{ focusEditor: true }])
+      if (!composerBefore?.ok || !composerBefore.editorPoint) {
+        return failResult(
+          'GEMINI_EDITOR_UNAVAILABLE',
+          composerBefore?.message || 'Gemini editor is unavailable.',
+          { dispatched: false },
+        )
+      }
+      if (composerBefore.editorText) {
+        return failResult(
+          'GEMINI_PAGE_BUSY',
+          'Gemini already has draft text in the editor. Check its tab.',
+          { dispatched: false },
+        )
+      }
     }
 
     await execInTab(entry, locateGeminiComposerDom, [{ focusEditor: true, insertText: question }])
     await delay(150)
 
-    const composerAfter = await execInTab(entry, locateGeminiComposerDom, [])
+    const composerAfter = await execInTab(entry, locateGeminiComposerDom, [
+      { trackDraftText: question },
+    ])
     if (
       composerAfter?.stopButton ||
       (composerAfter?.userQueryCount || 0) > (composerBefore.userQueryCount || 0)
@@ -531,7 +642,10 @@ export function createGeminiPageDriver({ browser, now = Date.now, delay }) {
         'Gemini submitted another request during preparation. Inspect its tab; no duplicate send will occur.',
       )
     }
-    if (!composerAfter?.ok || normalizedText(composerAfter.editorText) !== normalizedText(question)) {
+    if (
+      !composerAfter?.ok ||
+      normalizedText(composerAfter.editorText) !== normalizedText(question)
+    ) {
       return failResult(
         'GEMINI_PREPARATION_CHANGED',
         'Gemini editor did not register the prompt text. Check its tab.',
@@ -825,6 +939,9 @@ export function createGeminiPageDriver({ browser, now = Date.now, delay }) {
         }
       })
     }
+    if (snap?.ok && (snap.accepted || snap.conversationId)) {
+      await execInTab(entry, restoreGeminiSavedDraftDom, [{}]).catch(() => {})
+    }
     return snap
   }
 
@@ -879,8 +996,19 @@ export function createGeminiPageDriver({ browser, now = Date.now, delay }) {
 
   async function close(entry, data = {}) {
     const session = tabSessions.get(entry.tabId)
+    let pendingTurn = null
     if (session && (!data.requestId || session.turn?.requestId === data.requestId)) {
+      pendingTurn = session.turn
       session.turn = null
+    }
+    if (entry?.documentId) {
+      const clearMatchingEditorText =
+        pendingTurn && !pendingTurn.invoked && !pendingTurn.externalSubmission
+          ? pendingTurn.question
+          : ''
+      await execInTab(entry, restoreGeminiSavedDraftDom, [
+        clearMatchingEditorText ? { clearMatchingEditorText } : {},
+      ]).catch(() => {})
     }
     return { ok: true }
   }
@@ -926,10 +1054,7 @@ export function createGeminiPageDriver({ browser, now = Date.now, delay }) {
       })
     }
     const parsed = parseHistoryListPayload(first.payload)
-    if (
-      data.conversationId &&
-      parsed.items.some((item) => item.id !== data.conversationId)
-    ) {
+    if (data.conversationId && parsed.items.some((item) => item.id !== data.conversationId)) {
       return failResult('GEMINI_HISTORY_UNAVAILABLE', 'Gemini returned another conversation.', {
         dispatched: false,
       })

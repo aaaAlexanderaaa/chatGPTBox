@@ -47,7 +47,7 @@ export function createGeminiWebService(deps = {}) {
     uuid,
     activeRuns,
     driver: deps.driver || null,
-    hydrationTimeoutMs: deps.hydrationTimeoutMs ?? 5000,
+    hydrationTimeoutMs: deps.hydrationTimeoutMs ?? 12000,
   })
 
   async function enabled() {
@@ -55,9 +55,7 @@ export function createGeminiWebService(deps = {}) {
     if (config?.geminiWebEnabled !== true)
       throw notSent('Gemini Web is disabled. Enable it in Settings → Engines & API.')
     if (!browser.scripting?.executeScript)
-      throw notSent(
-        'Gemini Web requires browser scripting support with MAIN document execution.',
-      )
+      throw notSent('Gemini Web requires browser scripting support with MAIN document execution.')
     return config
   }
 

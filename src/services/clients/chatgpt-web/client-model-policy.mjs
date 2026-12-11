@@ -4,6 +4,7 @@ import {
   CHATGPT_WEB_DEFAULT_THINKING_EFFORT,
 } from '../../../config/limits.mjs'
 import { getUserConfig } from '../../../config/storage.mjs'
+import { getChatGptAccessToken } from '../../wrappers.mjs'
 import {
   clampChatgptWebThinkingEffort,
   isChatgptWebThinkingEffort,
@@ -27,14 +28,22 @@ export const LEGACY_CHATGPT_WEB_MODEL_SLUGS = new Set([
 
 export async function chatgptBackendRequest(token, method, path, data) {
   const apiUrl = (await getUserConfig()).customChatGptWebApiUrl
-  const response = await fetch(`${apiUrl}/backend-api${path}`, {
-    method,
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify(data),
-  })
+  const send = (authToken) =>
+    fetch(`${apiUrl}/backend-api${path}`, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify(data),
+    })
+  let response = await send(token)
+  if (response?.status === 401 && method === 'GET') {
+    const refreshed = await getChatGptAccessToken({ forceRefresh: true }).catch(() => '')
+    if (refreshed && refreshed !== token) {
+      response = await send(refreshed)
+    }
+  }
   const responseText = await response.text()
   console.debug(`request: ${path}`, responseText)
   return { response, responseText }

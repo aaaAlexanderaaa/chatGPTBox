@@ -4,7 +4,7 @@ status: current
 authority: normative
 implementation: implemented
 verification_status: partial
-last_reconciled: 2026-12-05
+last_reconciled: 2026-12-10
 ---
 
 # Gemini Web
@@ -91,7 +91,13 @@ returning canned "language model" replies on `gemini.google.com`):
   [`dom-driver.mjs`](../src/services/clients/gemini-web/dom-driver.mjs) drives
   the editor (`execCommand('insertText')` with paragraph fallback), Send/Stop
   buttons, and mode/thinking menus using public ARIA/DOM landmarks in the
-  pinned MAIN document. Because Chromium suspends `requestAnimationFrame` on
+  pinned MAIN document. When Gemini restores unsent text across newly opened
+  tabs into a hidden extension-owned writer (never an active foreground tab,
+  unowned tab, busy tab, or attachment), `page-driver.mjs` snapshots matching
+  `localStorage` draft entries inside MAIN, clears the restored text before
+  writing the prompt, and restores the proven user draft key after Gemini
+  accepts the turn (or cleans up its own unsubmitted prompt on pre-send abort).
+  Because Chromium suspends `requestAnimationFrame` on
   never-painted background tabs,
   [`page-driver.mjs`](../src/services/clients/gemini-web/page-driver.mjs)
   keeps writer tabs `autoDiscardable: false` and, if a hidden tab has not yet
@@ -183,12 +189,22 @@ and `Rebind current account` controls.
 
 Up to three writer tabs and one separate readonly history tab are retained.
 Reads never refresh or navigate a writer; closing a tab does not delete its
-website history. When new work needs a writer and all three retained tabs are
-present, only a hidden, verified completed writer with recorded `conversationId`,
-`serverTurnId`, and `responseId` may be retired after fresh account, document,
-unchanged conversation/head/turnCount, idle, and no-draft checks. Tabs completed
-via DOM fallback without a server turn/response ID are kept open for manual
-inspection rather than auto-reclaimed.
+website history. The readonly history tab is kept `autoDiscardable: false`,
+reloaded automatically if Chromium discards it, and reloaded in place once if a
+reused history tab hits a stale `WIZ_global_data` token or 401/403 before
+pausing the account. Slow background-tab hydration wakes the hidden tab once
+and does not latch an account pause unless an actual sign-in prompt is visible;
+**Check Gemini page** also probes models and reports ready when the open Gemini
+tab contains only a text draft (no attachment and not generating).
+
+When new work needs a writer and all three retained tabs are present, reclaim
+first checks hidden verified completed writers with recorded `conversationId`,
+`serverTurnId`, and `responseId` after fresh account, document, unchanged
+conversation/head/turnCount, idle, and no-draft checks. If none qualifies, it
+attempts a read-only `history.read` backfill on hidden DOM-fallback completed
+writers (keeping them open if server turn/response IDs still cannot be verified)
+and then reclaims unreserved hidden zero-turn blank tabs left from pre-send
+failures.
 
 A new independent request may reuse an extension-owned blank writer after fresh
 account, zero-turn, no-draft and idle checks. Its local binding is changed

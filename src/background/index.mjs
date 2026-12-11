@@ -17,6 +17,7 @@
 
 import Browser from 'webextension-polyfill'
 import { defaultConfig, getUserConfig, setAccessToken, setUserConfig } from '../config/storage.mjs'
+import { isChatgptAccessTokenExpired } from '../utils/chatgpt-auth-token.mjs'
 import { isUsingChatgptWebEngine } from '../config/engine-selection.mjs'
 import { pickDefaultChatgptWebKey } from '../config/account-models.mjs'
 import { refreshChatGptWebModelList } from '../services/model-lists.mjs'
@@ -44,7 +45,10 @@ import {
   isChatgptWebHistoryAutoSyncAllowed,
   resolveChatgptWebHistorySyncAlarmAction,
 } from '../services/clients/chatgpt-web/conversation-sync-policy.mjs'
-import { handleApiBridgeProxyPort } from './api-bridge-proxy-service.mjs'
+import {
+  handleApiBridgeProxyPort,
+  refreshOpenApiServerBridgeTabs,
+} from './api-bridge-proxy-service.mjs'
 import { registerWebRequestRules } from './webrequest-rules.mjs'
 import { startModuleBackgrounds } from '../modules/background-services.mjs'
 import { applyActionBadge, setRateLimitedFlag } from './action-badge.mjs'
@@ -99,8 +103,11 @@ async function ensureChatgptWebFirstRun() {
     if (!isUsingChatgptWebEngine(config) && !config.accessToken) return
 
     let accessToken = config.accessToken
-    if (!accessToken) {
-      const resp = await fetch('https://chatgpt.com/api/auth/session', { credentials: 'include' })
+    if (!accessToken || isChatgptAccessTokenExpired(accessToken)) {
+      const resp = await fetch('https://chatgpt.com/api/auth/session', {
+        credentials: 'include',
+        cache: 'no-store',
+      })
       const data = await resp.json().catch(() => ({}))
       if (!data?.accessToken) return
       await setAccessToken(data.accessToken)
@@ -158,12 +165,14 @@ Browser.runtime.onInstalled.addListener((details) => {
   void ensureChatgptWebConversationSyncAlarm()
   void ensureChatgptWebFirstRun()
   void reconcileChatgptWebHydrateStateWithFallback()
+  void refreshOpenApiServerBridgeTabs({ forceReload: details?.reason !== 'install' })
 })
 
 Browser.runtime.onStartup?.addListener(() => {
   void ensureChatgptWebConversationSyncAlarm()
   void ensureChatgptWebFirstRun()
   void reconcileChatgptWebHydrateStateWithFallback()
+  void refreshOpenApiServerBridgeTabs({ forceReload: false })
 })
 
 Browser.alarms?.onAlarm.addListener((alarm) => {

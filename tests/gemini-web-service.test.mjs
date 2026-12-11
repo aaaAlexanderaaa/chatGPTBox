@@ -2026,4 +2026,309 @@ describe('Gemini background submission owner', () => {
     expect(f.tabs.has(2)).toBe(true)
     expect(f.stored[GEMINI_WEB_RUNTIME_KEY].holds).toEqual({})
   })
+
+  it('wakes a slow-hydrating hidden Gemini tab after 2s and succeeds without latching accountPause (P0-4)', async () => {
+    let hydrated = false
+    const tabUpdates = []
+    let inspectCalls = 0
+    const f = setup({
+      hydrationTimeoutMs: 2500,
+      operation(op) {
+        if (op === 'inspect') {
+          inspectCalls += 1
+          if (!hydrated) {
+            return {
+              ok: false,
+              code: 'GEMINI_SIGN_IN_REQUIRED',
+              message: 'Still hydrating',
+              hydrating: true,
+              dispatched: false,
+            }
+          }
+          return {
+            ok: true,
+            ready: true,
+            model: '4 Neon',
+            thinking: 'high',
+            accountFingerprint: 'a'.repeat(64),
+          }
+        }
+      },
+    })
+    f.tabs.set(99, {
+      id: 99,
+      windowId: 1,
+      url: 'https://example.com',
+      active: true,
+      status: 'complete',
+    })
+    const origUpdate = f.deps.browser.tabs.update
+    f.deps.browser.tabs.update = async (id, patch) => {
+      tabUpdates.push({ id, patch })
+      if (patch.active === true && id !== 99) hydrated = true
+      return origUpdate(id, patch)
+    }
+    const origCreate = f.deps.browser.tabs.create
+    f.deps.browser.tabs.create = async (opts) => {
+      const tab = await origCreate(opts)
+      tab.windowId = 1
+      return tab
+    }
+
+    const p = port()
+    await f.service.run({ session: f.session, port: p })
+    expect(p.messages.at(-1)).toMatchObject({ outcome: 'completed' })
+    expect(inspectCalls).toBeGreaterThan(2)
+    expect(tabUpdates.some((u) => u.patch.active === true && u.id !== 99)).toBe(true)
+    expect(tabUpdates.some((u) => u.id === 99 && u.patch.active === true)).toBe(true)
+    expect(f.stored[GEMINI_WEB_RUNTIME_KEY].accountPause).toBeUndefined()
+  })
+
+  it('reloads a discarded or stale reused readTab in place once without latching accountPause (P0-5)', async () => {
+    let listAttempts = 0
+    const reloads = []
+    const f = setup({
+      operation(op) {
+        if (op === 'history.list') {
+          listAttempts += 1
+          if (listAttempts === 1) {
+            return {
+              ok: false,
+              code: 'GEMINI_HISTORY_UNAVAILABLE',
+              message: 'Gemini rejected the history request (HTTP 401).',
+              staleSessionCandidate: true,
+              dispatched: false,
+            }
+          }
+          return {
+            ok: true,
+            items: [{ id: 'c_fresh_1', title: 'Fresh after reload' }],
+            nextCursor: null,
+          }
+        }
+      },
+    })
+    f.deps.browser.tabs.reload = async (id) => {
+      reloads.push(id)
+      const tab = f.tabs.get(id)
+      if (tab) {
+        tab.discarded = false
+        tab.status = 'complete'
+      }
+    }
+
+    const stale = trackedTab(f, 55)
+    f.tabs.get(55).status = 'complete'
+    f.stored[GEMINI_WEB_RUNTIME_KEY].tabs.pop()
+    f.stored[GEMINI_WEB_RUNTIME_KEY].readTab = stale
+
+    const listed = await f.service.listConversations({ limit: 5 })
+    expect(listed.items).toHaveLength(1)
+    expect(listAttempts).toBe(2)
+    expect(reloads).toEqual([55])
+    expect(f.tabs.size).toBe(1)
+    expect(f.tabs.get(55).autoDiscardable).toBe(false)
+    expect(f.stored[GEMINI_WEB_RUNTIME_KEY].accountPause).toBeUndefined()
+
+    // Discarded readTab wakes automatically before the first RPC.
+    reloads.length = 0
+    f.tabs.get(55).discarded = true
+    const afterDiscard = await f.service.listConversations({ limit: 5 })
+    expect(afterDiscard.items).toHaveLength(1)
+    expect(reloads).toEqual([55])
+    expect(f.tabs.get(55).discarded).toBe(false)
+  })
+
+  it('reclaims 3-tab ceiling via Pass 2 history.read backfill and Pass 3 unreserved blank tabs (P1-8)', async () => {
+    // Pass 2: 3 hidden completed DOM-fallback writers missing serverTurnId/responseId.
+    const fBackfill = setup({
+      operation(op, call) {
+        const payload = call.args[0]
+        if (op === 'inspect') {
+          const tabId = call.target.tabId
+          if (tabId <= 3) {
+            return {
+              ok: true,
+              ready: true,
+              busy: false,
+              draft: false,
+              conversationId: `c_dom_${tabId}`,
+              clientHead: `client-${tabId}`,
+              turnCount: 1,
+              accountFingerprint: 'a'.repeat(64),
+            }
+          }
+          return { ok: true, ready: true, accountFingerprint: 'a'.repeat(64) }
+        }
+        if (op === 'history.read' && payload.conversationId === 'c_dom_1') {
+          return {
+            ok: true,
+            conversationId: 'c_dom_1',
+            headCompleted: true,
+            serverHead: 'r_backfilled_1',
+            responseId: 'rc_backfilled_1',
+          }
+        }
+      },
+    })
+    const removedTabs = []
+    const origRemove = fBackfill.deps.browser.tabs.remove
+    fBackfill.deps.browser.tabs.remove = async (id) => {
+      removedTabs.push(id)
+      return origRemove(id)
+    }
+    for (const id of [1, 2, 3]) {
+      trackedTab(fBackfill, id, {
+        conversationId: `c_dom_${id}`,
+        clientHead: `client-${id}`,
+        turnCount: 1,
+        completed: true,
+        serverTurnId: '',
+        responseId: '',
+      })
+    }
+    const p1 = port()
+    await fBackfill.service.run({ session: fBackfill.session, port: p1 })
+    expect(p1.messages.at(-1)).toMatchObject({ outcome: 'completed' })
+    expect(removedTabs).toEqual([1])
+    expect(fBackfill.tabs.size).toBeLessThanOrEqual(3)
+
+    // Pass 3: 3 hidden tabs — two unverified non-blank writers + one unreserved zero-turn blank tab.
+    // A continuation request needs a new tab and reclaims the blank tab via Pass 3.
+    const blankRemoved = []
+    const fBlank = setup({
+      operation(op, call) {
+        const tabId = call.target.tabId
+        if (op === 'inspect') {
+          if (tabId === 1 || tabId === 2) {
+            return {
+              ok: true,
+              ready: true,
+              busy: false,
+              draft: false,
+              conversationId: `c_unverified_${tabId}`,
+              turnCount: 1,
+              accountFingerprint: 'a'.repeat(64),
+            }
+          }
+          if (tabId === 3 && !blankRemoved.includes(3)) {
+            return {
+              ok: true,
+              ready: true,
+              busy: false,
+              draft: false,
+              conversationId: '',
+              turnCount: 0,
+              accountFingerprint: 'a'.repeat(64),
+            }
+          }
+          return {
+            ok: true,
+            ready: true,
+            conversationId: 'c_existing1234',
+            serverHead: 'r_prev_head',
+            accountFingerprint: 'a'.repeat(64),
+          }
+        }
+        if (op === 'history.read') {
+          return { ok: false, code: 'GEMINI_HISTORY_UNAVAILABLE', message: 'not found' }
+        }
+        if (op === 'send' || op === 'observe') {
+          return {
+            ok: true,
+            accepted: true,
+            nativeId: 'native-turn-2',
+            conversationId: 'c_existing1234',
+            url: 'https://gemini.google.com/app/existing1234',
+            answer: 'Continued after blank reclaim',
+            completed: op === 'observe',
+          }
+        }
+      },
+    })
+    const origBlankRemove = fBlank.deps.browser.tabs.remove
+    fBlank.deps.browser.tabs.remove = async (id) => {
+      blankRemoved.push(id)
+      return origBlankRemove(id)
+    }
+    trackedTab(fBlank, 1, {
+      conversationId: 'c_unverified_1',
+      turnCount: 1,
+      completed: true,
+      serverTurnId: '',
+      responseId: '',
+    })
+    trackedTab(fBlank, 2, {
+      conversationId: 'c_unverified_2',
+      turnCount: 1,
+      completed: true,
+      serverTurnId: '',
+      responseId: '',
+    })
+    trackedTab(fBlank, 3, {
+      conversationId: '',
+      turnCount: 0,
+      completed: false,
+      documentId: undefined,
+      binding: 'stale-failed-binding',
+    })
+    for (const tab of fBlank.tabs.values()) tab.status = 'complete'
+    const p2 = port()
+    await fBlank.service.run({
+      session: {
+        ...structuredClone(fBlank.session),
+        conversationId: 'c_existing1234',
+        geminiWebServerTurnId: 'r_prev_head',
+      },
+      port: p2,
+    })
+    expect(p2.messages.at(-1)).toMatchObject({ outcome: 'completed' })
+    expect(blankRemoved).toEqual([3])
+    expect(fBlank.tabs.has(1)).toBe(true)
+    expect(fBlank.tabs.has(2)).toBe(true)
+  })
+
+  it('allows Check Gemini page when the user tab has a text-only draft while review still rejects drafts (P1-9)', async () => {
+    let hasAttachment = false
+    const f = setup({
+      operation(op) {
+        if (op === 'inspect') {
+          return {
+            ok: true,
+            ready: false,
+            busy: false,
+            draft: true,
+            hasAttachmentChip: hasAttachment,
+            editorText: hasAttachment ? '' : 'unsent personal text',
+            model: '4 Neon',
+            thinking: 'high',
+            availableModels: ['gemini-auto', 'gemini-4-neon-high'],
+            accountFingerprint: 'a'.repeat(64),
+          }
+        }
+      },
+    })
+    f.tabs.set(1, {
+      id: 1,
+      url: 'https://gemini.google.com/app',
+      active: true,
+      status: 'complete',
+    })
+
+    const inspected = await f.service.inspect()
+    expect(inspected).toMatchObject({
+      ok: true,
+      ready: true,
+      availableModels: ['gemini-auto', 'gemini-4-neon-high'],
+    })
+
+    // Attachment draft is still refused.
+    hasAttachment = true
+    const withAttachment = await f.service.inspect()
+    expect(withAttachment).toMatchObject({ ok: true, ready: false })
+
+    // review() keeps allowTextDraft=false and still refuses text-only drafts.
+    hasAttachment = false
+    await expect(f.service.review()).rejects.toThrow(/Check Gemini/)
+  })
 })

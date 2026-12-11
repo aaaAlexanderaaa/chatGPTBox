@@ -5,6 +5,7 @@ import {
   DEFAULT_CHATGPT_WEB_HISTORY_SYNC_RPM,
 } from '../../../config/limits.mjs'
 import { fetchSSE } from '../../../utils/fetch-sse.mjs'
+import { isChatgptAuthExpiredError } from '../../../utils/chatgpt-auth-token.mjs'
 import { getUserConfig } from '../../../config/storage.mjs'
 import { initSession } from '../../init-session.mjs'
 import { saveChatgptWebSessionSnapshot } from './thread-state.mjs'
@@ -270,9 +271,11 @@ function createInMemoryPort(onPostMessage) {
   }
 }
 
-async function getChatgptWebRequestContext() {
+async function getChatgptWebRequestContext({ forceRefreshToken = false } = {}) {
   const config = await getUserConfig()
-  const accessToken = await getChatGptAccessToken()
+  const accessToken = await getChatGptAccessToken(
+    forceRefreshToken ? { forceRefresh: true } : undefined,
+  )
   const baseUrl = config.customChatGptWebApiUrl || 'https://chatgpt.com'
   const shouldAttachCookies = isTrustedChatgptDestination(baseUrl)
   let cookie = ''
@@ -318,28 +321,51 @@ async function fetchChatgptWebJson(
       shouldAbort: historyRequest.shouldAbort,
     })
   }
-  const context = await getChatgptWebRequestContext()
-  let response
-  try {
-    response = await fetch(`${context.baseUrl}${path}`, {
-      method,
-      signal,
-      credentials: 'include',
-      headers: {
-        ...context.headers,
-        ...(body !== undefined && { 'Content-Type': 'application/json' }),
-      },
-      ...(body !== undefined && { body: JSON.stringify(body) }),
-    })
-  } catch (error) {
-    if (historyRequest) {
-      await recordHistoryRequest({
-        kind: historyRequest.kind,
-        automatic: historyRequest.automatic === true,
-        reason: historyRequest.reason,
+  const sendWithContext = async (context) => {
+    try {
+      return await fetch(`${context.baseUrl}${path}`, {
+        method,
+        signal,
+        credentials: 'include',
+        headers: {
+          ...context.headers,
+          ...(body !== undefined && { 'Content-Type': 'application/json' }),
+        },
+        ...(body !== undefined && { body: JSON.stringify(body) }),
       })
+    } catch (error) {
+      if (historyRequest) {
+        await recordHistoryRequest({
+          kind: historyRequest.kind,
+          automatic: historyRequest.automatic === true,
+          reason: historyRequest.reason,
+        })
+      }
+      throw error
     }
-    throw error
+  }
+
+  let context = await getChatgptWebRequestContext()
+  let response = await sendWithContext(context)
+
+  if (response.status === 401 && method === 'GET') {
+    let refreshedContext = null
+    try {
+      refreshedContext = await getChatgptWebRequestContext({ forceRefreshToken: true })
+    } catch (refreshError) {
+      const refreshMsg = refreshError?.message || String(refreshError || '')
+      if (
+        refreshMsg === 'CLOUDFLARE' ||
+        /failed to fetch/i.test(refreshMsg) ||
+        /networkerror/i.test(refreshMsg)
+      ) {
+        throw refreshError
+      }
+    }
+    if (refreshedContext?.accessToken && refreshedContext.accessToken !== context.accessToken) {
+      context = refreshedContext
+      response = await sendWithContext(context)
+    }
   }
 
   if (historyRequest) {
@@ -1026,7 +1052,7 @@ export async function resumeChatgptWebConversation({
     1000,
     MAX_RESUME_TIMEOUT_MS,
   )
-  const context = await getChatgptWebRequestContext()
+  let context = await getChatgptWebRequestContext()
   const controller = new AbortController()
   let timedOut = false
 
@@ -1035,16 +1061,15 @@ export async function resumeChatgptWebConversation({
     controller.abort(createAbortError())
   }, normalizedTimeoutMs)
 
-  let result
-  try {
-    result = await consumeChatgptWebResumeDeltaStream({
-      url: `${context.baseUrl}/backend-api/f/conversation/resume`,
+  const runResume = (ctx) =>
+    consumeChatgptWebResumeDeltaStream({
+      url: `${ctx.baseUrl}/backend-api/f/conversation/resume`,
       headers: buildChatgptWebConversationHeaders({
-        accessToken: context.accessToken,
-        cookie: context.cookie,
-        oaiDeviceId: context.oaiDeviceId,
-        language: context.language,
-        accountId: context.config.chatgptAccountId || '',
+        accessToken: ctx.accessToken,
+        cookie: ctx.cookie,
+        oaiDeviceId: ctx.oaiDeviceId,
+        language: ctx.language,
+        accountId: ctx.config.chatgptAccountId || '',
         conduitToken: typeof conduitToken === 'string' ? conduitToken.trim() : '',
         apiPath: '/backend-api/f/conversation/resume',
       }),
@@ -1055,6 +1080,20 @@ export async function resumeChatgptWebConversation({
       signal: controller.signal,
       fetchSSE,
     })
+
+  let result
+  try {
+    try {
+      result = await runResume(context)
+    } catch (error) {
+      if (controller.signal.aborted || !isChatgptAuthExpiredError(error)) throw error
+      const refreshed = await getChatgptWebRequestContext({ forceRefreshToken: true }).catch(
+        () => null,
+      )
+      if (!refreshed?.accessToken || refreshed.accessToken === context.accessToken) throw error
+      context = refreshed
+      result = await runResume(context)
+    }
   } finally {
     clearTimeout(timeout)
   }

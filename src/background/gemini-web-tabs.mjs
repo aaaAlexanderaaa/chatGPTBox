@@ -33,12 +33,14 @@ export function createGeminiTabRuntime({
         pending: pageDriver.execute(entry, action, data),
       }
     }
-    const dispatched = action === 'send' ? await journal.submissionAction(dispatch) : await dispatch()
+    const dispatched =
+      action === 'send' ? await journal.submissionAction(dispatch) : await dispatch()
     const result = await dispatched.pending
     if (!result || typeof result.ok !== 'boolean')
       throw new Error('The Gemini operation returned no verifiable result.')
     if (
       result.accountBlocked === true &&
+      options.deferAccountPause !== true &&
       !(options.deferHydratingPause === true && result.hydrating === true)
     )
       journal.setObservedAccountPause({ code: result.code, message: result.message, at: now() })
@@ -83,8 +85,10 @@ export function createGeminiTabRuntime({
     holdsOf(state).some((hold) => hold.tabId === tabId) ||
     [...activeRuns.values()].some((run) => run.tabId === tabId)
 
-  async function closeVerifiedIdleTab(state, entry) {
-    if (reservedWriter(state, entry.tabId) || !entry.documentId) return false
+  async function closeVerifiedIdleTab(state, entry, { allowUndocumentedBlank = false } = {}) {
+    if (reservedWriter(state, entry.tabId)) return false
+    const blankUndocumented = allowUndocumentedBlank && !entry.completed && !entry.conversationId
+    if (!entry.documentId && !blankUndocumented) return false
     const tab = await browser.tabs.get(entry.tabId).catch(() => null)
     if (!tab || tab.active || !isGeminiPage(tab.url)) return false
     const probe = { ...entry, documentId: undefined }
@@ -95,7 +99,7 @@ export function createGeminiTabRuntime({
       !checked.ready ||
       checked.busy ||
       checked.draft ||
-      probe.documentId !== entry.documentId
+      (entry.documentId && probe.documentId !== entry.documentId)
     )
       return false
     const unchanged = entry.completed
@@ -129,6 +133,41 @@ export function createGeminiTabRuntime({
       .sort((left, right) => (left.completedAt || 0) - (right.completedAt || 0))
     for (const entry of candidates) {
       if (!(await closeVerifiedIdleTab(state, entry))) continue
+      state.tabs = state.tabs.filter((item) => item.tabId !== entry.tabId)
+      return
+    }
+    // Pass 2: backfill serverTurnId/responseId via read-only hNvQHb for hidden completed writers
+    // where server persistence lagged slightly at turn completion.
+    const unenriched = state.tabs
+      .filter(
+        (entry) =>
+          entry.completed &&
+          entry.conversationId &&
+          (!entry.serverTurnId || !entry.responseId) &&
+          !reservedWriter(state, entry.tabId),
+      )
+      .sort((left, right) => (left.completedAt || 0) - (right.completedAt || 0))
+    for (const entry of unenriched) {
+      const detail = await invoke(
+        { ...entry, documentId: undefined },
+        'history.read',
+        { conversationId: entry.conversationId, limit: 1 },
+        false,
+        { deferAccountPause: true },
+      ).catch(() => null)
+      if (!detail?.ok || !detail.headCompleted || !detail.serverHead || !detail.responseId) continue
+      entry.serverTurnId = detail.serverHead
+      entry.responseId = detail.responseId
+      if (!(await closeVerifiedIdleTab(state, entry))) continue
+      state.tabs = state.tabs.filter((item) => item.tabId !== entry.tabId)
+      return
+    }
+    // Pass 3: reclaim idle hidden zero-turn blank tabs left behind by earlier pre-send refusals.
+    const blankCandidates = state.tabs.filter(
+      (entry) => !entry.completed && !entry.conversationId && !reservedWriter(state, entry.tabId),
+    )
+    for (const entry of blankCandidates) {
+      if (!(await closeVerifiedIdleTab(state, entry, { allowUndocumentedBlank: true }))) continue
       state.tabs = state.tabs.filter((item) => item.tabId !== entry.tabId)
       return
     }
@@ -210,15 +249,49 @@ export function createGeminiTabRuntime({
     return entry
   }
 
-  async function invokeHydrated(entry, action, data = {}, cancelled = () => false) {
+  async function brieflyWakeHiddenTab(tabId) {
+    if (
+      typeof browser.tabs?.get !== 'function' ||
+      typeof browser.tabs?.update !== 'function' ||
+      typeof browser.tabs?.query !== 'function'
+    ) {
+      return
+    }
+    const tab = await browser.tabs.get(tabId).catch(() => null)
+    if (!tab || tab.active) return
+    const activeTabs = await browser.tabs
+      .query({ windowId: tab.windowId, active: true })
+      .catch(() => [])
+    const prevActiveId = activeTabs.find((item) => item && item.id !== tabId)?.id ?? null
+    await browser.tabs.update(tabId, { active: true }).catch(() => {})
+    try {
+      await delay(450)
+    } finally {
+      if (Number.isInteger(prevActiveId)) {
+        await browser.tabs.update(prevActiveId, { active: true }).catch(() => {})
+      }
+    }
+  }
+
+  async function invokeHydrated(entry, action, data = {}, cancelled = () => false, options = {}) {
     const isNewTab = freshlyCreatedTabs.delete(entry.tabId)
-    if (!isNewTab) return invoke(entry, action, data)
-    const deadline = now() + hydrationTimeoutMs
+    if (!isNewTab) return invoke(entry, action, data, false, options)
+    const startedAt = now()
+    const deadline = startedAt + hydrationTimeoutMs
+    let wokeOnce = false
     for (;;) {
       const canRetry = now() < deadline && !cancelled()
-      const result = await invoke(entry, action, data, false, { deferHydratingPause: canRetry })
+      const result = await invoke(entry, action, data, false, {
+        ...options,
+        deferHydratingPause: canRetry,
+      })
       if (result.hydrating !== true || !canRetry) return result
-      await delay(250)
+      if (!wokeOnce && hydrationTimeoutMs >= 2000 && now() - startedAt >= 2000) {
+        wokeOnce = true
+        await brieflyWakeHiddenTab(entry.tabId)
+      } else {
+        await delay(250)
+      }
       if (cancelled()) return result
     }
   }

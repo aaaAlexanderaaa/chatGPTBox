@@ -384,17 +384,6 @@ export function createEngineRuntime({
     const runId = options.runId || `run-${uuid()}`
     const pooled =
       definition.execution?.concurrencyScope === 'engine' && definition.execution.maxConcurrent > 1
-    const capacity = pooled
-      ? {
-          key: `engine:${definition.id}`,
-          limit: definition.execution.maxConcurrent,
-          reservations: adapter.capacityReservations
-            ? await adapter.capacityReservations(
-                Object.values((await store.snapshot()).protections),
-              )
-            : [],
-        }
-      : undefined
     const leaseKeys =
       definition.execution?.concurrencyScope === 'engine' && !pooled
         ? [`engine:${definition.id}`]
@@ -406,18 +395,46 @@ export function createEngineRuntime({
           ]
         : []
     if (request.input.attachments?.length) leaseKeys.push(`resource:${definition.id}:upload`)
-    const claimed = await store.claim({
-      runId,
-      fingerprint: await fingerprintEngineRequest(request),
-      engineId: request.engineId,
-      modelId: normalized.modelId,
-      operation: request.operation,
-      principal: caller.principal,
-      leaseKeys,
-      capacity,
-      installationId: options.installationId,
-      conversation: request.conversation,
-    })
+    const fingerprint = await fingerprintEngineRequest(request)
+    const buildCapacity = async () =>
+      pooled
+        ? {
+            key: `engine:${definition.id}`,
+            limit: definition.execution.maxConcurrent,
+            reservations: adapter.capacityReservations
+              ? await adapter.capacityReservations(
+                  Object.values((await store.snapshot()).protections),
+                )
+              : [],
+          }
+        : undefined
+    const claimOnce = async () =>
+      store.claim({
+        runId,
+        fingerprint,
+        engineId: request.engineId,
+        modelId: normalized.modelId,
+        operation: request.operation,
+        principal: caller.principal,
+        leaseKeys,
+        capacity: await buildCapacity(),
+        installationId: options.installationId,
+        conversation: request.conversation,
+      })
+    let claimed
+    try {
+      claimed = await claimOnce()
+    } catch (error) {
+      if (error?.code !== 'ENGINE_BUSY' || typeof adapter.recover !== 'function') throw error
+      const recoveredAny = await tryAutoRecoverBlockingRuns({
+        engineId: request.engineId,
+        adapter,
+        leaseKeys,
+        capacityKey: pooled ? `engine:${definition.id}` : null,
+      })
+      if (!recoveredAny) throw error
+      claimed = await claimOnce()
+    }
     if (claimed.existing) return snapshot(claimed.record)
     const control = {
       runId,
@@ -542,24 +559,8 @@ export function createEngineRuntime({
     return snapshot(record)
   }
 
-  async function recover(runId, caller) {
-    const record = await ownedRun(runId, caller)
-    const { adapter } = entry(record.engineId)
-    if (!adapter.recover)
-      throw new EngineError(
-        'OPERATION_NOT_IMPLEMENTED',
-        'This engine cannot recover a lost execution. Inspect its original website result.',
-        { runId, submission: record.submission },
-      )
-    // The live writer remains the authority until it settles or is orphaned.
-    // A recovery read must not race it, release its binding or take its lease.
-    if (active.has(runId)) return read(runId, caller)
-    if (!record.nativeRef)
-      throw new EngineError(
-        'RESULT_UNCERTAIN',
-        'No exact native turn reference was recorded for recovery.',
-        { runId, submission: record.submission },
-      )
+  async function recoverSettledRun(record, adapter) {
+    const runId = record.runId
     const existing = recoveries.get(runId)
     if (existing && now() - existing.at < 60000) return existing.promise
     const promise = (async () => {
@@ -567,8 +568,9 @@ export function createEngineRuntime({
         runId,
         config: await config(),
       })
-      if (evidence?.outcome !== 'completed' || !content(evidence.finalOutput))
-        return read(runId, caller)
+      if (evidence?.outcome !== 'completed' || !content(evidence.finalOutput)) {
+        return { recovered: false, record: null }
+      }
       output.set(runId, { result: copy(evidence.finalOutput) })
       // Exact-turn recovery does not verify a writable head. Retire this run's
       // binding atomically, preserving any newer append's binding and lease.
@@ -588,13 +590,88 @@ export function createEngineRuntime({
       )
       publish(updated)
       trimOutput()
-      return snapshot(updated)
+      return { recovered: true, record: updated }
     })()
     recoveries.set(runId, { at: now(), promise })
     void promise.then(undefined, () => {
       if (recoveries.get(runId)?.promise === promise) recoveries.delete(runId)
     })
     return promise
+  }
+
+  async function tryAutoRecoverBlockingRuns({ engineId, adapter, leaseKeys, capacityKey }) {
+    if (typeof adapter.recover !== 'function') return false
+    const state = await store.snapshot()
+    const blockingIds = new Set()
+    const matchingKeys = [...leaseKeys, ...(capacityKey ? [capacityKey] : [])]
+    for (const [heldKey, lease] of Object.entries(state.leases || {})) {
+      if (
+        matchingKeys.some((key) => heldKey === key || heldKey.startsWith(`${key}#`)) &&
+        lease?.runId
+      ) {
+        blockingIds.add(lease.runId)
+      }
+    }
+    if (capacityKey) {
+      for (const protection of Object.values(state.protections || {})) {
+        if (
+          protection?.engineId === engineId &&
+          !protection.resolved &&
+          ['generation.start', 'conversation.append'].includes(protection.operation)
+        ) {
+          blockingIds.add(protection.runId)
+        }
+      }
+    }
+    const candidates = [...blockingIds]
+      .map((id) => state.protections?.[id])
+      .filter(
+        (record) =>
+          record &&
+          record.engineId === engineId &&
+          record.phase === 'settled' &&
+          !record.resolved &&
+          !active.has(record.runId) &&
+          Boolean(record.nativeRef),
+      )
+      .slice(0, 4)
+    if (!candidates.length) return false
+    let recoveredAny = false
+    for (const candidate of candidates) {
+      try {
+        const outcome = await recoverSettledRun(candidate, adapter)
+        if (outcome?.recovered === true) {
+          recoveredAny = true
+          if (capacityKey && !leaseKeys.length) break
+        }
+      } catch {
+        // Never mask the original ENGINE_BUSY protection error.
+      }
+    }
+    return recoveredAny
+  }
+
+  async function recover(runId, caller) {
+    const record = await ownedRun(runId, caller)
+    const { adapter } = entry(record.engineId)
+    if (!adapter.recover)
+      throw new EngineError(
+        'OPERATION_NOT_IMPLEMENTED',
+        'This engine cannot recover a lost execution. Inspect its original website result.',
+        { runId, submission: record.submission },
+      )
+    // The live writer remains the authority until it settles or is orphaned.
+    // A recovery read must not race it, release its binding or take its lease.
+    if (active.has(runId)) return read(runId, caller)
+    if (!record.nativeRef)
+      throw new EngineError(
+        'RESULT_UNCERTAIN',
+        'No exact native turn reference was recorded for recovery.',
+        { runId, submission: record.submission },
+      )
+    const outcome = await recoverSettledRun(record, adapter)
+    if (outcome?.recovered && outcome.record) return snapshot(outcome.record)
+    return read(runId, caller)
   }
 
   async function release(runId, caller) {

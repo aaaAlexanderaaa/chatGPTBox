@@ -89,16 +89,26 @@ export {
  * @param {string} accessToken
  */
 export async function generateAnswersWithChatgptWebApi(port, question, session, accessToken) {
-  const dispatch = { started: false, committed: false }
-  try {
-    return await runChatgptWebRequest(port, question, session, accessToken, dispatch)
-  } catch (error) {
-    const failure = error && typeof error === 'object' ? error : new Error(String(error))
-    if (!dispatch.started) failure.chatgptWebNotDispatched = true
-    else if (dispatch.committed) delete failure.chatgptWebNotDispatched
-    throw failure
-  } finally {
-    dispatch.cleanup?.()
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const dispatch = { started: false, committed: false }
+    try {
+      return await runChatgptWebRequest(port, question, session, accessToken, dispatch)
+    } catch (error) {
+      const failure = error && typeof error === 'object' ? error : new Error(String(error))
+      if (!dispatch.started) failure.chatgptWebNotDispatched = true
+      else if (dispatch.committed) delete failure.chatgptWebNotDispatched
+      const canReconnectAfterTokenRotation =
+        attempt === 0 &&
+        failure.code === 'CHATGPT_WEB_TOKEN_ROTATED' &&
+        failure.chatgptWebNotDispatched === true &&
+        !dispatch.committed
+      if (canReconnectAfterTokenRotation) {
+        continue
+      }
+      throw failure
+    } finally {
+      dispatch.cleanup?.()
+    }
   }
 }
 
@@ -323,8 +333,12 @@ async function runChatgptWebRequest(port, question, session, accessToken, dispat
           body: JSON.stringify(buildChatgptWebConversationInitBody(requestBody)),
         },
       )
-      if (!response.ok)
-        throw new Error(`ChatGPT conversation initialization failed (${response.status}).`)
+      if (!response.ok) {
+        const error = new Error(`ChatGPT conversation initialization failed (${response.status}).`)
+        error.status = response.status
+        if (response.status === 401) error.code = 'CHATGPT_WEB_TOKEN_EXPIRED'
+        throw error
+      }
       await response.json()
     } catch (error) {
       cleanController()
@@ -733,14 +747,14 @@ async function runChatgptWebRequest(port, question, session, accessToken, dispat
             return
           }
           const error = await resp.json().catch(() => ({}))
-          await finalizeMessage(
-            'sse_error',
-            markReplayUnsafe(
-              new Error(
-                !isEmpty(error) ? JSON.stringify(error) : `${resp.status} ${resp.statusText}`,
-              ),
-            ),
+          const failure = new Error(
+            !isEmpty(error) ? JSON.stringify(error) : `${resp.status} ${resp.statusText}`,
           )
+          failure.status = resp.status
+          if (resp.status === 401) {
+            failure.code = error?.detail?.code || error?.error?.code || 'UNAUTHORIZED'
+          }
+          await finalizeMessage('sse_error', markReplayUnsafe(failure))
         },
       })
     } catch (error) {

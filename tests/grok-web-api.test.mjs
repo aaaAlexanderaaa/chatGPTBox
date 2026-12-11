@@ -58,4 +58,50 @@ describe('generateAnswersWithGrokWebApi', () => {
     expect(queried).toBe(true)
     expect(sent).toBe(true)
   })
+
+  it('reloads idle Grok proxy tab once on pre-POST auth error and transparently retries stream (P1-6)', async () => {
+    const proxyUrl = 'https://grok.com/?chatgptbox_proxy=1'
+    const posts = []
+    const port = {
+      postMessage: (m) => posts.push(m),
+      onMessage: { addListener() {}, removeListener() {} },
+      onDisconnect: { addListener() {} },
+    }
+    const reloads = []
+    let sendCalls = 0
+    await generateAnswersWithGrokWebApi(
+      {
+        port,
+        session: { sessionId: 'grok-reload-1', question: 'hi', modelName: 'grokWebFast' },
+        config: { grokWebSignedIn: true },
+      },
+      {
+        tabs: {
+          query: async () => [{ id: 41, url: proxyUrl, status: 'complete' }],
+          get: async (id) => ({ id, url: proxyUrl, status: 'complete' }),
+          update: async () => ({}),
+          reload: async (id) => {
+            reloads.push(id)
+          },
+        },
+        injectContentScript: async () => {},
+        sendGrokProxyRequest: async (_tabId, _session, sink) => {
+          sendCalls += 1
+          if (sendCalls === 1) {
+            sink.emit({
+              error: 'Please login at https://grok.com first',
+              errorCode: 'GROK_AUTH_RETRYABLE',
+              status: 401,
+              dispatched: false,
+            })
+            return
+          }
+          sink.emit({ answer: 'Grok recovered', done: true, outcome: 'completed' })
+        },
+      },
+    )
+    expect(sendCalls).toBe(2)
+    expect(reloads).toEqual([41])
+    expect(posts).toEqual([{ answer: 'Grok recovered', done: true, outcome: 'completed' }])
+  })
 })

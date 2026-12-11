@@ -662,4 +662,66 @@ describe('common engine runtime', () => {
     expect(f.config.engineExposureVersion).toBe(2)
     expect(f.config.engineExposure.fourth).toEqual({ externalEnabled: false })
   })
+
+  it('auto-recovers a settled unresolved run before refusing with ENGINE_BUSY (P0-3)', async () => {
+    const f = fixture()
+    let failFirst = true
+    const origGenerate = f.adapter.generate
+    f.adapter.generate = async (value, context) => {
+      if (failFirst) {
+        failFirst = false
+        await context.report({
+          type: 'accepted',
+          evidence: { kind: 'exact-response' },
+          nativeRef: { conversationId: 'conv-1', head: 'turn-1' },
+        })
+        throw new Error('lost native stream after acceptance')
+      }
+      return origGenerate(value, context)
+    }
+    f.adapter.recover = vi.fn(async () => ({
+      outcome: 'completed',
+      finalOutput: { format: 'markdown', content: 'Auto-recovered prior run' },
+    }))
+
+    const firstReceipt = await f.runtime.invoke(request('first-turn'), api)
+    const firstSettled = await f.runtime.wait(firstReceipt.runId, api)
+    expect(firstSettled.outcome).toBe('unknown')
+    expect((await f.store.get(firstReceipt.runId)).resolved).toBe(false)
+
+    // Next invoke hits ENGINE_BUSY on first claim, auto-recovers the settled blocking run,
+    // releases its capacity slot, and admits the new request cleanly.
+    const secondReceipt = await f.runtime.invoke(request('second-turn'), api)
+    const secondDone = await f.runtime.wait(secondReceipt.runId, api)
+
+    expect(f.adapter.recover).toHaveBeenCalledTimes(1)
+    expect((await f.store.get(firstReceipt.runId)).resolved).toBe(true)
+    expect((await f.store.get(firstReceipt.runId)).outcome).toBe('completed')
+    expect(secondDone).toMatchObject({
+      outcome: 'completed',
+      result: { content: 'Verified final' },
+    })
+  })
+
+  it('still fails closed with ENGINE_BUSY when auto-recovery cannot confirm completion', async () => {
+    const f = fixture()
+    f.adapter.generate = async (_value, context) => {
+      await context.report({
+        type: 'accepted',
+        evidence: { kind: 'exact-response' },
+        nativeRef: { conversationId: 'conv-2', head: 'turn-2' },
+      })
+      throw new Error('lost native stream after acceptance')
+    }
+    f.adapter.recover = vi.fn(async () => ({ outcome: 'unknown' }))
+
+    const firstReceipt = await f.runtime.invoke(request('still-unknown'), api)
+    await f.runtime.wait(firstReceipt.runId, api)
+
+    await expect(f.runtime.invoke(request('blocked-next'), api)).rejects.toMatchObject({
+      code: 'ENGINE_BUSY',
+    })
+    expect(f.adapter.recover).toHaveBeenCalledTimes(1)
+    expect((await f.store.get(firstReceipt.runId)).resolved).toBe(false)
+  })
 })

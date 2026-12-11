@@ -9,6 +9,8 @@
 // (Chrome 116+ treats active WebSocket sends as "activity") and accept
 // keepalive pings from the bridge page on the port.
 
+import Browser from 'webextension-polyfill'
+import { getUserConfig } from '../config/storage.mjs'
 import { isApiBridgeUrlAllowed } from '../utils/api-bridge-url.mjs'
 import { isExtensionPageSender } from './fetch-proxy-service.mjs'
 
@@ -129,4 +131,50 @@ export function handleApiBridgeProxyPort(port) {
   })
 
   return true
+}
+
+// Reconnect open ApiServer.html bridge tabs after extension reload or browser
+// startup, and protect them from Chromium automatic tab discarding.
+export async function refreshOpenApiServerBridgeTabs({
+  forceReload = false,
+  getConfig = getUserConfig,
+  tabsApi = Browser.tabs,
+  getURL = (path) => Browser.runtime.getURL(path),
+} = {}) {
+  try {
+    const config = await getConfig()
+    if (config?.apiServerEnabled !== true) return { refreshed: 0, pinned: 0 }
+    if (typeof tabsApi?.query !== 'function') return { refreshed: 0, pinned: 0 }
+    const bridgeUrl = getURL('ApiServer.html')
+    let tabs = await tabsApi.query({ url: `${bridgeUrl}*` }).catch(() => [])
+    if (!Array.isArray(tabs) || tabs.length === 0) {
+      const all = await tabsApi.query({}).catch(() => [])
+      tabs = (all || []).filter(
+        (tab) => typeof tab?.url === 'string' && tab.url.startsWith(bridgeUrl),
+      )
+    }
+    let refreshed = 0
+    let pinned = 0
+    for (const tab of tabs) {
+      if (!Number.isInteger(tab?.id)) continue
+      if (typeof tabsApi.update === 'function') {
+        await Promise.resolve(tabsApi.update(tab.id, { autoDiscardable: false }))
+          .then(() => {
+            pinned += 1
+          })
+          .catch(() => {})
+      }
+      if ((forceReload || tab.discarded === true) && typeof tabsApi.reload === 'function') {
+        await Promise.resolve(tabsApi.reload(tab.id))
+          .then(() => {
+            refreshed += 1
+          })
+          .catch(() => {})
+      }
+    }
+    return { refreshed, pinned }
+  } catch (error) {
+    console.debug('refreshOpenApiServerBridgeTabs skipped:', error?.message || error)
+    return { refreshed: 0, pinned: 0 }
+  }
 }

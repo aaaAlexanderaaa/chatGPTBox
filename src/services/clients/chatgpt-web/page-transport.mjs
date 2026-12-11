@@ -56,6 +56,7 @@ export function createChatgptWebPageTransport(context, page = globalThis.window)
         entry.cleanup()
       } else if (data.type === 'error') {
         const error = data.aborted ? abortError() : new Error(data.message)
+        if (data.code) error.code = data.code
         if (data.dispatched === false) error.chatgptWebNotDispatched = true
         throw error
       }

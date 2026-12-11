@@ -2,8 +2,11 @@ import Browser from 'webextension-polyfill'
 import {
   acquireGrokWebSessionLock,
   ensureGrokProxyTab,
+  isGrokProxyReloadableAuthError,
+  reloadDedicatedGrokProxyTab,
   sendGrokProxyRequest,
 } from '../../background/grok-proxy-service.mjs'
+import { normalizeExecutionSink } from '../../engines/execution-sink.mjs'
 
 const GROK_COOKIE_URL = 'https://grok.com/'
 
@@ -23,12 +26,66 @@ export async function generateAnswersWithGrokWebApi({ channel, port, session, co
   if (release === null) return
 
   const send = deps.sendGrokProxyRequest || sendGrokProxyRequest
+  const reload = deps.reloadDedicatedGrokProxyTab || reloadDedicatedGrokProxyTab
   try {
-    const tab = await ensureGrokProxyTab(deps)
+    const tab = await ensureGrokProxyTab({ ...deps, ownWriteLocked: true })
     if (!tab?.id) {
       throw new Error('Unable to open a dedicated Grok proxy tab')
     }
-    await send(tab.id, session, sink, deps)
+    const realSink = normalizeExecutionSink(sink)
+    let interceptedAuthError = null
+    let passthroughStarted = false
+    const attempt1Sink = {
+      __normalizedExecutionSink: true,
+      raw: realSink.raw,
+      emit(packet) {
+        if (
+          !passthroughStarted &&
+          packet?.error &&
+          packet.dispatched === false &&
+          isGrokProxyReloadableAuthError({
+            code: packet.errorCode,
+            status: packet.status,
+            message: packet.error,
+          })
+        ) {
+          interceptedAuthError = packet
+          return
+        }
+        passthroughStarted = true
+        realSink.emit(packet)
+      },
+      onCancel(listener) {
+        return realSink.onCancel(listener)
+      },
+      onDisconnect(listener) {
+        return realSink.onDisconnect(listener)
+      },
+      isCancelled() {
+        return realSink.isCancelled()
+      },
+      isClosed() {
+        return realSink.isClosed()
+      },
+      markClosed() {
+        realSink.markClosed()
+      },
+    }
+    await send(tab.id, session, attempt1Sink, deps)
+    if (interceptedAuthError) {
+      if (realSink.isCancelled() || realSink.isClosed()) return
+      const reloaded = await reload(tab.id, {
+        tabs: deps.tabs,
+        ownWriteLocked: true,
+        inject: deps.injectContentScript,
+        ...(deps.reloadCooldownMs !== undefined ? { cooldownMs: deps.reloadCooldownMs } : {}),
+      })
+      if (reloaded?.id && !realSink.isCancelled() && !realSink.isClosed()) {
+        await send(reloaded.id, session, realSink, deps)
+        return
+      }
+      if (!realSink.isClosed()) realSink.emit(interceptedAuthError)
+    }
   } finally {
     release()
   }

@@ -11,7 +11,7 @@ export function createGeminiMaintenance({
   activeRuns,
   flags,
 }) {
-  async function inspectImpl({ rebind = false, probeModels = true } = {}) {
+  async function inspectImpl({ rebind = false, probeModels = true, allowTextDraft = true } = {}) {
     await enabled()
     let state = await journal.stateAction((value) => value)
     const tabs = await browser.tabs.query({ url: 'https://gemini.google.com/app*' })
@@ -48,8 +48,16 @@ export function createGeminiMaintenance({
       { probeModels },
     )
     if (result.accountBlocked) await journal.pauseAccount(nativeError(result))
+    const textDraftOnly =
+      result.ok &&
+      result.busy !== true &&
+      result.draft === true &&
+      result.hasAttachmentChip !== true &&
+      typeof result.editorText === 'string' &&
+      result.editorText.length > 0
+    const pageReady = result.ok && (result.ready === true || (allowTextDraft && textDraftOnly))
     let accountChanged = false
-    if (result.ok && result.ready && (rebind || !state.accountFingerprint)) {
+    if (result.ok && pageReady && (rebind || !state.accountFingerprint)) {
       if (!/^[a-f0-9]{64}$/.test(result.accountFingerprint || ''))
         throw new Error('The Gemini account check returned no verifiable identity.')
       accountChanged = Boolean(
@@ -76,10 +84,7 @@ export function createGeminiMaintenance({
     }
     const latest = await journal.stateAction((value) => value)
     const effectiveReady =
-      result.ok &&
-      result.ready === true &&
-      !latest.accountPause &&
-      !journal.getObservedAccountPause()
+      result.ok && pageReady === true && !latest.accountPause && !journal.getObservedAccountPause()
     const configPatch = { geminiWebReady: effectiveReady }
     if (effectiveReady && Array.isArray(result.availableModels) && result.availableModels.length) {
       configPatch.geminiWebAccountModels = result.availableModels
@@ -89,7 +94,7 @@ export function createGeminiMaintenance({
     void _privateIdentity
     return {
       ...publicResult,
-      nativeReady: result.ok && result.ready === true,
+      nativeReady: result.ok && pageReady === true,
       ready: effectiveReady,
       hold: holdsOf(latest).length > 0,
       ...(rebind ? { accountChanged } : {}),
@@ -200,7 +205,7 @@ export function createGeminiMaintenance({
       )
       let inspectedReady = false
       if (!activeRuns.size && !singleTarget && allowAccountUnpause !== false) {
-        const checked = await inspectImpl({ probeModels: false })
+        const checked = await inspectImpl({ probeModels: false, allowTextDraft: false })
         if (!checked.ok || !checked.nativeReady)
           throw new Error(
             checked.message ||

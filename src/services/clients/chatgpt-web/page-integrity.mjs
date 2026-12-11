@@ -22,6 +22,22 @@ export async function getChatgptWebPageIntegrityInPage(
       : (url) => import(/* webpackIgnore: true */ url)
   if (loadModuleOrBinding && typeof loadModuleOrBinding === 'object') binding = loadModuleOrBinding
   const failure = (code, message) => ({ ok: false, code, message })
+  const isJwtExpired = (token, skewMs = 120000) => {
+    if (typeof token !== 'string') return false
+    const raw = token.trim().replace(/^Bearer\s+/i, '')
+    const parts = raw.split('.')
+    if (parts.length !== 3 || !parts[1]) return false
+    try {
+      const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/')
+      const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4)
+      const payload = JSON.parse(atob(padded))
+      return typeof payload?.exp === 'number' && Number.isFinite(payload.exp)
+        ? payload.exp * 1000 <= Date.now() + skewMs
+        : false
+    } catch {
+      return false
+    }
+  }
   if (location.origin !== 'https://chatgpt.com' || window.top !== window) {
     return failure('CHATGPT_WEB_PAGE_REQUIRED', 'Open the ChatGPT proxy tab and sign in first.')
   }
@@ -155,6 +171,9 @@ export async function getChatgptWebPageIntegrityInPage(
       }
     }
     if (!after.get('authorization')) return failure('UNAUTHORIZED', 'Sign in to ChatGPT first.')
+    if (isJwtExpired(after.get('authorization'))) {
+      return failure('CHATGPT_WEB_TOKEN_EXPIRED', 'ChatGPT session token expired in the proxy tab.')
+    }
     // Obtain telemetry from the real page if its SDK is already initialized.
     // Do not manufacture editor activity or telemetry for an automated request.
     const sdk = window.SentinelSDK
@@ -213,6 +232,9 @@ export async function getChatgptWebPageIntegrityInPage(
     if (!identity?.accessToken || !identity.userId || !identity.accountId) {
       return failure('UNAUTHORIZED', 'Sign in to ChatGPT in the proxy tab first.')
     }
+    if (isJwtExpired(identity.accessToken)) {
+      return failure('CHATGPT_WEB_TOKEN_EXPIRED', 'ChatGPT session token expired in the proxy tab.')
+    }
     // The October 10 runtime removed token-context comparison. Its native auth
     // generation changes on session updates; pin both generation and token so
     // an identity change cannot cross this transport channel's lifetime.
@@ -244,13 +266,20 @@ export async function getChatgptWebPageIntegrityInPage(
         !current ||
         auth.isBrowserWorkspaceSwitchPending?.() ||
         current.accountId !== identity.accountId ||
-        current.userId !== identity.userId ||
-        (generationContext
-          ? auth.getBrowserChatGptAuthGeneration() !== authGeneration ||
-            current.accessToken !== identity.accessToken
-          : !auth.isSameBrowserRequestAuthContext(identity.accessToken, current.accessToken))
+        current.userId !== identity.userId
       ) {
-        throw new Error('ChatGPT account or session changed. Retry in the current account.')
+        const err = new Error('ChatGPT account or session changed. Retry in the current account.')
+        err.code = 'BINDING_CHANGED'
+        throw err
+      }
+      const tokenRotated = generationContext
+        ? auth.getBrowserChatGptAuthGeneration() !== authGeneration ||
+          current.accessToken !== identity.accessToken
+        : !auth.isSameBrowserRequestAuthContext(identity.accessToken, current.accessToken)
+      if (tokenRotated) {
+        const err = new Error('ChatGPT session token rotated. Retry with a fresh snapshot.')
+        err.code = 'CHATGPT_WEB_TOKEN_ROTATED'
+        throw err
       }
     }
     assertCurrent()
@@ -538,13 +567,34 @@ export async function getChatgptWebPageIntegrityInPage(
           }
         }
         emit(id, 'end')
-      } catch {
+      } catch (err) {
         // Native exceptions may contain credentials or response bodies.
+        const isTokenRotated = err?.code === 'CHATGPT_WEB_TOKEN_ROTATED'
+        const isBindingChanged = err?.code === 'BINDING_CHANGED'
+        const isAuthError =
+          !isTokenRotated &&
+          !isBindingChanged &&
+          (err?.status === 401 ||
+            err?.response?.status === 401 ||
+            /\b401\b|token[_\s-]*expired|authentication token has expired|unauthorized/i.test(
+              String(err?.message || ''),
+            ))
+        const notDispatched = !ownsPrompt || !promptFetchAttempted
         emit(id, 'error', {
           aborted: controller.signal.aborted,
           ...(ownsPrompt && !promptFetchAttempted ? { dispatched: false } : {}),
-          message:
-            'ChatGPT native request failed. Check the proxy tab login and browser verification.',
+          ...(isTokenRotated && notDispatched
+            ? { code: 'CHATGPT_WEB_TOKEN_ROTATED' }
+            : isBindingChanged
+            ? { code: 'BINDING_CHANGED' }
+            : isAuthError
+            ? { code: 'CHATGPT_WEB_TOKEN_EXPIRED' }
+            : {}),
+          message: isTokenRotated
+            ? 'ChatGPT refreshed its session token before sending. Retry with a fresh snapshot.'
+            : isAuthError
+            ? 'ChatGPT session token expired in the proxy tab.'
+            : 'ChatGPT native request failed. Check the proxy tab login and browser verification.',
         })
       } finally {
         if (reader) {
@@ -583,7 +633,19 @@ export async function getChatgptWebPageIntegrityInPage(
         }, 45000)
       }),
     ])
-  } catch {
+  } catch (err) {
+    if (err?.code === 'BINDING_CHANGED') {
+      return failure(
+        'BINDING_CHANGED',
+        'The original ChatGPT account or workspace changed. No question was submitted.',
+      )
+    }
+    if (err?.code === 'CHATGPT_WEB_TOKEN_ROTATED') {
+      return failure(
+        'CHATGPT_WEB_TOKEN_ROTATED',
+        'ChatGPT refreshed its session token during setup. Retry with a fresh snapshot.',
+      )
+    }
     // Exceptions from page code may include response bodies or tokens.
     return failure(
       'CHATGPT_WEB_INTEGRITY_FAILED',

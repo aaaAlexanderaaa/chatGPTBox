@@ -56,7 +56,20 @@ function isAbortError(err) {
 }
 
 function notDispatched(error) {
-  return { dispatched: false, error: error?.message || String(error) }
+  return {
+    dispatched: false,
+    error: error?.message || String(error),
+    ...(error?.code ? { errorCode: error.code } : {}),
+    ...(Number.isInteger(error?.status) ? { status: error.status } : {}),
+  }
+}
+
+function createGrokLoginError() {
+  return Object.assign(new Error(GROK_LOGIN_ERROR), {
+    code: 'GROK_AUTH_RETRYABLE',
+    status: 401,
+    dispatched: false,
+  })
 }
 
 /**
@@ -66,19 +79,22 @@ function notDispatched(error) {
 async function hardConfirmGrokSessionBeforeWrite({ fetch, setConfig, signal, binding }) {
   let sessionJson
   try {
-    const response = await fetch(GROK_AUTH_SESSION_URL, signal ? { signal } : {})
+    const response = await fetch(GROK_AUTH_SESSION_URL, {
+      cache: 'no-store',
+      ...(signal ? { signal } : {}),
+    })
     if (!response.ok) throw new Error(`session ${response.status}`)
     sessionJson = await response.json()
   } catch (err) {
     if (isAbortError(err)) throw err
     await clearGrokSignedIn(setConfig)
-    throw new Error(GROK_LOGIN_ERROR)
+    throw createGrokLoginError()
   }
 
   const session = parseGrokAuthSession(sessionJson)
   if (!session.signedIn) {
     await clearGrokSignedIn(setConfig)
-    throw new Error(GROK_LOGIN_ERROR)
+    throw createGrokLoginError()
   }
   if (binding?.engineAccountSalt) {
     const digest = await globalThis.crypto.subtle.digest(
@@ -365,7 +381,9 @@ export async function handleGrokProxyMessage(
         } else {
           port.postMessage({
             error: err?.message || String(err),
-            ...(err.dispatched === false ? { dispatched: false } : {}),
+            ...(err?.code ? { errorCode: err.code } : {}),
+            ...(Number.isInteger(err?.status) ? { status: err.status } : {}),
+            ...(err?.dispatched === false ? { dispatched: false } : {}),
           })
         }
       } catch {

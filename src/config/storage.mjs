@@ -1,5 +1,6 @@
 import { defaults } from 'lodash-es'
 import Browser from 'webextension-polyfill'
+import { isChatgptAccessTokenExpired } from '../utils/chatgpt-auth-token.mjs'
 import { isMobile } from '../utils/is-mobile.mjs'
 import { defaultExtractor } from './extractors.mjs'
 import { clampNumericConfig } from './numeric-config.mjs'
@@ -43,10 +44,7 @@ import {
 } from './engine-selection.mjs'
 
 import { normalizeLanguageKey, preferredLanguageKey } from './language-preference.mjs'
-import {
-  NATIVE_CHATGPT_DEFAULTS,
-  nativeChatgptConfig,
-} from './native-chatgpt.mjs'
+import { NATIVE_CHATGPT_DEFAULTS, nativeChatgptConfig } from './native-chatgpt.mjs'
 import { engineConfigDefaults } from '../engines/catalog.mjs'
 
 export function getNavigatorLanguage() {
@@ -317,225 +315,225 @@ export async function getUserConfig() {
     Object.assign(config, nativeChatgptConfig(config))
     const migrationPatch = {}
 
-  // Provider schema v2 is a cut, not a vendor-config migration. Old
-  // enabledProviders / customApiModes / per-vendor API keys stay in storage
-  // for Advanced export but are not read into l1Providers. Do not rewrite
-  // modelName here: leftover vendor keys are coerced later, and a stored
-  // ChatGPT Web / still-valid engine must survive the upgrade.
-  if (storedProviderSchemaVersion !== PROVIDER_SCHEMA_VERSION) {
-    const hadExistingConfig = Object.keys(options).length > 0
-    config.providerSchemaVersion = PROVIDER_SCHEMA_VERSION
-    config.l1Providers = createDefaultL1Providers()
-    config.chatgptWebEnabled = true
-    config.grokWebEnabled = false
-    config.chatgptWebEnabledModels = [CHATGPT_WEB_DEFAULT_MODEL_SLUG]
-    config.grokWebEnabledModels = []
-    config.apiMode = null
-    config.siteEngineOverrides = sanitizeSiteEngineOverrides(config.siteEngineOverrides, config)
-    Object.assign(migrationPatch, {
-      providerSchemaVersion: PROVIDER_SCHEMA_VERSION,
-      l1Providers: config.l1Providers,
-      chatgptWebEnabled: true,
-      grokWebEnabled: false,
-      chatgptWebEnabledModels: config.chatgptWebEnabledModels,
-      grokWebEnabledModels: [],
-      apiMode: null,
-      siteEngineOverrides: config.siteEngineOverrides,
-    })
-    if (hadExistingConfig) {
-      config.showLegacyProviderNotice = true
-      migrationPatch.showLegacyProviderNotice = true
-    }
-  } else {
-    config.l1Providers = normalizeL1Providers(config.l1Providers)
-  }
-  const sanitizedSiteOverrides = sanitizeSiteEngineOverrides(config.siteEngineOverrides, config)
-  if (siteEngineOverridesDiffer(config.siteEngineOverrides, sanitizedSiteOverrides)) {
-    config.siteEngineOverrides = sanitizedSiteOverrides
-    migrationPatch.siteEngineOverrides = sanitizedSiteOverrides
-  } else {
-    config.siteEngineOverrides = sanitizedSiteOverrides
-  }
-  config.chatgptWebEnabled = config.chatgptWebEnabled !== false
-  config.grokWebEnabled = config.grokWebEnabled === true
-  if (!Array.isArray(config.chatgptWebEnabledModels)) {
-    config.chatgptWebEnabledModels = [CHATGPT_WEB_DEFAULT_MODEL_SLUG]
-  }
-  if (!Array.isArray(config.grokWebEnabledModels)) {
-    config.grokWebEnabledModels = []
-  }
-
-  // Guard against invalid numeric values (e.g. NaN) persisted by user input/imports.
-  // Table-driven: each numeric field is declared once in numeric-config.mjs;
-  // the clamp, change-detection, and write-back are all derived from that one
-  // table. Adding a numeric field means adding one row — no 3-place edit.
-  const { clampedValues: numericFix, needsFix } = clampNumericConfig(config, defaultConfig)
-  if (needsFix) {
-    Object.assign(config, numericFix)
-    Object.assign(migrationPatch, numericFix)
-  }
-
-  // Only treat an explicit boolean `true` as enabled.
-  config.debugChatgptWebRequests = config.debugChatgptWebRequests === true
-  config.protocolProbeEnabled = config.protocolProbeEnabled !== false
-  config.dshModuleEnabled = config.dshModuleEnabled === true
-  config.apiServerEnabled = config.apiServerEnabled === true
-  config.apiServerKeepHistory = config.apiServerKeepHistory === true
-  if (!['enter', 'mod+enter'].includes(config.sendMessageShortcut)) {
-    config.sendMessageShortcut = 'enter'
-    migrationPatch.sendMessageShortcut = 'enter'
-  }
-  if (!['', 'low', 'medium', 'high'].includes(config.geminiWebThinkingLevel)) {
-    config.geminiWebThinkingLevel = ''
-    migrationPatch.geminiWebThinkingLevel = ''
-  }
-  if (!Array.isArray(config.browserFunctionOrder)) {
-    config.browserFunctionOrder = []
-  }
-  config.chatgptWebHistorySyncEnabled = config.chatgptWebHistorySyncEnabled === true
-  config.chatgptWebHistorySyncArchived = config.chatgptWebHistorySyncArchived === true
-  config.chatgptWebHistorySyncOnlyWhenIdle = config.chatgptWebHistorySyncOnlyWhenIdle !== false
-  config.chatgptWebHistoryHydrateIncludeArchived =
-    config.chatgptWebHistoryHydrateIncludeArchived === true
-  config.chatgptWebHistoryHydrateRefreshListFirst =
-    config.chatgptWebHistoryHydrateRefreshListFirst === true
-  if (
-    !['updated', 'updated_asc', 'created', 'created_asc'].includes(
-      config.chatgptWebHistoryHydrateOrder,
-    )
-  ) {
-    config.chatgptWebHistoryHydrateOrder = 'updated'
-    migrationPatch.chatgptWebHistoryHydrateOrder = 'updated'
-  }
-  if (!['off', 'adaptive', 'fixed'].includes(config.chatgptWebHistoryAutoSyncMode)) {
-    config.chatgptWebHistoryAutoSyncMode = 'off'
-    migrationPatch.chatgptWebHistoryAutoSyncMode = 'off'
-  }
-
-  const normalizedChatgptWebThinkingEffort = isChatgptWebThinkingEffort(
-    config.chatgptWebThinkingEffort,
-  )
-    ? config.chatgptWebThinkingEffort
-    : CHATGPT_WEB_DEFAULT_THINKING_EFFORT
-  if (normalizedChatgptWebThinkingEffort !== config.chatgptWebThinkingEffort) {
-    config.chatgptWebThinkingEffort = normalizedChatgptWebThinkingEffort
-    migrationPatch.chatgptWebThinkingEffort = config.chatgptWebThinkingEffort
-  }
-
-  if (storedProviderSchemaVersion !== PROVIDER_SCHEMA_VERSION) {
-    let apiModeNeedsFix = false
-    if (config.apiMode && typeof config.apiMode === 'object') {
-      if (typeof config.apiMode.displayName !== 'string') {
-        config.apiMode.displayName = ''
-        apiModeNeedsFix = true
+    // Provider schema v2 is a cut, not a vendor-config migration. Old
+    // enabledProviders / customApiModes / per-vendor API keys stay in storage
+    // for Advanced export but are not read into l1Providers. Do not rewrite
+    // modelName here: leftover vendor keys are coerced later, and a stored
+    // ChatGPT Web / still-valid engine must survive the upgrade.
+    if (storedProviderSchemaVersion !== PROVIDER_SCHEMA_VERSION) {
+      const hadExistingConfig = Object.keys(options).length > 0
+      config.providerSchemaVersion = PROVIDER_SCHEMA_VERSION
+      config.l1Providers = createDefaultL1Providers()
+      config.chatgptWebEnabled = true
+      config.grokWebEnabled = false
+      config.chatgptWebEnabledModels = [CHATGPT_WEB_DEFAULT_MODEL_SLUG]
+      config.grokWebEnabledModels = []
+      config.apiMode = null
+      config.siteEngineOverrides = sanitizeSiteEngineOverrides(config.siteEngineOverrides, config)
+      Object.assign(migrationPatch, {
+        providerSchemaVersion: PROVIDER_SCHEMA_VERSION,
+        l1Providers: config.l1Providers,
+        chatgptWebEnabled: true,
+        grokWebEnabled: false,
+        chatgptWebEnabledModels: config.chatgptWebEnabledModels,
+        grokWebEnabledModels: [],
+        apiMode: null,
+        siteEngineOverrides: config.siteEngineOverrides,
+      })
+      if (hadExistingConfig) {
+        config.showLegacyProviderNotice = true
+        migrationPatch.showLegacyProviderNotice = true
       }
+    } else {
+      config.l1Providers = normalizeL1Providers(config.l1Providers)
+    }
+    const sanitizedSiteOverrides = sanitizeSiteEngineOverrides(config.siteEngineOverrides, config)
+    if (siteEngineOverridesDiffer(config.siteEngineOverrides, sanitizedSiteOverrides)) {
+      config.siteEngineOverrides = sanitizedSiteOverrides
+      migrationPatch.siteEngineOverrides = sanitizedSiteOverrides
+    } else {
+      config.siteEngineOverrides = sanitizedSiteOverrides
+    }
+    config.chatgptWebEnabled = config.chatgptWebEnabled !== false
+    config.grokWebEnabled = config.grokWebEnabled === true
+    if (!Array.isArray(config.chatgptWebEnabledModels)) {
+      config.chatgptWebEnabledModels = [CHATGPT_WEB_DEFAULT_MODEL_SLUG]
+    }
+    if (!Array.isArray(config.grokWebEnabledModels)) {
+      config.grokWebEnabledModels = []
     }
 
-    if (Array.isArray(config.customApiModes)) {
-      await migrateArrayField(
-        config,
-        'customApiModes',
-        (apiMode) => {
-          if (!apiMode || typeof apiMode !== 'object') return apiMode
-          if (typeof apiMode.displayName === 'string') return apiMode
-          return { ...apiMode, displayName: '' }
-        },
-        migrationPatch,
+    // Guard against invalid numeric values (e.g. NaN) persisted by user input/imports.
+    // Table-driven: each numeric field is declared once in numeric-config.mjs;
+    // the clamp, change-detection, and write-back are all derived from that one
+    // table. Adding a numeric field means adding one row — no 3-place edit.
+    const { clampedValues: numericFix, needsFix } = clampNumericConfig(config, defaultConfig)
+    if (needsFix) {
+      Object.assign(config, numericFix)
+      Object.assign(migrationPatch, numericFix)
+    }
+
+    // Only treat an explicit boolean `true` as enabled.
+    config.debugChatgptWebRequests = config.debugChatgptWebRequests === true
+    config.protocolProbeEnabled = config.protocolProbeEnabled !== false
+    config.dshModuleEnabled = config.dshModuleEnabled === true
+    config.apiServerEnabled = config.apiServerEnabled === true
+    config.apiServerKeepHistory = config.apiServerKeepHistory === true
+    if (!['enter', 'mod+enter'].includes(config.sendMessageShortcut)) {
+      config.sendMessageShortcut = 'enter'
+      migrationPatch.sendMessageShortcut = 'enter'
+    }
+    if (!['', 'low', 'medium', 'high'].includes(config.geminiWebThinkingLevel)) {
+      config.geminiWebThinkingLevel = ''
+      migrationPatch.geminiWebThinkingLevel = ''
+    }
+    if (!Array.isArray(config.browserFunctionOrder)) {
+      config.browserFunctionOrder = []
+    }
+    config.chatgptWebHistorySyncEnabled = config.chatgptWebHistorySyncEnabled === true
+    config.chatgptWebHistorySyncArchived = config.chatgptWebHistorySyncArchived === true
+    config.chatgptWebHistorySyncOnlyWhenIdle = config.chatgptWebHistorySyncOnlyWhenIdle !== false
+    config.chatgptWebHistoryHydrateIncludeArchived =
+      config.chatgptWebHistoryHydrateIncludeArchived === true
+    config.chatgptWebHistoryHydrateRefreshListFirst =
+      config.chatgptWebHistoryHydrateRefreshListFirst === true
+    if (
+      !['updated', 'updated_asc', 'created', 'created_asc'].includes(
+        config.chatgptWebHistoryHydrateOrder,
       )
+    ) {
+      config.chatgptWebHistoryHydrateOrder = 'updated'
+      migrationPatch.chatgptWebHistoryHydrateOrder = 'updated'
+    }
+    if (!['off', 'adaptive', 'fixed'].includes(config.chatgptWebHistoryAutoSyncMode)) {
+      config.chatgptWebHistoryAutoSyncMode = 'off'
+      migrationPatch.chatgptWebHistoryAutoSyncMode = 'off'
     }
 
-    if (apiModeNeedsFix) {
-      migrationPatch.apiMode = config.apiMode
-    }
-  }
-
-  // Strip the removed 'custom script' extractor field and coerce its method to 'auto'.
-  // The dynamic-script extraction path was unsafe and has been removed.
-  // Gated behind a one-shot flag so we don't re-walk the array on every load.
-  if (!customScriptMigrationDone) {
-    await migrateArrayField(
-      config,
-      'customContentExtractors',
-      (ex) => {
-        if (!ex || typeof ex !== 'object') return ex
-        const hasCustomScript = 'customScript' in ex
-        const hasCustomMethod = ex.method === 'custom'
-        if (!hasCustomScript && !hasCustomMethod) return ex
-        // eslint-disable-next-line no-unused-vars
-        const { customScript, ...rest } = ex
-        return hasCustomMethod ? { ...rest, method: 'auto' } : rest
-      },
-      migrationPatch,
+    const normalizedChatgptWebThinkingEffort = isChatgptWebThinkingEffort(
+      config.chatgptWebThinkingEffort,
     )
-    migrationPatch.customScriptMigrationDone = true
-  }
+      ? config.chatgptWebThinkingEffort
+      : CHATGPT_WEB_DEFAULT_THINKING_EFFORT
+    if (normalizedChatgptWebThinkingEffort !== config.chatgptWebThinkingEffort) {
+      config.chatgptWebThinkingEffort = normalizedChatgptWebThinkingEffort
+      migrationPatch.chatgptWebThinkingEffort = config.chatgptWebThinkingEffort
+    }
 
-  const normalizedModelName = normalizeStoredModelSelection(config.modelName)
-  if (normalizedModelName !== config.modelName) {
-    config.modelName = normalizedModelName
-    migrationPatch.modelName = config.modelName
-  }
-
-  if (storedProviderSchemaVersion !== PROVIDER_SCHEMA_VERSION) {
-    if (config.apiMode && typeof config.apiMode === 'object') {
-      const nextItemName = normalizeStoredModelSelection(config.apiMode.itemName)
-      if (nextItemName !== config.apiMode.itemName) {
-        config.apiMode = {
-          ...config.apiMode,
-          itemName: nextItemName,
-          isCustom: false,
+    if (storedProviderSchemaVersion !== PROVIDER_SCHEMA_VERSION) {
+      let apiModeNeedsFix = false
+      if (config.apiMode && typeof config.apiMode === 'object') {
+        if (typeof config.apiMode.displayName !== 'string') {
+          config.apiMode.displayName = ''
+          apiModeNeedsFix = true
         }
+      }
+
+      if (Array.isArray(config.customApiModes)) {
+        await migrateArrayField(
+          config,
+          'customApiModes',
+          (apiMode) => {
+            if (!apiMode || typeof apiMode !== 'object') return apiMode
+            if (typeof apiMode.displayName === 'string') return apiMode
+            return { ...apiMode, displayName: '' }
+          },
+          migrationPatch,
+        )
+      }
+
+      if (apiModeNeedsFix) {
         migrationPatch.apiMode = config.apiMode
       }
     }
 
-    if (Array.isArray(config.customApiModes)) {
-      let migratedCustomModesChanged = false
-      const migratedCustomApiModes = config.customApiModes.map((apiMode) => {
-        if (!apiMode || typeof apiMode !== 'object') return apiMode
-        if (apiMode.groupName !== 'chatgptWebModelKeys') return apiMode
-        const nextItemName = normalizeStoredModelSelection(apiMode.itemName)
-        if (nextItemName === apiMode.itemName) return apiMode
-        migratedCustomModesChanged = true
-        return {
-          ...apiMode,
-          itemName: nextItemName,
-          isCustom: false,
+    // Strip the removed 'custom script' extractor field and coerce its method to 'auto'.
+    // The dynamic-script extraction path was unsafe and has been removed.
+    // Gated behind a one-shot flag so we don't re-walk the array on every load.
+    if (!customScriptMigrationDone) {
+      await migrateArrayField(
+        config,
+        'customContentExtractors',
+        (ex) => {
+          if (!ex || typeof ex !== 'object') return ex
+          const hasCustomScript = 'customScript' in ex
+          const hasCustomMethod = ex.method === 'custom'
+          if (!hasCustomScript && !hasCustomMethod) return ex
+          // eslint-disable-next-line no-unused-vars
+          const { customScript, ...rest } = ex
+          return hasCustomMethod ? { ...rest, method: 'auto' } : rest
+        },
+        migrationPatch,
+      )
+      migrationPatch.customScriptMigrationDone = true
+    }
+
+    const normalizedModelName = normalizeStoredModelSelection(config.modelName)
+    if (normalizedModelName !== config.modelName) {
+      config.modelName = normalizedModelName
+      migrationPatch.modelName = config.modelName
+    }
+
+    if (storedProviderSchemaVersion !== PROVIDER_SCHEMA_VERSION) {
+      if (config.apiMode && typeof config.apiMode === 'object') {
+        const nextItemName = normalizeStoredModelSelection(config.apiMode.itemName)
+        if (nextItemName !== config.apiMode.itemName) {
+          config.apiMode = {
+            ...config.apiMode,
+            itemName: nextItemName,
+            isCustom: false,
+          }
+          migrationPatch.apiMode = config.apiMode
         }
-      })
-      if (migratedCustomModesChanged) {
-        config.customApiModes = migratedCustomApiModes
-        migrationPatch.customApiModes = config.customApiModes
+      }
+
+      if (Array.isArray(config.customApiModes)) {
+        let migratedCustomModesChanged = false
+        const migratedCustomApiModes = config.customApiModes.map((apiMode) => {
+          if (!apiMode || typeof apiMode !== 'object') return apiMode
+          if (apiMode.groupName !== 'chatgptWebModelKeys') return apiMode
+          const nextItemName = normalizeStoredModelSelection(apiMode.itemName)
+          if (nextItemName === apiMode.itemName) return apiMode
+          migratedCustomModesChanged = true
+          return {
+            ...apiMode,
+            itemName: nextItemName,
+            isCustom: false,
+          }
+        })
+        if (migratedCustomModesChanged) {
+          config.customApiModes = migratedCustomApiModes
+          migrationPatch.customApiModes = config.customApiModes
+        }
       }
     }
-  }
 
-  const coercedSelection = coerceStoredEngineSelection(getSelectionString(config), config)
-  if (config.modelName !== coercedSelection || config.apiMode != null) {
-    config.modelName = coercedSelection
-    config.apiMode = null
-    migrationPatch.modelName = coercedSelection
-    migrationPatch.apiMode = null
-  }
+    const coercedSelection = coerceStoredEngineSelection(getSelectionString(config), config)
+    if (config.modelName !== coercedSelection || config.apiMode != null) {
+      config.modelName = coercedSelection
+      config.apiMode = null
+      migrationPatch.modelName = coercedSelection
+      migrationPatch.apiMode = null
+    }
 
-  const storedSiteAdapters = Array.isArray(options.siteAdapters)
-    ? options.siteAdapters
-    : config.siteAdapters
-  const newSiteAdapters = defaultConfig.siteAdapters.filter(
-    (key) => !storedSiteAdapters.includes(key),
-  )
-  if (newSiteAdapters.length > 0) {
-    config.siteAdapters = [...storedSiteAdapters, ...newSiteAdapters]
-    const storedActive = Array.isArray(options.activeSiteAdapters)
-      ? options.activeSiteAdapters
-      : config.activeSiteAdapters
-    const newActive = defaultConfig.activeSiteAdapters.filter((key) =>
-      newSiteAdapters.includes(key),
+    const storedSiteAdapters = Array.isArray(options.siteAdapters)
+      ? options.siteAdapters
+      : config.siteAdapters
+    const newSiteAdapters = defaultConfig.siteAdapters.filter(
+      (key) => !storedSiteAdapters.includes(key),
     )
-    config.activeSiteAdapters = Array.from(new Set([...storedActive, ...newActive]))
-    migrationPatch.siteAdapters = config.siteAdapters
-    migrationPatch.activeSiteAdapters = config.activeSiteAdapters
-  }
+    if (newSiteAdapters.length > 0) {
+      config.siteAdapters = [...storedSiteAdapters, ...newSiteAdapters]
+      const storedActive = Array.isArray(options.activeSiteAdapters)
+        ? options.activeSiteAdapters
+        : config.activeSiteAdapters
+      const newActive = defaultConfig.activeSiteAdapters.filter((key) =>
+        newSiteAdapters.includes(key),
+      )
+      config.activeSiteAdapters = Array.from(new Set([...storedActive, ...newActive]))
+      migrationPatch.siteAdapters = config.siteAdapters
+      migrationPatch.activeSiteAdapters = config.activeSiteAdapters
+    }
 
     if (Object.keys(migrationPatch).length > 0) {
       await Browser.storage.local.set(migrationPatch)
@@ -588,8 +586,12 @@ export const EXCLUDED_TRANSFER_KEYS = new Set([
 ])
 
 export async function clearOldAccessToken() {
-  const duration = Date.now() - (await getUserConfig()).tokenSavedOn
-  if (duration > TOKEN_DURATION) {
+  const config = await getUserConfig()
+  const duration = Date.now() - config.tokenSavedOn
+  if (
+    duration > TOKEN_DURATION ||
+    (config.accessToken && isChatgptAccessTokenExpired(config.accessToken))
+  ) {
     await setAccessToken('')
   }
 }

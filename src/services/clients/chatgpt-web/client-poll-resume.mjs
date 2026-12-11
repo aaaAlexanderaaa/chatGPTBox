@@ -1,4 +1,6 @@
 import { fetchSSE } from '../../../utils/fetch-sse.mjs'
+import { isChatgptAuthExpiredError } from '../../../utils/chatgpt-auth-token.mjs'
+import { getChatGptAccessToken } from '../../wrappers.mjs'
 import { buildChatgptWebPageHeaders } from './page-integrity.mjs'
 import { extractChatgptWebConversationResult } from './conversation-state.mjs'
 import {
@@ -96,6 +98,7 @@ export async function fetchConversationResultSnapshot({
   pageContext,
   pageFetch,
   signal,
+  pollAuth = null,
 }) {
   throwIfAborted(signal)
   const detailPath =
@@ -104,12 +107,53 @@ export async function fetchConversationResultSnapshot({
           session.conversationId,
         )}?num_turns=10&include_has_versions=true`
       : `/backend-api/conversation/${encodeURIComponent(session.conversationId)}`
-  const response = await pageFetch(`${config.customChatGptWebApiUrl}${detailPath}`, {
-    method: 'GET',
-    signal,
-    credentials: 'include',
-    headers: pageContext.baseHeaders,
-  })
+  const detailUrl = `${config.customChatGptWebApiUrl}${detailPath}`
+  const fetchWithBearerToken = (token) => {
+    const headers = new Headers(pageContext.baseHeaders)
+    headers.set('Authorization', `Bearer ${token}`)
+    if (config?.chatgptAccountId && !headers.has('ChatGPT-Account-ID')) {
+      headers.set('ChatGPT-Account-ID', config.chatgptAccountId)
+    }
+    return fetch(detailUrl, {
+      method: 'GET',
+      signal,
+      credentials: 'include',
+      headers: Object.fromEntries(headers),
+    })
+  }
+
+  let response
+  try {
+    response = pollAuth?.token
+      ? await fetchWithBearerToken(pollAuth.token)
+      : await pageFetch(detailUrl, {
+          method: 'GET',
+          signal,
+          credentials: 'include',
+          headers: pageContext.baseHeaders,
+        })
+  } catch (error) {
+    if (signal?.aborted || error?.name === 'AbortError') throw error
+    if (
+      !isChatgptAuthExpiredError(error) &&
+      !/account or session changed/i.test(error?.message || '')
+    ) {
+      throw error
+    }
+    const freshToken = await getChatGptAccessToken({ forceRefresh: true }).catch(() => '')
+    if (!freshToken) throw error
+    if (pollAuth) pollAuth.token = freshToken
+    response = await fetchWithBearerToken(freshToken)
+  }
+
+  if (response.status === 401) {
+    const previousToken = pollAuth?.token || ''
+    const freshToken = await getChatGptAccessToken({ forceRefresh: true }).catch(() => '')
+    if (freshToken && freshToken !== previousToken) {
+      if (pollAuth) pollAuth.token = freshToken
+      response = await fetchWithBearerToken(freshToken)
+    }
+  }
 
   if (!response.ok) {
     const errorText = await response.text().catch(() => '')
@@ -128,8 +172,7 @@ export async function fetchConversationResultSnapshot({
 
     const error = new Error(errorMessage)
     error.chatgptWebConversationFetchStatus = response.status
-    error.chatgptWebConversationFetchCode =
-      errorPayload?.detail?.code || errorPayload?.code || null
+    error.chatgptWebConversationFetchCode = errorPayload?.detail?.code || errorPayload?.code || null
     error.chatgptWebConversationFetchRaw = errorText || null
     throw error
   }
@@ -159,6 +202,7 @@ export async function pollConversationResult({
   let lastObservedSignature = ''
   let consecutiveFinalPolls = 0
   const requiredConsecutiveFinal = isExtendedThinkingRequest ? 2 : 1
+  const pollAuth = { token: '' }
 
   while (Date.now() - startedAt < conversationPollTimeoutMs) {
     attempts += 1
@@ -170,6 +214,7 @@ export async function pollConversationResult({
         pageContext,
         pageFetch,
         signal: controller.signal,
+        pollAuth,
       })
     } catch (error) {
       const isConversationNotFound =

@@ -18,6 +18,14 @@ export function createGeminiHistoryReader({
     if (!state.accountFingerprint)
       throw notSent('Check the Gemini account in Settings before reading history.')
 
+    async function waitReadTabComplete(tabId) {
+      const deadline = now() + 60000
+      while ((await browser.tabs.get(tabId)).status !== 'complete') {
+        if (now() >= deadline) throw notSent('Gemini history page did not finish loading.')
+        await delay(300)
+      }
+    }
+
     async function createReadTab() {
       const ownerId = uuid()
       const tab = await browser.tabs.create({
@@ -26,6 +34,7 @@ export function createGeminiHistoryReader({
       })
       if (!Number.isInteger(tab?.id))
         throw notSent('A dedicated Gemini history tab could not be created.')
+      await browser.tabs.update?.(tab.id, { autoDiscardable: false }).catch?.(() => {})
       tabRuntime.freshlyCreatedTabs.add(tab.id)
       const created = {
         tabId: tab.id,
@@ -37,25 +46,89 @@ export function createGeminiHistoryReader({
       await journal.mutate((value) => {
         value.readTab = created
       })
-      const deadline = now() + 60000
-      while ((await browser.tabs.get(tab.id)).status !== 'complete') {
-        if (now() >= deadline) throw notSent('Gemini history page did not finish loading.')
-        await delay(300)
-      }
+      await waitReadTabComplete(tab.id)
       return created
     }
 
+    async function reloadReadTabInPlace(tabEntry) {
+      if (typeof browser.tabs?.reload !== 'function') return false
+      if (typeof browser.tabs?.onUpdated?.addListener === 'function') {
+        const reloaded = await new Promise((resolve) => {
+          let settled = false
+          let sawLoading = false
+          let timer = null
+          const finish = (ok) => {
+            if (settled) return
+            settled = true
+            if (timer) clearTimeout(timer)
+            browser.tabs.onUpdated.removeListener(onUpdated)
+            browser.tabs.onRemoved?.removeListener?.(onRemoved)
+            resolve(ok)
+          }
+          const onUpdated = (updatedId, info) => {
+            if (updatedId !== tabEntry.tabId) return
+            if (info?.status === 'loading') sawLoading = true
+            if (info?.status === 'complete') finish(true)
+          }
+          const onRemoved = (removedId) => {
+            if (removedId !== tabEntry.tabId) return
+            finish(false)
+          }
+          timer = setTimeout(() => finish(sawLoading), 15000)
+          browser.tabs.onUpdated.addListener(onUpdated)
+          browser.tabs.onRemoved?.addListener?.(onRemoved)
+          Promise.resolve()
+            .then(() => browser.tabs.reload(tabEntry.tabId))
+            .catch(() => finish(false))
+        })
+        if (!reloaded) return false
+      } else {
+        try {
+          await browser.tabs.reload(tabEntry.tabId)
+        } catch {
+          return false
+        }
+        await waitReadTabComplete(tabEntry.tabId)
+      }
+      await browser.tabs.update?.(tabEntry.tabId, { autoDiscardable: false }).catch?.(() => {})
+      tabRuntime.freshlyCreatedTabs.add(tabEntry.tabId)
+      tabEntry.documentId = undefined
+      return true
+    }
+
     let entry
+    let reusedReadTab = false
     // A bounded read tab never navigates or refreshes a writer's document.
     for (const candidate of [state.readTab].filter(Boolean)) {
       const tab = await browser.tabs.get(candidate.tabId).catch(() => null)
       if (tab && isGeminiPage(tab.url)) {
         entry = { ...candidate, documentId: undefined }
+        reusedReadTab = true
+        await browser.tabs.update?.(tab.id, { autoDiscardable: false }).catch?.(() => {})
+        if (tab.discarded === true) {
+          await reloadReadTabInPlace(entry)
+          reusedReadTab = false
+        }
         break
       }
     }
     if (!entry) entry = await createReadTab()
-    const result = await tabRuntime.invokeHydrated(entry, action, query)
+    let result = await tabRuntime.invokeHydrated(
+      entry,
+      action,
+      query,
+      () => false,
+      reusedReadTab ? { deferAccountPause: true } : {},
+    )
+    const shouldRefreshReadTab =
+      reusedReadTab &&
+      !result.ok &&
+      (result.staleSessionCandidate === true ||
+        result.code === 'GEMINI_SIGN_IN_REQUIRED' ||
+        result.code === 'GEMINI_PAGE_REQUIRED')
+    if (shouldRefreshReadTab && (await reloadReadTabInPlace(entry))) {
+      result = await tabRuntime.invokeHydrated(entry, action, query)
+    }
     if (result.accountBlocked) await journal.pauseAccount(nativeError(result))
     if (!result.ok)
       throw new EngineError(

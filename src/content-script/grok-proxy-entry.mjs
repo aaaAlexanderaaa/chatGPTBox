@@ -6,20 +6,23 @@ function run() {
   if (window.__chatgptbox_grok_proxy_loaded) return
   window.__chatgptbox_grok_proxy_loaded = true
 
-  Browser.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  Browser.runtime.onMessage.addListener((message) => {
     if (!isGrokProxyMessage(message)) return undefined
     if (message.type === RuntimeMessage.GrokProxyRequest) {
       void handleGrokProxyMessage(message, { hostname: location.hostname })
-      return false
+      return Promise.resolve({ ok: true, accepted: true })
     }
-    void handleGrokProxyMessage(message, { hostname: location.hostname })
+    return handleGrokProxyMessage(message, { hostname: location.hostname })
       .then((result) =>
-        sendResponse(
-          result?.handled ? { ok: true, data: result.data } : { error: 'not implemented' },
-        ),
+        result?.handled ? { ok: true, data: result.data } : { ok: false, error: 'not implemented' },
       )
-      .catch((error) => sendResponse({ error: error?.message || String(error) }))
-    return true
+      .catch((error) => ({
+        ok: false,
+        error: error?.message || String(error),
+        ...(error?.code ? { errorCode: error.code } : {}),
+        ...(Number.isInteger(error?.status) ? { status: error.status } : {}),
+        ...(error?.dispatched === false ? { dispatched: false } : {}),
+      }))
   })
 }
 

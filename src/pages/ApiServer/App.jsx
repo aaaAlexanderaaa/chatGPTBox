@@ -77,6 +77,20 @@ function App() {
   // -----------------------------------------------------------------------
 
   useEffect(() => {
+    // Prevent Chromium/Brave Memory Saver from silently discarding the bridge tab.
+    if (
+      typeof Browser.tabs?.getCurrent === 'function' &&
+      typeof Browser.tabs?.update === 'function'
+    ) {
+      Browser.tabs
+        .getCurrent()
+        .then((tab) => {
+          if (Number.isInteger(tab?.id)) {
+            return Browser.tabs.update(tab.id, { autoDiscardable: false })
+          }
+        })
+        .catch(() => {})
+    }
     getUserConfig().then((config) => {
       const p = Number(config.apiServerPort) || 18080
       setPort(p)
@@ -748,7 +762,9 @@ function App() {
       <section className="api-server-status">
         <div className="status-row">
           <span className={`status-dot ${statusClass}`} />
-          <span className="status-text">{t(`bridgeStatus.${status}`, { defaultValue: status })}</span>
+          <span className="status-text">
+            {t(`bridgeStatus.${status}`, { defaultValue: status })}
+          </span>
           <span className="request-count">
             {t('{{count}} requests served', { count: requestCount })}
           </span>
@@ -909,7 +925,9 @@ function App() {
 
       <section className="api-server-usage">
         <details>
-          <summary style={{ cursor: 'pointer', fontWeight: 600 }}>{t('Usage & setup guide')}</summary>
+          <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
+            {t('Usage & setup guide')}
+          </summary>
           <ol style={{ marginTop: '10px' }}>
             <li>{t('Enable the API Server Bridge above or in Settings → Local API & MCP')}</li>
             <li>
@@ -922,8 +940,14 @@ function App() {
                 'Copy the separate API token into the API token field for health and conversation requests',
               )}
             </li>
-            <li>{t('In Settings → Local API & MCP, allow external API access for the engines you need.')}</li>
-            <li>{t('Keep this page open to connect the API server to the enabled web engines.')}</li>
+            <li>
+              {t(
+                'In Settings → Local API & MCP, allow external API access for the engines you need.',
+              )}
+            </li>
+            <li>
+              {t('Keep this page open to connect the API server to the enabled web engines.')}
+            </li>
             <li>{t('Sign in to the website of each web engine you want to use.')}</li>
             <li>
               {t('Send requests to')} <code>http://127.0.0.1:{port}/v1/chat/completions</code>
@@ -946,14 +970,15 @@ function App() {
             <div className="config-help">
               <p>
                 <strong>{t('Port')}:</strong>{' '}
-                {t('Change the port above or in Settings → Local API & MCP, or start the server with')}{' '}
+                {t(
+                  'Change the port above or in Settings → Local API & MCP, or start the server with',
+                )}{' '}
                 <code>--port &lt;number&gt;</code> /{' '}
                 <code>CHATGPT_GATEWAY_PORT=&lt;number&gt;</code>.
               </p>
               <p>
                 <strong>{t('Bridge Token')}:</strong> {t('Stored in')}{' '}
-                <code>~/.chatgptbox/gateway-bridge-token</code>;{' '}
-                {t('guards the bridge WebSocket.')}
+                <code>~/.chatgptbox/gateway-bridge-token</code>; {t('guards the bridge WebSocket.')}
               </p>
               <p>
                 <strong>{t('API Bearer Token')}:</strong> {t('Stored in')}{' '}
@@ -972,14 +997,24 @@ function App() {
       </section>
 
       <section className="api-server-conversations">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '8px' }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+            marginBottom: '8px',
+          }}
+        >
           <h3 style={{ margin: 0 }}>{t('API Diagnostics & Cache Tools')}</h3>
           <div style={{ display: 'flex', gap: '8px' }}>
             <button
               type="button"
               className="btn-secondary"
               onClick={() =>
-                void Browser.tabs.create({ url: Browser.runtime.getURL('options.html?tab=gateway') })
+                void Browser.tabs.create({
+                  url: Browser.runtime.getURL('options.html?tab=gateway'),
+                })
               }
             >
               {t('Gateway Settings')}
@@ -989,7 +1024,9 @@ function App() {
               className="btn-secondary"
               onClick={() =>
                 void Browser.tabs.create({
-                  url: Browser.runtime.getURL('options.html?tab=data&section=chatgpt-history-library'),
+                  url: Browser.runtime.getURL(
+                    'options.html?tab=data&section=chatgpt-history-library',
+                  ),
                 })
               }
             >

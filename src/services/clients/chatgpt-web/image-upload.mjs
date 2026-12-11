@@ -125,8 +125,15 @@ export async function uploadChatgptImages(
         supports_direct_azure_multipart: false,
       }),
     })
-    if (!response.ok)
-      throw new Error(`ChatGPT image upload could not start (HTTP ${response.status})`)
+    if (!response.ok) {
+      const error = new Error(`ChatGPT image upload could not start (HTTP ${response.status})`)
+      error.status = response.status
+      if (response.status === 401) {
+        error.code = 'CHATGPT_WEB_TOKEN_EXPIRED'
+        if (result.length === 0) error.chatgptWebNotDispatched = true
+      }
+      throw error
+    }
     const entry = await response.json()
     if (
       entry.status === 'error' ||
@@ -239,7 +246,15 @@ export async function uploadChatgptWebImages(payload = {}) {
 
 export async function requireChatgptProject(apiFetch, projectId) {
   const response = await apiFetch(`/gizmos/${normalizeChatgptProjectId(projectId)}`)
-  if (!response.ok) throw new Error(`ChatGPT project is unavailable (HTTP ${response.status})`)
+  if (!response.ok) {
+    const error = new Error(`ChatGPT project is unavailable (HTTP ${response.status})`)
+    error.status = response.status
+    if (response.status === 401) {
+      error.code = 'CHATGPT_WEB_TOKEN_EXPIRED'
+      error.chatgptWebNotDispatched = true
+    }
+    throw error
+  }
   const data = await response.json()
   const gizmo = data.gizmo || data.resource?.gizmo
   if (gizmo?.id !== projectId || gizmo.gizmo_type !== CHATGPT_PROJECT_GIZMO_TYPE)
@@ -256,7 +271,12 @@ export async function listChatgptWebProjects(payload = {}) {
     })
     if (payload.cursor) query.set('cursor', String(payload.cursor))
     const response = await apiFetch(`/gizmos/snorlax/sidebar?${query}`)
-    if (!response.ok) throw new Error(`Could not list ChatGPT projects (HTTP ${response.status})`)
+    if (!response.ok) {
+      const error = new Error(`Could not list ChatGPT projects (HTTP ${response.status})`)
+      error.status = response.status
+      if (response.status === 401) error.code = 'CHATGPT_WEB_TOKEN_EXPIRED'
+      throw error
+    }
     const data = await response.json()
     return {
       projects: (data.items || [])
