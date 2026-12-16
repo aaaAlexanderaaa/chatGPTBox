@@ -26,7 +26,7 @@ English &nbsp;&nbsp;|&nbsp;&nbsp; [中文](./README_CN.md)
 - All-site local privacy redaction: opt-in MV3 paste checking across configured AI sites, unified outbound prompt redaction with local Ollama fallback, and memory-only local placeholder display restore in Side Panel.
 - Site integrations for search engines and supported sites such as Google, GitHub, YouTube, Reddit, Stack Overflow, arXiv, Bilibili, and Zhihu.
 - Web engines: ChatGPT Web (default, no API key), Gemini Web, and Grok Web (experimental). Connect to a local agent with DeepSeek Harness, or configure OpenAI-compatible, Anthropic, Ollama, Completions, and Azure providers. TokenDance is the default provider row.
-- Local API Server Bridge, MCP server (`ask_chatgpt`, `ask_engine`, `get_engine_run`), macOS LaunchAgent installer (`npm run services`), and unified Drafts actions for ChatGPT and Gemini (`:c ` / `:g `).
+- Local API Server Bridge, MCP server (`ask_chatgpt`, `ask_gemini`, `ask_engine`, `get_engine_run`), macOS LaunchAgent installer (`npm run services`), and unified Drafts actions for ChatGPT and Gemini (`:c ` / `:g `).
 - Markdown rendering with code blocks, syntax highlighting, and KaTeX in the full build.
 
 ## Screenshots
@@ -193,7 +193,7 @@ Supported endpoints:
 - `GET /status`, `GET /health`
 - ChatGPT and Grok compatibility endpoints (`/chatgpt/conversations*`, `/grok/conversations*`)
 
-For MCP clients, run `npm run mcp-server` after starting the API server (or install both as macOS login services with `npm run services -- install`), and configure the Streamable HTTP endpoint `http://127.0.0.1:18081/mcp` with the bearer token in `~/.chatgptbox/mcp-token`. The MCP server exposes `ask_chatgpt`, `ask_engine`, and `get_engine_run`; it waits for the final answer without resending uncertain writes. See [`docs/mcp-server.md`](./docs/mcp-server.md).
+For MCP clients, run `npm run mcp-server` after starting the API server (or install both as macOS login services with `npm run services -- install`), and configure the Streamable HTTP endpoint `http://127.0.0.1:18081/mcp` with the bearer token in `~/.chatgptbox/mcp-token`. The MCP server exposes `ask_chatgpt`, `ask_gemini`, `ask_engine`, and `get_engine_run`; it waits for the final answer without resending uncertain writes. See [`docs/mcp-server.md`](./docs/mcp-server.md).
 
 Gateway configuration:
 

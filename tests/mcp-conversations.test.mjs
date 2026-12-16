@@ -27,4 +27,22 @@ describe('MCP turn concurrency limiter', () => {
     releases.slice(1).forEach((release) => release('done'))
     await Promise.all([...active.slice(1), next])
   })
+
+  it('supports engine-scoped labels on concurrency limiters', async () => {
+    const withGeminiSlot = createTurnCallLimiter(3, 'Gemini')
+    const releases = []
+    const send = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          releases.push(resolve)
+        }),
+    )
+    const active = Array.from({ length: 3 }, () => withGeminiSlot(send))
+    await expect(withGeminiSlot(send)).rejects.toMatchObject({
+      code: 'concurrency_limit',
+      message: expect.stringContaining('at most 3 concurrent Gemini turns'),
+    })
+    releases.forEach((release) => release('done'))
+    await Promise.all(active)
+  })
 })

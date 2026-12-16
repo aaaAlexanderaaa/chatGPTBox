@@ -532,8 +532,9 @@ upload, history or conversation API runs for this request. Standard messages
 are formatted into one text prompt for a new independent completion. There is
 no history replay through this legacy completions route. Native history and
 explicit append use the common `/engines/geminiweb/conversations*` and run
-interfaces. The generic MCP `ask_engine` tool selects Gemini using the same
-external engine toggle. Common Drafts actions route Gemini notes through these
+interfaces. Both the MCP `ask_gemini` alias and generic `ask_engine` tool select
+Gemini using the same external engine toggle. Common Drafts actions route Gemini
+notes through these
 interfaces and ChatGPT notes through their retained ChatGPT compatibility
 endpoints. Their prefix and engine-binding behavior is described above.
 

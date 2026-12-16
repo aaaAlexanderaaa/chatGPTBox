@@ -4,7 +4,7 @@ status: current
 authority: normative
 implementation: implemented
 verification_status: partial
-last_reconciled: 2026-12-10
+last_reconciled: 2026-12-15
 ---
 
 # Gemini Web
@@ -223,10 +223,10 @@ and common runs, with exact readonly recovery of recorded server turns. Drafts'
 common actions (with the `:g` prefix) consume those interfaces.
 
 The [engine contract](engine-contract.md) exposes verified native-head append
-through the common run interface. `ask_engine(engine_id="geminiweb", query=...)`
-uses that same engine after enabling `Allow external API access` in
-`Settings → Local API & MCP`. API, MCP, and Drafts share that single
-per-engine toggle.
+through the common run interface. Both `ask_gemini(query=...)` and
+`ask_engine(engine_id="geminiweb", query=...)` use that same engine after
+enabling `Allow external API access` in `Settings → Local API & MCP`. API, MCP,
+and Drafts share that single per-engine toggle.
 
 Unit tests cover wire parsing (`StreamGenerate`, `processSession`, `MaZiqc`,
 `hNvQHb`), CDP driver flows, DOM fallback, serialization self-containment, and

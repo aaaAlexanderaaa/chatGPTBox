@@ -71,18 +71,20 @@ const maxWaitMs = Math.min(
 )
 const pollMs = Math.max(10, positiveNumber(process.env.CHATGPT_MCP_POLL_MS, 10_000))
 const MAX_CONCURRENT_TURNS = 4
+const MAX_CONCURRENT_GEMINI_TURNS = 3
 const withTurnSlot = createTurnCallLimiter(MAX_CONCURRENT_TURNS)
+const withGeminiTurnSlot = createTurnCallLimiter(MAX_CONCURRENT_GEMINI_TURNS, 'Gemini')
 const serverInstructions = [
   'This HTTP MCP connects to the user’s local ChatGPTBox gateway.',
-  'ask_chatgpt starts a new, stateless ChatGPT Web conversation in the cloud; ask_engine starts a new, stateless conversation on an explicitly authorized engine; get_engine_run reads or recovers an existing run without creating a conversation.',
+  'ask_chatgpt starts a new, stateless ChatGPT Web conversation in the cloud; ask_gemini starts a new, stateless Gemini Web conversation in the cloud; ask_engine starts a new, stateless conversation on an explicitly authorized engine; get_engine_run reads or recovers an existing run without creating a conversation.',
   'Remote engines are isolated from your local environment, repository, terminal, tools, and previous calls. Put all required problem context, facts, constraints, code excerpts, and prior findings directly in query (file paths or earlier-turn references do not supply contents).',
-  'Treat ChatGPT as a peer researcher: keep each call focused on one clear, self-contained natural-language question, preserve the account’s existing model/thinking/memory settings, and let it decide how to investigate and answer. For complex research, design trade-offs, or independent reviews, you are encouraged to make multiple sequential or parallel calls using distinct angles, blind framings without author bias, or separate sub-questions to surface complementary insights and counter-examples (up to 4 active calls total across ask_chatgpt and ask_engine; no server-side queuing, so wait for an active slot before sending more). Do not send trivial test probes or connectivity checks.',
-  'For ask_chatgpt only, the server appends a short text-response instruction requesting inline text and reference links without downloadable files or generated images. All MCP tools return Markdown text by default, converting native HTML/GenUI blocks to Markdown when present.',
+  'Treat ChatGPT and Gemini as independent peer researchers: keep each call focused on one clear, self-contained natural-language question, preserve the account’s existing model/thinking/memory settings, and let the engine decide how to investigate and answer. For complex research, design trade-offs, or independent reviews, you are encouraged to make multiple sequential or parallel calls using distinct angles, blind framings without author bias, or separate sub-questions to surface complementary insights and counter-examples (up to 4 active calls total across ask_chatgpt, ask_gemini, and ask_engine, with at most 3 concurrent Gemini calls; no server-side queuing, so wait for an active slot before sending more). Do not send trivial test probes or connectivity checks.',
+  'For ask_chatgpt and ask_gemini, the server appends a short text-response instruction requesting inline text and reference links without downloadable files or generated images. All MCP tools return Markdown text by default, converting native HTML/GenUI blocks to Markdown when present.',
 ].join(' ')
-const chatgptTextResponseInstruction =
+const textResponseInstruction =
   '\n\n请直接以文本回答；如有参考链接，请附上链接。请不要创建需要下载的文件或图片。'
 const turnLimitDescription =
-  'Supports up to 4 concurrent calls across ask_chatgpt and ask_engine; requests above 4 fail immediately with concurrency_limit rather than queuing.'
+  'Supports up to 4 concurrent calls across ask_chatgpt, ask_gemini, and ask_engine (at most 3 concurrent Gemini calls); requests above the limit fail immediately with concurrency_limit rather than queuing.'
 
 const input = {
   query: z
@@ -93,15 +95,18 @@ const input = {
       'One self-contained natural-language question with all required context, facts, constraints, and code excerpts included inline. Each call starts a new, isolated conversation with no access to local files or previous calls.',
     ),
 }
-const result = (run, legacy = false) => {
+const result = (run, flat = false) => {
   const projected = projectEngineRun(run, 'markdown')
   return {
     content: [{ type: 'text', text: projected.result.content }],
-    structuredContent: legacy
+    structuredContent: flat
       ? {
           conversation_id: projected.result.metadata?.conversationId ?? null,
           message_id: projected.result.metadata?.messageId || projected.runId,
           thought_duration_seconds: projected.result.metadata?.thoughtDurationSec ?? null,
+          ...(projected.result.metadata?.responseTimestamp
+            ? { response_timestamp: projected.result.metadata.responseTimestamp }
+            : {}),
           status: 'completed',
           text: projected.result.content,
           run_id: projected.runId,
@@ -133,17 +138,24 @@ const failure = (error, ack) => ({
     },
   ],
 })
-async function runTurn(ctx, engineId, args, legacy = false) {
+async function runTurn(
+  ctx,
+  engineId,
+  args,
+  { appendTextInstruction = false, chatgptHistory = false, flatStructured = false } = {},
+) {
   let ack
+  const runWithSlot = (fn) =>
+    engineId === 'geminiweb' ? withGeminiTurnSlot(() => withTurnSlot(fn)) : withTurnSlot(fn)
   try {
-    return await withTurnSlot(async () => {
+    return await runWithSlot(async () => {
       ack = await gateway.start(
         engineId,
         {
-          prompt: legacy ? args.query + chatgptTextResponseInstruction : args.query,
+          prompt: appendTextInstruction ? args.query + textResponseInstruction : args.query,
           modelId: args.model_id,
           ...(args.thinking_effort ? { parameters: { thinkingEffort: args.thinking_effort } } : {}),
-          ...(legacy ? { extensions: { chatgptweb: { historyDisabled: false } } } : {}),
+          ...(chatgptHistory ? { extensions: { chatgptweb: { historyDisabled: false } } } : {}),
         },
         ctx.mcpReq.signal,
       )
@@ -162,7 +174,7 @@ async function runTurn(ctx, engineId, args, legacy = false) {
               })
           : undefined,
       })
-      return result(run, legacy)
+      return result(run, flatStructured)
     })
   } catch (error) {
     return failure(error, ack)
@@ -181,7 +193,24 @@ const handler = createMcpHandler(
         description: `Ask the user's configured ChatGPT Web in a new, isolated conversation and return its final text answer (using the account's existing model, thinking, and memory settings). Use when ChatGPT's judgment helps—not for keyword search or connectivity tests. Multiple sequential or parallel calls with distinct angles or blind framings are encouraged for complex research and reviews. Structured output includes thinking duration when reported. ${turnLimitDescription}`,
         inputSchema: z.object(input).strict(),
       },
-      (args, ctx) => runTurn(ctx, 'chatgptweb', args, true),
+      (args, ctx) =>
+        runTurn(ctx, 'chatgptweb', args, {
+          appendTextInstruction: true,
+          chatgptHistory: true,
+          flatStructured: true,
+        }),
+    )
+    server.registerTool(
+      'ask_gemini',
+      {
+        description: `Ask the user's configured Gemini Web in a new, isolated conversation and return its final text answer (using the account's existing Gemini model and thinking settings). Use as an independent parallel peer researcher—not for keyword search or connectivity tests. Multiple sequential or parallel calls with distinct angles or blind framings are encouraged for complex research and reviews. Supports up to 3 concurrent Gemini calls (within the 4-call server limit across ask_chatgpt, ask_gemini, and ask_engine); requests above the limit fail immediately with concurrency_limit rather than queuing.`,
+        inputSchema: z.object(input).strict(),
+      },
+      (args, ctx) =>
+        runTurn(ctx, 'geminiweb', args, {
+          appendTextInstruction: true,
+          flatStructured: true,
+        }),
     )
     server.registerTool(
       'ask_engine',

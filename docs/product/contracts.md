@@ -114,7 +114,7 @@ DeepSeek Harness 的执行、权限、会话和工具由本机引擎拥有。扩
 客户端对等仍需真实环境验收，不因旧阶段标有勾选就视为通过。
 
 这不恢复已删除的扩展内 Assistant / ZIP Skills / HTTP MCP 运行时。
-本地 MCP 服务对外暴露 `ask_chatgpt`、`ask_engine` 和 `get_engine_run`，DeepSeek Harness 的 skills 属于外部
+本地 MCP 服务对外暴露 `ask_chatgpt`、`ask_gemini`、`ask_engine` 和 `get_engine_run`，DeepSeek Harness 的 skills 属于外部
 引擎，页面功能是可保存的浏览器做法，三者不是同一个系统。
 
 ## 数据与验证

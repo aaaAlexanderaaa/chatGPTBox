@@ -4,7 +4,7 @@ status: current
 authority: normative
 implementation: implemented
 verification_status: partial
-last_reconciled: 2026-12-03
+last_reconciled: 2026-12-15
 ---
 
 # ChatGPTBox MCP Server
@@ -12,9 +12,10 @@ last_reconciled: 2026-12-03
 The MCP server is a separate Streamable HTTP service, normally at
 `http://127.0.0.1:18081/mcp`. It uses the same
 [engine operations](engine-contract.md) as API and extension clients.
-`ask_chatgpt(query)` remains the compatible isolated ChatGPT alias; `ask_engine`
-and `get_engine_run` add generic generation and observation without another
-provider-specific waiter.
+`ask_chatgpt(query)` and `ask_gemini(query)` provide isolated query-only aliases
+for ChatGPT Web and Gemini Web using each account's configured defaults;
+`ask_engine` and `get_engine_run` add generic generation and observation without
+another provider-specific waiter.
 
 ## Start
 
@@ -64,8 +65,13 @@ browser bridge is ready; service status and engine readiness are separate.
 - `ask_chatgpt({query})` retains its strict query-only schema, account defaults,
   context-isolation instructions and old final text/structured fields. It adds
   `run_id`, `engine_id` and result format for observation.
+- `ask_gemini({query})` provides the parallel query-only Gemini Web alias,
+  using the account's configured Gemini model and thinking effort, appending the
+  same text-response instruction, and returning normalized Markdown with flat
+  `structuredContent` (`run_id`, `engine_id`, `conversation_id`, `message_id`,
+  `format`, `status`, `text`, and `response_timestamp` when reported).
 
-All three MCP tools return Markdown by default: the gateway projects `safe-html`
+All four MCP tools return Markdown by default: the gateway projects `safe-html`
 and GenUI answers to Markdown unless a caller explicitly opts into `safe-html`,
 and the MCP server applies the same conversion as a safeguard so `content` and
 `structuredContent` remain Markdown (`format: "markdown"`) across ChatGPT Web,
@@ -136,15 +142,15 @@ synthetic connectivity tests. The HTTP MCP accepts the question text only;
 paths and file references do not attach or read local files, and earlier results
 are not automatically included.
 
-`ask_chatgpt` accepts only `query`. The server automatically appends this response preference to the question: "请直接以文本回答；如有参考链接，请附上链接。请不要创建需要下载的文件或图片。" Its ordinary text result contains only the final answer; `structuredContent` also contains the conversation and message IDs and `thought_duration_seconds` for diagnostics. The duration sums ChatGPT Web's reported `finished_duration_sec` values for the turn. It is `null` if ChatGPT does not report a duration; it is never inferred from the MCP call's elapsed time. The MCP server does not expose native conversation listing, continuation, or arbitrary native-turn lookup. `get_engine_run` observes only runs owned by its credential. The server generates an internal idempotency key for each dispatch; an ambiguous dispatch is reported as an error, not automatically resent.
+`ask_chatgpt` and `ask_gemini` accept only `query`. For both tools, the server automatically appends this response preference to the question: "请直接以文本回答；如有参考链接，请附上链接。请不要创建需要下载的文件或图片。" Their ordinary text result contains only the final answer; `structuredContent` also contains the conversation and message IDs, `run_id`, `engine_id`, `format`, `thought_duration_seconds` (`null` when unreported, including on Gemini), and `response_timestamp` when Gemini reports a valid native timestamp. For ChatGPT Web, `thought_duration_seconds` sums reported `finished_duration_sec` values for the turn and is never inferred from the MCP call's elapsed time. The MCP server does not expose native conversation listing, continuation, or arbitrary native-turn lookup. `get_engine_run` observes only runs owned by its credential. The server generates an internal idempotency key for each dispatch; an ambiguous dispatch is reported as an error, not automatically resent.
 
-The server permits **four active generation calls across `ask_chatgpt` and `ask_engine`** (multiple sequential or parallel calls with distinct angles or blind framings are encouraged within this limit for complex research and independent reviews). A fifth call returns a `concurrency_limit` error before sending a message to an engine rather than queuing. Wait for an active call to finish before retrying.
+The server permits **four active generation calls across `ask_chatgpt`, `ask_gemini`, and `ask_engine`**, with **at most three concurrent Gemini calls** (matching the Gemini Web adapter's 3-slot account limit; multiple sequential or parallel calls with distinct angles or blind framings are encouraged within these limits for complex research and independent reviews). Requests above either limit return a `concurrency_limit` error before sending a message to an engine rather than queuing. Wait for an active call to finish before retrying.
 
 ### Updating the advertised description
 
 [`scripts/mcp-server.mjs`](../scripts/mcp-server.mjs) owns the shared
 initialization instructions (`serverInstructions`), concise tool descriptions
-(`ask_chatgpt`, `ask_engine`, `get_engine_run`), and the `query` schema
+(`ask_chatgpt`, `ask_gemini`, `ask_engine`, `get_engine_run`), and the `query` schema
 description. Shared isolation and self-contained question rules live once in
 `serverInstructions`, while tool descriptions stay concise and specific to each
 tool's parameters. Verify changes through MCP `initialize` and `tools/list`

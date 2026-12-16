@@ -79,6 +79,7 @@ describe('MCP HTTP conversation flow', () => {
     let bridgeFailures = 0
     let refuseStatusReads = false
     let runResultOverride = null
+    let lastEngineId = 'chatgptweb'
     const createdBodies = []
     const gateway = http.createServer(async (req, res) => {
       if (req.headers.authorization !== 'Bearer gateway-test-token') {
@@ -86,12 +87,15 @@ describe('MCP HTTP conversation flow', () => {
         return
       }
       res.setHeader('Content-Type', 'application/json')
-      if (req.method === 'POST' && /^\/engines\/[^/]+\/runs$/.test(req.url)) {
+      const engineMatch = req.method === 'POST' && /^\/engines\/([^/]+)\/runs$/.exec(req.url)
+      if (engineMatch) {
         creates++
         expect(req.headers['idempotency-key']).toBeTruthy()
         const chunks = []
         for await (const chunk of req) chunks.push(chunk)
-        createdBodies.push(JSON.parse(Buffer.concat(chunks).toString()))
+        const parsedBody = JSON.parse(Buffer.concat(chunks).toString())
+        lastEngineId = decodeURIComponent(engineMatch[1])
+        createdBodies.push(parsedBody)
         res.writeHead(202).end(JSON.stringify({ runId: 'run-1' }))
       } else if (req.url === '/runs/run-1' || req.url === '/runs/run-1/recover') {
         statusReads++
@@ -117,7 +121,7 @@ describe('MCP HTTP conversation flow', () => {
         if (recovering) recoveryReads++
         const run = {
           contractVersion: 1,
-          engineId: 'chatgptweb',
+          engineId: lastEngineId,
           runId: 'run-1',
           phase: statusReads >= 3 && !holdTurns ? 'settled' : 'running',
           outcome: statusReads >= 3 && !holdTurns ? 'completed' : null,
@@ -197,6 +201,8 @@ describe('MCP HTTP conversation flow', () => {
       ?.slice('data: '.length)
     const instructions = JSON.parse(initializedEvent).result.instructions
     expect(instructions).toContain('peer researcher')
+    expect(instructions).toContain('ask_gemini')
+    expect(instructions).toContain('at most 3 concurrent Gemini calls')
     expect(instructions).toContain('existing model/thinking/memory settings')
     expect(instructions).toContain('HTTP MCP')
     expect(instructions).toContain('isolated')
@@ -213,13 +219,17 @@ describe('MCP HTTP conversation flow', () => {
     const listedTools = JSON.parse(listedEvent).result.tools
     expect(listedTools.map((tool) => tool.name)).toEqual([
       'ask_chatgpt',
+      'ask_gemini',
       'ask_engine',
       'get_engine_run',
     ])
     expect(listedTools[0].description).toContain('not for keyword search or connectivity tests')
     expect(Object.keys(listedTools[0].inputSchema.properties)).toEqual(['query'])
     expect(listedTools[0].inputSchema.additionalProperties).toBe(false)
-    expect(Object.keys(listedTools[1].inputSchema.properties)).toEqual([
+    expect(listedTools[1].description).toContain('3 concurrent Gemini calls')
+    expect(Object.keys(listedTools[1].inputSchema.properties)).toEqual(['query'])
+    expect(listedTools[1].inputSchema.additionalProperties).toBe(false)
+    expect(Object.keys(listedTools[2].inputSchema.properties)).toEqual([
       'engine_id',
       'query',
       'model_id',
@@ -228,7 +238,12 @@ describe('MCP HTTP conversation flow', () => {
     const queryDescription = listedTools[0].inputSchema.properties.query.description
     expect(queryDescription).toContain('self-contained natural-language question')
     expect(queryDescription).not.toContain('ChatGPT is fully isolated')
-    for (const guidance of [instructions, listedTools[0].description, queryDescription]) {
+    for (const guidance of [
+      instructions,
+      listedTools[0].description,
+      listedTools[1].description,
+      queryDescription,
+    ]) {
       expect(guidance).not.toMatch(/Cursor|--describe|@(?:file|path)/i)
     }
     const modelOverride = await fetch(url, {
@@ -431,5 +446,76 @@ describe('MCP HTTP conversation flow', () => {
       format: 'markdown',
       content: 'Gemini **markdown** output\n\n- One\n- Two',
     })
+
+    // First-class ask_gemini tool: query-only schema, text-response instruction, no ChatGPT extensions,
+    // normalized Markdown output, and 3-concurrent Gemini cap within the 4-call server limit.
+    const geminiOverride = await callTool(14, 'ask_gemini', {
+      query: 'Check schema',
+      model_id: 'gemini-4-hydrogen',
+    })
+    expect(geminiOverride.isError).toBe(true)
+
+    runResultOverride = {
+      version: 1,
+      format: 'safe-html',
+      content: '<p>Gemini <strong>peer</strong> answer</p>',
+      metadata: {
+        conversationId: 'c_gemini_2',
+        messageId: 'r_gemini_2',
+        thoughtDurationSec: null,
+        responseTimestamp: '2026-12-15T21:00:00.000Z',
+      },
+    }
+    const geminiRes = await callTool(15, 'ask_gemini', { query: 'Compare approaches' })
+    expect(geminiRes.isError).not.toBe(true)
+    expect(geminiRes.content[0].text).toBe('Gemini **peer** answer')
+    expect(geminiRes.structuredContent).toEqual({
+      conversation_id: 'c_gemini_2',
+      message_id: 'r_gemini_2',
+      thought_duration_seconds: null,
+      response_timestamp: '2026-12-15T21:00:00.000Z',
+      status: 'completed',
+      text: 'Gemini **peer** answer',
+      run_id: 'run-1',
+      engine_id: 'geminiweb',
+      format: 'markdown',
+    })
+    expect(createdBodies.at(-1)).toEqual({
+      contractVersion: 1,
+      engineId: 'geminiweb',
+      operation: 'generation.start',
+      input: {
+        prompt:
+          'Compare approaches\n\n请直接以文本回答；如有参考链接，请附上链接。请不要创建需要下载的文件或图片。',
+      },
+    })
+
+    const createsBeforeGeminiBatch = creates
+    holdTurns = true
+    const activeGeminiCalls = Array.from({ length: 3 }, (_, index) =>
+      callTool(16 + index, 'ask_gemini', { query: `Gemini topic ${index}` }),
+    )
+    await vi.waitFor(() => expect(creates).toBe(createsBeforeGeminiBatch + 3))
+    const fourthGemini = await callTool(19, 'ask_gemini', { query: 'Fourth Gemini topic' })
+    expect(fourthGemini.isError).toBe(true)
+    expect(JSON.parse(fourthGemini.content[0].text)).toMatchObject({
+      code: 'concurrency_limit',
+      error: expect.stringContaining('at most 3 concurrent Gemini turns'),
+    })
+    expect(creates).toBe(createsBeforeGeminiBatch + 3)
+
+    // A 4th concurrent call on ChatGPT still fits in the 4-call server total while 3 Gemini calls are active.
+    const fourthSlotChatgpt = callTool(20, 'ask_chatgpt', { query: 'Fourth total slot on ChatGPT' })
+    await vi.waitFor(() => expect(creates).toBe(createsBeforeGeminiBatch + 4))
+    const fifthTotal = await callTool(21, 'ask_chatgpt', { query: 'Fifth total call' })
+    expect(fifthTotal.isError).toBe(true)
+    expect(JSON.parse(fifthTotal.content[0].text)).toMatchObject({
+      code: 'concurrency_limit',
+      error: expect.stringContaining('at most 4 concurrent turns'),
+    })
+
+    holdTurns = false
+    const settledBatch = await Promise.all([...activeGeminiCalls, fourthSlotChatgpt])
+    settledBatch.forEach((item) => expect(item.structuredContent?.status).toBe('completed'))
   }, 30_000)
 })

@@ -26,7 +26,7 @@
 - 全站本地隐私脱敏：支持为多个 AI 网站开启 MV3 本地粘贴脱敏，在所有入口统一执行外发提示词脱敏（支持敏感时自动切换本地 Ollama），并在侧边栏提供仅存内存的非密钥占位符本地还原显示。
 - 网站集成支持搜索引擎和各类网站，包括 Google、GitHub、YouTube、Reddit、Stack Overflow、arXiv、Bilibili 和知乎。
 - Web 引擎：ChatGPT Web（默认，无需 API Key）、Gemini Web 和 Grok Web（实验性）。通过 DeepSeek Harness 连接本机 agent，或配置 OpenAI 兼容、Anthropic、Ollama、Completions 和 Azure 提供商；默认提供商为 TokenDance。
-- 本地 API 服务桥接、MCP 服务（`ask_chatgpt`、`ask_engine`、`get_engine_run`）、macOS 登录自启管理（`npm run services`），以及统一支持 ChatGPT 和 Gemini（`:c ` / `:g ` 前缀）的 Drafts 动作。
+- 本地 API 服务桥接、MCP 服务（`ask_chatgpt`、`ask_gemini`、`ask_engine`、`get_engine_run`）、macOS 登录自启管理（`npm run services`），以及统一支持 ChatGPT 和 Gemini（`:c ` / `:g ` 前缀）的 Drafts 动作。
 - Markdown 渲染支持代码块、语法高亮和 KaTeX。
 
 ## 截图
@@ -190,7 +190,7 @@ chrome.tabs.create({ url: chrome.runtime.getURL('ApiServer.html') })
 - `GET /status`、`GET /health`
 - ChatGPT 与 Grok 兼容端点（`/chatgpt/conversations*`、`/grok/conversations*`）
 
-MCP 客户端还需启动 `npm run mcp-server`（或用 `npm run services -- install` 安装 macOS 登录自启服务），使用 Streamable HTTP 地址 `http://127.0.0.1:18081/mcp` 和 `~/.chatgptbox/mcp-token` 中的 Bearer token。MCP 服务暴露 `ask_chatgpt`、`ask_engine` 和 `get_engine_run`，等待最终答案且不重发不确定的写请求。详见 [`docs/mcp-server.md`](./docs/mcp-server.md)。
+MCP 客户端还需启动 `npm run mcp-server`（或用 `npm run services -- install` 安装 macOS 登录自启服务），使用 Streamable HTTP 地址 `http://127.0.0.1:18081/mcp` 和 `~/.chatgptbox/mcp-token` 中的 Bearer token。MCP 服务暴露 `ask_chatgpt`、`ask_gemini`、`ask_engine` 和 `get_engine_run`，等待最终答案且不重发不确定的写请求。详见 [`docs/mcp-server.md`](./docs/mcp-server.md)。
 
 网关配置：
 
