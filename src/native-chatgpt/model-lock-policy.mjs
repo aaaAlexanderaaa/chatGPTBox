@@ -2,7 +2,11 @@ import {
   CHATGPT_WEB_DEFAULT_MODEL_SLUG,
   CHATGPT_WEB_DEFAULT_THINKING_EFFORT,
 } from '../config/limits.mjs'
-import { CHATGPT_WEB_CHAT_SLUGS, CHATGPT_WEB_MODEL_LABELS } from '../config/chatgpt-web-models.mjs'
+import {
+  CHATGPT_WEB_CHAT_SLUGS,
+  CHATGPT_WEB_MODEL_LABELS,
+  CHATGPT_WEB_WORK_SLUGS,
+} from '../config/chatgpt-web-models.mjs'
 import {
   nativeChatgptConfig,
   normalizeNativeModelLockEffort,
@@ -153,6 +157,7 @@ export function listSelectableChatgptModels(config = {}, catalogMeta = null) {
     ? config.chatgptWebAccountModels.map(normalizeNativeModelLockSlug).filter(Boolean)
     : []
   const fallbackChatSlugs = CHATGPT_WEB_CHAT_SLUGS.map(normalizeNativeModelLockSlug).filter(Boolean)
+  const fallbackWorkSlugs = CHATGPT_WEB_WORK_SLUGS.map(normalizeNativeModelLockSlug).filter(Boolean)
   const effective = resolveEffectiveModelLock(config, catalogMeta)
   const ordered = []
   const seen = new Set()
@@ -176,6 +181,7 @@ export function listSelectableChatgptModels(config = {}, catalogMeta = null) {
     }
   } else {
     for (const slug of fallbackChatSlugs) add(slug, 'chat')
+    for (const slug of fallbackWorkSlugs) add(slug, 'work')
   }
   if (effective.modelSlug && !seen.has(effective.modelSlug)) {
     add(effective.modelSlug, isChatgptWebWorkModelSlug(effective.modelSlug) ? 'work' : 'chat')
@@ -219,8 +225,8 @@ export function parseModelIdentity(textOrSlug) {
   else if (hasPro) lane = 'pro'
   else if (hasThinking) lane = 'thinking'
   else if (hasInstant) lane = 'instant'
-  const workSubmodel = hasWork ? raw.match(/\b(astra|sol|luna|terra)\b/)?.[1] || '' : ''
-  return { family: 'gpt', major, minor, lane, workSubmodel }
+  const submodel = raw.match(/\b(astra|sol|luna|terra)\b/)?.[1] || ''
+  return { family: 'gpt', major, minor, lane, submodel, workSubmodel: submodel }
 }
 
 export function extractModelLabelFromTrigger(ariaLabel, textContent) {
@@ -240,7 +246,7 @@ export function matchesModelLabel(observedText, targetSlug, catalogMeta = null) 
   if (!normalizedSlug || !observed) return 'none'
 
   if (normalizedSlug === 'auto' || normalizedSlug === 'latest') {
-    return observed === 'latest' || observed === 'auto' ? 'exact' : 'none'
+    return observed === 'latest' || observed === 'auto' || observed === 'default' ? 'exact' : 'none'
   }
 
   if (observed === normalizedSlug || observed.includes(normalizedSlug)) return 'exact'
@@ -255,15 +261,19 @@ export function matchesModelLabel(observedText, targetSlug, catalogMeta = null) 
     ) {
       return 'none'
     }
+    if (targetIdentity.submodel !== observedIdentity.submodel) {
+      return 'none'
+    }
     if (targetIdentity.lane === observedIdentity.lane) {
-      if (
-        targetIdentity.lane === 'work' &&
-        targetIdentity.workSubmodel &&
-        observedIdentity.workSubmodel &&
-        targetIdentity.workSubmodel !== observedIdentity.workSubmodel
-      ) {
-        return 'none'
-      }
+      return 'exact'
+    }
+    // ChatGPT's merged 2026 picker lists named Work models without the "Work" suffix
+    // (e.g. "GPT-6.3 Astra" / "6.3 Astra" for `gpt-6.3-astra-wm`, "GPT-6.2 Sol" for `gpt-6.2-sol-wm`).
+    if (
+      targetIdentity.lane === 'work' &&
+      targetIdentity.submodel &&
+      (observedIdentity.lane === 'auto' || observedIdentity.lane === 'thinking')
+    ) {
       return 'exact'
     }
     // A header sometimes displays only the version ("ChatGPT 6") while the thinking pill
@@ -292,7 +302,7 @@ export function matchesModelFamilyLabel(observedText, targetSlug) {
   const observed = normalizeSearchText(observedText)
   if (!normalizedSlug || !observed) return false
   if (normalizedSlug === 'auto' || normalizedSlug === 'latest') {
-    return observed === 'latest' || observed === 'auto'
+    return observed === 'latest' || observed === 'auto' || observed === 'default'
   }
   const targetIdentity = parseModelIdentity(normalizedSlug)
   const observedIdentity = parseModelIdentity(observed)
@@ -303,19 +313,18 @@ export function matchesModelFamilyLabel(observedText, targetSlug) {
   ) {
     return false
   }
+  if (targetIdentity.submodel !== observedIdentity.submodel) {
+    return false
+  }
   if (observedIdentity.lane === targetIdentity.lane) {
-    if (
-      targetIdentity.lane === 'work' &&
-      targetIdentity.workSubmodel &&
-      observedIdentity.workSubmodel &&
-      targetIdentity.workSubmodel !== observedIdentity.workSubmodel
-    ) {
-      return false
-    }
     return true
   }
-  // ChatGPT's unified composer picker lists base model families ("GPT-6", "GPT-6.2", "GPT-5.6")
-  // and delegates Instant / Thinking / Pro lanes to the Power slider inside the same popover.
+  // ChatGPT's merged 2026 composer picker lists named model families ("GPT-6.3 Astra",
+  // "GPT-6.2 Sol", "GPT-6.1 Terra", "GPT-6 Luna") without a "Work" suffix alongside
+  // base families ("GPT-6", "GPT-6.2"), delegating effort stops to the Power slider.
+  if (targetIdentity.lane === 'work' && targetIdentity.submodel) {
+    return observedIdentity.lane === 'auto' || observedIdentity.lane === 'thinking'
+  }
   const unifiedChatLanes = new Set(['auto', 'thinking', 'instant', 'pro'])
   return observedIdentity.lane === 'auto' && unifiedChatLanes.has(targetIdentity.lane)
 }

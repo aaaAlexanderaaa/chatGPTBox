@@ -1131,4 +1131,335 @@ describe('native ChatGPT 2026 unified composer picker driver', () => {
     await new Promise((r) => setTimeout(r, 120))
     expect(pill.dataset.status).toBe('manual-override')
   })
+
+  it('locks merged Dec 2026 Chat+Work picker to GPT-6.3 Astra Light, distinguishes Extra High vs Max, and handles Older models', async () => {
+    const createMergedPickerFixture = ({ initialFamily = 'Default', initialStop = 0 } = {}) => {
+      const specs = {
+        Default: {
+          prefix: '',
+          stops: [
+            { label: 'Instant', effort: 'none', prefix: '6.2 Sol' },
+            { label: 'Medium', effort: 'medium', prefix: '6.2 Sol' },
+            { label: 'High', effort: 'high', prefix: '6.2 Sol' },
+            { label: 'Light', effort: 'low', prefix: '6.3 Astra' },
+            { label: 'Medium', effort: 'medium', prefix: '6.3 Astra' },
+          ],
+        },
+        'GPT-6.3 Astra': {
+          prefix: '6.3 Astra',
+          defaultStop: 4, // Starts at Max (5 of 5) when chosen from list, matching live Brave behavior.
+          stops: [
+            { label: 'Light', effort: 'low' },
+            { label: 'Medium', effort: 'medium' },
+            { label: 'High', effort: 'high' },
+            { label: 'Extra High', effort: 'xhigh' },
+            { label: 'Max', effort: 'max' },
+          ],
+        },
+        'GPT-6.2 Sol': {
+          prefix: '6.2 Sol',
+          stops: [
+            { label: 'Instant', effort: 'none' },
+            { label: 'Medium', effort: 'medium' },
+            { label: 'High', effort: 'high' },
+          ],
+        },
+      }
+      const olderSpecs = {
+        'GPT-6': {
+          prefix: '6',
+          defaultStop: 1,
+          stops: [
+            { label: 'Instant', effort: 'none' },
+            { label: 'Medium', effort: 'medium' },
+            { label: 'High', effort: 'high' },
+            { label: 'Extra High', effort: 'max' },
+          ],
+        },
+      }
+      const allSpecs = { ...specs, ...olderSpecs }
+
+      const dom = new JSDOM(
+        `<!doctype html><html><body>
+          <main><form>
+            <div data-composer-body><div data-composer-input>
+              <div class="ProseMirror" data-composer-markdown role="textbox" aria-multiline="true" contenteditable="true"></div>
+            </div></div>
+            <div class="composer-footer">
+              <button type="button" id="merged-trigger" aria-label="Select ChatGPT model"
+                aria-haspopup="menu" aria-expanded="false" data-state="closed"
+                data-composer-navigation-target="reasoning" data-selected-reasoning-effort="none">
+              </button>
+            </div>
+          </form></main>
+        </body></html>`,
+        { url: 'https://chatgpt.com/', pretendToBeVisual: true },
+      )
+      const doc = dom.window.document
+      const trigger = doc.getElementById('merged-trigger')
+      let family = initialFamily
+      let stopIndex = initialStop
+      let committedStopIndex = initialStop
+      let menuEl = null
+      let view = 'simple'
+      let showingOlder = false
+      let menuOpens = 0
+
+      const curSpec = () => allSpecs[family]
+      const curStop = () => curSpec().stops[Math.min(stopIndex, curSpec().stops.length - 1)]
+
+      const setSegmentedChildren = (el, prefix, label) => {
+        el.replaceChildren()
+        if (prefix) {
+          const s1 = doc.createElement('span')
+          s1.textContent = prefix
+          el.append(s1)
+        }
+        const s2 = doc.createElement('span')
+        s2.textContent = label
+        el.append(s2)
+      }
+
+      const syncTrigger = () => {
+        const stop = curStop()
+        trigger.setAttribute('data-selected-reasoning-effort', stop.effort)
+        if (menuEl) {
+          setSegmentedChildren(trigger, '', 'Select effort')
+        } else {
+          setSegmentedChildren(trigger, stop.prefix || curSpec().prefix, stop.label)
+        }
+      }
+
+      const closeMenu = () => {
+        if (!menuEl) return
+        stopIndex = committedStopIndex
+        menuEl.remove()
+        menuEl = null
+        view = 'simple'
+        showingOlder = false
+        trigger.setAttribute('aria-expanded', 'false')
+        trigger.removeAttribute('aria-controls')
+        syncTrigger()
+      }
+
+      const renderMenu = () => {
+        if (!menuEl) return
+        const spec = curSpec()
+        const stop = curStop()
+        const total = spec.stops.length
+        menuEl.innerHTML = ''
+        const group = doc.createElement('div')
+        group.setAttribute('role', 'group')
+        group.setAttribute('data-model-picker-view', view)
+
+        const simplePane = doc.createElement('div')
+        simplePane.setAttribute('aria-hidden', String(view !== 'simple'))
+        const toggle = doc.createElement('div')
+        toggle.setAttribute('role', 'menuitem')
+        toggle.setAttribute('aria-label', 'Select model')
+        toggle.setAttribute('data-model-picker-view-toggle', 'true')
+        setSegmentedChildren(toggle, stop.prefix || spec.prefix, stop.label)
+        toggle.addEventListener('click', () => {
+          view = 'advanced'
+          showingOlder = false
+          renderMenu()
+        })
+
+        const status = doc.createElement('span')
+        status.setAttribute('role', 'status')
+        status.textContent = `${stop.label}, ${stopIndex + 1} of ${total}.`
+
+        const sliderRow = doc.createElement('div')
+        sliderRow.setAttribute('role', 'menuitem')
+        sliderRow.setAttribute('aria-label', 'Power')
+        sliderRow.setAttribute('data-reasoning-slider', 'true')
+        sliderRow.setAttribute('tabindex', '-1')
+        sliderRow.addEventListener('keydown', (event) => {
+          if (event.key === 'ArrowRight' && stopIndex < total - 1) {
+            stopIndex += 1
+            committedStopIndex = stopIndex
+            syncTrigger()
+            renderMenu()
+          } else if (event.key === 'ArrowLeft' && stopIndex > 0) {
+            stopIndex -= 1
+            committedStopIndex = stopIndex
+            syncTrigger()
+            renderMenu()
+          } else if (event.key === 'Enter') {
+            closeMenu()
+          }
+        })
+        const sliderWrap = doc.createElement('div')
+        sliderWrap.setAttribute('data-model-picker-power-slider', '')
+        const slider = doc.createElement('span')
+        slider.setAttribute('role', 'slider')
+        slider.setAttribute('aria-valuemin', '0')
+        slider.setAttribute('aria-valuemax', String(total - 1))
+        slider.setAttribute('aria-valuenow', String(stopIndex))
+        sliderWrap.append(slider)
+        sliderRow.append(sliderWrap)
+        simplePane.append(toggle, status, sliderRow)
+
+        const listPane = doc.createElement('div')
+        listPane.setAttribute('aria-hidden', String(view !== 'advanced'))
+        const list = doc.createElement('div')
+        list.setAttribute('data-model-picker-list', 'true')
+        const entries = showingOlder ? Object.keys(olderSpecs) : Object.keys(specs)
+        for (const name of entries) {
+          const item = doc.createElement('div')
+          item.setAttribute('role', 'menuitemradio')
+          item.setAttribute('aria-checked', String(name === family))
+          const row = doc.createElement('div')
+          row.setAttribute('data-menu-row-content', 'true')
+          const span = doc.createElement('span')
+          span.className = 'truncate'
+          span.textContent = name
+          row.append(span)
+          item.append(row)
+          item.addEventListener('click', () => {
+            family = name
+            const targetSpec = allSpecs[name]
+            stopIndex =
+              typeof targetSpec.defaultStop === 'number'
+                ? targetSpec.defaultStop
+                : Math.min(stopIndex, targetSpec.stops.length - 1)
+            committedStopIndex = stopIndex
+            view = 'simple'
+            showingOlder = false
+            syncTrigger()
+            renderMenu()
+          })
+          list.append(item)
+        }
+        if (!showingOlder) {
+          const olderItem = doc.createElement('div')
+          olderItem.setAttribute('role', 'menuitem')
+          olderItem.setAttribute('aria-haspopup', 'menu')
+          olderItem.textContent = 'Older models'
+          olderItem.addEventListener('click', () => {
+            showingOlder = true
+            renderMenu()
+          })
+          list.append(olderItem)
+        }
+        listPane.append(list)
+        group.append(simplePane, listPane)
+        menuEl.append(group)
+      }
+
+      trigger.addEventListener('click', () => {
+        if (menuEl) {
+          closeMenu()
+          return
+        }
+        menuOpens += 1
+        view = 'simple'
+        menuEl = doc.createElement('div')
+        menuEl.id = 'merged-popover-menu'
+        menuEl.setAttribute('role', 'menu')
+        menuEl.setAttribute('data-radix-menu-content', '')
+        menuEl.setAttribute('data-state', 'open')
+        trigger.setAttribute('aria-expanded', 'true')
+        trigger.setAttribute('aria-controls', menuEl.id)
+        doc.body.append(menuEl)
+        syncTrigger()
+        renderMenu()
+      })
+
+      syncTrigger()
+      return {
+        dom,
+        doc,
+        getState: () => ({
+          family,
+          stopIndex,
+          stopLabel: curStop().label,
+          menuOpen: Boolean(menuEl),
+          menuOpens,
+        }),
+      }
+    }
+
+    // 1. Lock from Default Instant to GPT-6.3 Astra Light (steps down from Astra's default Max stop 4 -> Light stop 0).
+    const astraFixture = createMergedPickerFixture({ initialFamily: 'Default', initialStop: 0 })
+    cleanups.push(() => astraFixture.dom.window.close())
+    const cAstra = installNativeModelLock({
+      doc: astraFixture.doc,
+      config: {
+        chatgptNativeModelLockEnabled: true,
+        chatgptNativeModelLockSource: 'custom',
+        chatgptNativeModelLockSlug: 'gpt-6.3-astra-wm',
+        chatgptNativeModelLockEffort: 'min',
+      },
+    })
+    cleanups.push(() => cAstra.dispose())
+    await vi.waitFor(() => {
+      expect(astraFixture.getState()).toMatchObject({
+        family: 'GPT-6.3 Astra',
+        stopIndex: 0,
+        stopLabel: 'Light',
+        menuOpen: false,
+      })
+      expect(
+        astraFixture.doc.querySelector('[data-chatgptbox-model-lock-trigger]').dataset.status,
+      ).toBe('locked')
+    })
+    const opensAfterLock = astraFixture.getState().menuOpens
+    astraFixture.doc.body.append(astraFixture.doc.createElement('div'))
+    await new Promise((r) => setTimeout(r, 80))
+    expect(astraFixture.getState().menuOpens).toBe(opensAfterLock)
+
+    // 2. Step on 5-stop GPT-6.3 Astra from Max (4) down to Extra High (3, xhigh !== max).
+    const xhighFixture = createMergedPickerFixture({
+      initialFamily: 'GPT-6.3 Astra',
+      initialStop: 4,
+    })
+    cleanups.push(() => xhighFixture.dom.window.close())
+    const cXhigh = installNativeModelLock({
+      doc: xhighFixture.doc,
+      config: {
+        chatgptNativeModelLockEnabled: true,
+        chatgptNativeModelLockSource: 'custom',
+        chatgptNativeModelLockSlug: 'gpt-6.3-astra-wm',
+        chatgptNativeModelLockEffort: 'xhigh',
+      },
+    })
+    cleanups.push(() => cXhigh.dispose())
+    await vi.waitFor(() => {
+      expect(xhighFixture.getState()).toMatchObject({
+        family: 'GPT-6.3 Astra',
+        stopIndex: 3,
+        stopLabel: 'Extra High',
+        menuOpen: false,
+      })
+      expect(
+        xhighFixture.doc.querySelector('[data-chatgptbox-model-lock-trigger]').dataset.status,
+      ).toBe('locked')
+    })
+
+    // 3. Lock GPT-6 Thinking Extra High when GPT-6 lives under Older models.
+    const olderFixture = createMergedPickerFixture({ initialFamily: 'Default', initialStop: 0 })
+    cleanups.push(() => olderFixture.dom.window.close())
+    const cOlder = installNativeModelLock({
+      doc: olderFixture.doc,
+      config: {
+        chatgptNativeModelLockEnabled: true,
+        chatgptNativeModelLockSource: 'custom',
+        chatgptNativeModelLockSlug: 'gpt-6-thinking',
+        chatgptNativeModelLockEffort: 'xhigh',
+      },
+    })
+    cleanups.push(() => cOlder.dispose())
+    await vi.waitFor(() => {
+      expect(olderFixture.getState()).toMatchObject({
+        family: 'GPT-6',
+        stopIndex: 3,
+        stopLabel: 'Extra High',
+        menuOpen: false,
+      })
+      expect(
+        olderFixture.doc.querySelector('[data-chatgptbox-model-lock-trigger]').dataset.status,
+      ).toBe('locked')
+    })
+  })
 })

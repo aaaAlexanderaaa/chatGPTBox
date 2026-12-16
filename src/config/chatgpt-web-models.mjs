@@ -26,9 +26,15 @@ export const CHATGPT_WEB_CHAT_MODELS = Object.freeze([
 ])
 
 export const CHATGPT_WEB_WORK_MODELS = Object.freeze([
+  { slug: 'gpt-6.3-astra-wm', label: 'Work, GPT-6.3 Astra', legacyKey: 'chatgptWeb63AstraWork' },
   { slug: 'gpt-6-astra-wm', label: 'Work, GPT-6 Astra', legacyKey: 'chatgptWeb6AstraWork' },
   { slug: 'gpt-6.2-astra-wm', label: 'Work, GPT-6.2 Astra', legacyKey: 'chatgptWeb62AstraWork' },
   { slug: 'gpt-6.2-sol-wm', label: 'Work, GPT-6.2 Sol', legacyKey: 'chatgptWeb62SolWork' },
+  {
+    slug: 'gpt-6-2-thinking-wm',
+    label: 'Work, GPT-6.2 Thinking',
+    legacyKey: 'chatgptWeb62ThinkingWork',
+  },
   { slug: 'gpt-6.1-sol-wm', label: 'Work, GPT-6.1 Sol', legacyKey: 'chatgptWeb61SolWork' },
   { slug: 'gpt-6.1-terra-wm', label: 'Work, GPT-6.1 Terra', legacyKey: 'chatgptWeb61TerraWork' },
   { slug: 'gpt-6-sol-wm', label: 'Work, GPT-6 Sol', legacyKey: 'chatgptWeb6SolWork' },

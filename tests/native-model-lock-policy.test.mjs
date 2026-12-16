@@ -20,6 +20,7 @@ import {
   parseReasoningEffortAttribute,
   resolveEffectiveModelLock,
 } from '../src/native-chatgpt/model-lock-policy.mjs'
+import { classifyUnifiedPickerLabel } from '../src/native-chatgpt/unified-model-picker.mjs'
 
 describe('native ChatGPT model-lock config and policy', () => {
   it('defaults off and normalizes malformed values safely', () => {
@@ -171,5 +172,84 @@ describe('native ChatGPT model-lock config and policy', () => {
     })
     expect(parseReasoningEffortAttribute('high')).toEqual({ effort: 'extended', isInstant: false })
     expect(parseReasoningEffortAttribute('max')).toEqual({ effort: 'max', isInstant: false })
+  })
+
+  it('supports merged 2026 named models (GPT-6.3 Astra Light, Sol, Terra, Luna) and fallback catalog', () => {
+    const astraLight = resolveEffectiveModelLock({
+      chatgptNativeModelLockEnabled: true,
+      chatgptNativeModelLockSource: 'custom',
+      chatgptNativeModelLockSlug: 'gpt-6.3-astra-wm',
+      chatgptNativeModelLockEffort: 'min',
+    })
+    expect(astraLight.modelSlug).toBe('gpt-6.3-astra-wm')
+    expect(astraLight.isWorkModel).toBe(true)
+    expect(astraLight.supportsThinkingEffort).toBe(true)
+    expect(astraLight.effectiveEffort).toBe('min')
+    expect(astraLight.effortClamped).toBe(false)
+
+    const fallbackList = listSelectableChatgptModels({})
+    expect(fallbackList.map((item) => item.slug)).toContain('gpt-6.3-astra-wm')
+
+    expect(matchesModelLabel('GPT-6.3 Astra', 'gpt-6.3-astra-wm')).toBe('exact')
+    expect(matchesModelLabel('6.3 Astra', 'gpt-6.3-astra-wm')).toBe('exact')
+    expect(matchesModelLabel('GPT-6.3 Thinking', 'gpt-6.3-astra-wm')).toBe('none')
+    expect(matchesModelLabel('GPT-6.2 Astra', 'gpt-6.3-astra-wm')).toBe('none')
+    expect(matchesModelLabel('GPT-6.2 Sol', 'gpt-6.2-sol-wm')).toBe('exact')
+    expect(matchesModelLabel('GPT-6.2 Sol', 'gpt-6.2-astra-wm')).toBe('none')
+    expect(matchesModelLabel('Default', 'auto')).toBe('exact')
+
+    expect(matchesModelFamilyLabel('GPT-6.3 Astra', 'gpt-6.3-astra-wm')).toBe(true)
+    expect(matchesModelFamilyLabel('GPT-6.2 Sol', 'gpt-6.2-sol-wm')).toBe(true)
+    expect(matchesModelFamilyLabel('GPT-6.1 Terra', 'gpt-6.1-terra-wm')).toBe(true)
+    expect(matchesModelFamilyLabel('GPT-6 Luna', 'gpt-6-luna-wm')).toBe(true)
+    expect(matchesModelFamilyLabel('GPT-6.2 Sol', 'gpt-6.2-astra-wm')).toBe(false)
+    expect(matchesModelFamilyLabel('Default', 'auto')).toBe(true)
+
+    expect(
+      classifyUnifiedPickerLabel({ displayText: '6.3 Astra Light', attrEffort: 'low' }),
+    ).toEqual({
+      modelLabel: 'GPT-6.3 Astra',
+      effortLabel: 'Light',
+      observedEffort: 'min',
+      effortAmbiguous: false,
+      lane: 'thinking',
+    })
+    expect(
+      classifyUnifiedPickerLabel({
+        displayText: '6.3 Astra Max',
+        statusText: 'Max, 5 of 5.',
+        preferLiveText: true,
+      }),
+    ).toEqual({
+      modelLabel: 'GPT-6.3 Astra',
+      effortLabel: 'Max',
+      observedEffort: 'max',
+      effortAmbiguous: false,
+      lane: 'thinking',
+    })
+    expect(classifyUnifiedPickerLabel({ displayText: '6.3 Astra Pro' })).toEqual({
+      modelLabel: 'GPT-6.3 Astra',
+      effortLabel: 'Pro',
+      observedEffort: 'pro',
+      effortAmbiguous: false,
+      lane: 'pro',
+    })
+    expect(classifyUnifiedPickerLabel({ displayText: '6.2 Sol Instant' })).toEqual({
+      modelLabel: 'GPT-6.2 Sol Instant',
+      effortLabel: '',
+      observedEffort: null,
+      effortAmbiguous: false,
+      lane: 'instant',
+    })
+    expect(
+      classifyUnifiedPickerLabel({
+        displayText: 'Select effort',
+        checkedFamilyLabel: 'Default',
+        attrEffort: 'none',
+      }),
+    ).toMatchObject({
+      modelLabel: 'Latest Instant',
+      lane: 'instant',
+    })
   })
 })

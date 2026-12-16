@@ -10,10 +10,13 @@ import {
   parseReasoningEffortAttribute,
 } from './model-lock-policy.mjs'
 
-const VERSION_PREFIX_RE = /^(\d+(?:\.\d+)?)(?:\s+|(?=[A-Za-z\u4e00-\u9fff]))(.+)$/
+const VERSION_PREFIX_RE = /^(?:(?:chat)?gpt[\s-]*)?(\d+(?:\.\d+)?)(?:\s+|(?=[A-Za-z\u4e00-\u9fff]))(.*)$/i
+const SUBMODEL_PREFIX_RE = /^(astra|sol|luna|terra)(?:\s+(work))?(?:(?:\s+|(?=[A-Z\u4e00-\u9fff]))(.*)|$)/i
 const INSTANT_LABEL_RE = /\binstant\b|即时|即時/i
 const PRO_LABEL_RE = /\bpro\b/i
-const OPEN_PLACEHOLDER_RE = /^(?:thinking\s+effort|思考强度|思考強度|推理强度|推理強度)$/i
+const OPEN_PLACEHOLDER_RE =
+  /^(?:thinking\s+effort|select\s+effort|思考强度|思考強度|推理强度|推理強度|选择强度|選擇強度)$/i
+const OLDER_MODELS_RE = /\bolder\s+models?\b|旧模型|舊模型|legacy\s+models?/i
 
 const STOP_RANK = {
   instant: 0,
@@ -21,14 +24,49 @@ const STOP_RANK = {
   standard: 2,
   extended: 3,
   xhigh: 4,
-  max: 4,
-  pro: 5,
+  max: 5,
+  pro: 6,
 }
 
 function cleanText(text) {
   return String(text || '')
     .replace(/\s+/g, ' ')
     .trim()
+}
+
+function formatSubmodelName(name) {
+  const lower = String(name || '').toLowerCase()
+  return lower ? lower.charAt(0).toUpperCase() + lower.slice(1) : ''
+}
+
+// Adjacent spans inside ChatGPT's unified trigger and header (e.g.
+// `<span>6.3 Astra</span><span>Light</span>`) have no intervening whitespace in
+// raw `textContent`; collect text segments cleanly so boundaries are preserved.
+function readSegmentedText(element) {
+  if (!element) return ''
+  const parts = []
+  const walk = (node) => {
+    if (!node) return
+    if (node.nodeType === 3) {
+      const piece = cleanText(node.nodeValue)
+      if (piece) parts.push(piece)
+      return
+    }
+    if (node.nodeType !== 1) return
+    if (node.getAttribute?.('aria-hidden') === 'true') return
+    for (let child = node.firstChild; child; child = child.nextSibling) {
+      walk(child)
+    }
+  }
+  walk(element)
+  if (parts.length === 0) return cleanText(element.textContent)
+  let out = parts[0]
+  for (let i = 1; i < parts.length; i += 1) {
+    const next = parts[i]
+    const joinTight = /[-.]$/.test(out) || /^[.,:]/.test(next)
+    out = joinTight ? `${out}${next}` : `${out} ${next}`
+  }
+  return cleanText(out)
 }
 
 function primaryMenuItemLabel(item) {
@@ -90,27 +128,42 @@ export function classifyUnifiedPickerLabel({
   const cleanStatus = cleanText(statusText)
   const attrParsed = parseReasoningEffortAttribute(attrEffort)
 
-  // Extract optional version prefix from button/header text (e.g. "6 Extra High", "6.2 Instant", "6Pro").
+  // Extract optional version and named submodel prefix from button/header text
+  // (e.g. "6 Extra High", "6.3 Astra Light", "6.2 Sol Instant", "6Pro").
   let version = ''
+  let submodel = ''
+  let isWorkVariant = false
   let suffix = cleanDisplay
   if (!OPEN_PLACEHOLDER_RE.test(cleanDisplay)) {
     const versionMatch = cleanDisplay.match(VERSION_PREFIX_RE)
     if (versionMatch) {
       version = versionMatch[1]
       suffix = cleanText(versionMatch[2])
+      const subMatch = suffix.match(SUBMODEL_PREFIX_RE)
+      if (subMatch) {
+        submodel = formatSubmodelName(subMatch[1])
+        isWorkVariant = Boolean(subMatch[2])
+        suffix = cleanText(subMatch[3] || '')
+      }
     }
   } else {
     suffix = ''
   }
 
   // Determine base model family if checked list item is available (e.g. when open).
-  let familyPrefix = version ? `GPT-${version}` : ''
+  let familyPrefix = version
+    ? submodel
+      ? `GPT-${version} ${submodel}${isWorkVariant ? ' Work' : ''}`
+      : `GPT-${version}`
+    : ''
   if (!familyPrefix && checkedFamilyLabel) {
     const cleanChecked = cleanText(checkedFamilyLabel)
-    if (/^latest$/i.test(cleanChecked)) {
+    if (/^(?:latest|default)$/i.test(cleanChecked)) {
       familyPrefix = 'Latest'
     } else if (cleanChecked) {
       familyPrefix = cleanChecked
+      const checkedSub = cleanChecked.match(/\b(astra|sol|luna|terra)\b/i)?.[1]
+      if (checkedSub) submodel = formatSubmodelName(checkedSub)
     }
   }
   if (!familyPrefix) familyPrefix = 'Latest'
@@ -127,6 +180,17 @@ export function classifyUnifiedPickerLabel({
       (preferLiveText ? !textParsed.effort && attrParsed.isInstant : attrParsed.isInstant))
 
   if (isPro) {
+    // On named merged models (e.g. "6.3 Astra Pro"), Pro is the top reasoning stop
+    // rather than the separate legacy "GPT-6 Pro" model lane.
+    if (submodel) {
+      return {
+        modelLabel: familyPrefix,
+        effortLabel: 'Pro',
+        observedEffort: 'pro',
+        effortAmbiguous: false,
+        lane: 'pro',
+      }
+    }
     return {
       modelLabel: familyPrefix === 'Latest' ? 'Latest Pro' : `${familyPrefix} Pro`,
       effortLabel: '',
@@ -146,7 +210,7 @@ export function classifyUnifiedPickerLabel({
     }
   }
 
-  // Thinking lane (Medium / High / Extra High / Light / etc.)
+  // Thinking lane (Light / Medium / High / Extra High / Max)
   // While the popover menu is open (`preferLiveText`), live header/status text reflects the
   // current slider stop even if the closed trigger's `data-selected-reasoning-effort` lags behind.
   const observedEffort = preferLiveText
@@ -161,6 +225,8 @@ export function classifyUnifiedPickerLabel({
   const modelLabel =
     familyPrefix === 'Latest'
       ? 'Latest'
+      : submodel
+      ? familyPrefix
       : observedEffort
       ? `${familyPrefix} Thinking`
       : familyPrefix
@@ -177,7 +243,7 @@ export function classifyUnifiedPickerLabel({
 export function observeUnifiedModelPickerState(trigger, openMenus, catalogEffortEntries = null) {
   const attrEffort = trigger.getAttribute('data-selected-reasoning-effort') || ''
   const isOpen = trigger.getAttribute('aria-expanded') === 'true'
-  const rawTriggerText = cleanText(trigger.textContent)
+  const rawTriggerText = readSegmentedText(trigger)
   const unifiedMenu = isOpen
     ? openMenus.find((menu) => isUnifiedModelPickerMenu(menu)) || null
     : null
@@ -186,8 +252,8 @@ export function observeUnifiedModelPickerState(trigger, openMenus, catalogEffort
   let statusText = ''
   let checkedFamilyLabel = ''
   if (unifiedMenu) {
-    const toggleText = cleanText(
-      unifiedMenu.querySelector('[data-model-picker-view-toggle]')?.textContent || '',
+    const toggleText = readSegmentedText(
+      unifiedMenu.querySelector('[data-model-picker-view-toggle]'),
     )
     if (toggleText) displayText = toggleText
     statusText = cleanText(unifiedMenu.querySelector('[role="status"]')?.textContent || '')
@@ -221,9 +287,9 @@ function resolveDesiredStopSpec(targetSlug, targetEffort) {
       rank: STOP_RANK[targetEffort] ?? STOP_RANK.standard,
     }
   }
-  if (lane === 'thinking') {
-    // "Model default" on a thinking model requires the thinking lane without forcing a
-    // specific effort downgrade if the page is already on another thinking stop.
+  if (lane === 'thinking' || lane === 'work') {
+    // "Model default" on a thinking/Work model requires a thinking stop without forcing a
+    // specific effort change if the page is already on another thinking stop.
     return { lane: 'thinking', effort: null, rank: STOP_RANK.standard }
   }
   return null
@@ -235,9 +301,7 @@ function readCurrentSliderStop(menu, trigger, catalogEffortEntries = null) {
   const min = Number(slider?.getAttribute('aria-valuemin'))
   const max = Number(slider?.getAttribute('aria-valuemax'))
   const statusText = cleanText(menu.querySelector('[role="status"]')?.textContent || '')
-  const headerText = cleanText(
-    menu.querySelector('[data-model-picker-view-toggle]')?.textContent || '',
-  )
+  const headerText = readSegmentedText(menu.querySelector('[data-model-picker-view-toggle]'))
   const attrEffort = trigger.getAttribute('data-selected-reasoning-effort') || ''
   const classified = classifyUnifiedPickerLabel({
     displayText: headerText,
@@ -536,15 +600,60 @@ export async function selectUnifiedModelAndEffort(
     )
   }
 
-  const list = rootMenu.querySelector('[data-model-picker-list="true"]') || rootMenu
-  const items = [...list.querySelectorAll('[role="menuitemradio"], [role="menuitem"]')].filter(
-    (item) => !isDisabledMenuItem(item) && !item.hasAttribute('data-model-picker-view-toggle'),
-  )
+  const findMatchingItemIn = (container) => {
+    const candidates = [
+      ...container.querySelectorAll('[role="menuitemradio"], [role="menuitem"]'),
+    ].filter(
+      (item) => !isDisabledMenuItem(item) && !item.hasAttribute('data-model-picker-view-toggle'),
+    )
+    return (
+      candidates.find(
+        (item) => matchesModelLabel(primaryMenuItemLabel(item), targetSlug, catalogMeta) === 'exact',
+      ) || candidates.find((item) => matchesModelFamilyLabel(primaryMenuItemLabel(item), targetSlug))
+    )
+  }
 
-  const matched =
-    items.find(
-      (item) => matchesModelLabel(primaryMenuItemLabel(item), targetSlug, catalogMeta) === 'exact',
-    ) || items.find((item) => matchesModelFamilyLabel(primaryMenuItemLabel(item), targetSlug))
+  const list = rootMenu.querySelector('[data-model-picker-list="true"]') || rootMenu
+  let matched = findMatchingItemIn(list)
+
+  // ChatGPT's merged 2026 picker moves older models (e.g. GPT-6, GPT-6.2 Sol Work)
+  // into a nested "Older models" group inside the advanced model list.
+  if (!matched) {
+    const nestedTriggers = [
+      ...list.querySelectorAll('[role="menuitem"], [role="menuitemradio"]'),
+    ].filter(
+      (item) =>
+        !isDisabledMenuItem(item) &&
+        !item.hasAttribute('data-model-picker-view-toggle') &&
+        (item.getAttribute('aria-haspopup') === 'menu' ||
+          OLDER_MODELS_RE.test(primaryMenuItemLabel(item))),
+    )
+    for (const nestedTrigger of nestedTriggers.slice(0, 2)) {
+      const beforeMenus = new Set(doc.querySelectorAll('[role="menu"]'))
+      const beforeText = cleanText(list.textContent)
+      if (typeof win.PointerEvent === 'function') {
+        nestedTrigger.dispatchEvent(new win.PointerEvent('pointermove', { bubbles: true }))
+        nestedTrigger.dispatchEvent(new win.PointerEvent('pointerenter', { bubbles: true }))
+      }
+      dispatchPointerActivate(nestedTrigger, win)
+      const nestedContainer = await waitForCondition(
+        doc,
+        () => {
+          const newMenu = [...doc.querySelectorAll('[role="menu"]')].find(
+            (m) => !beforeMenus.has(m) && m.getAttribute('data-state') !== 'closed',
+          )
+          if (newMenu) return newMenu
+          const currentList = rootMenu.querySelector('[data-model-picker-list="true"]') || rootMenu
+          if (cleanText(currentList.textContent) !== beforeText) return currentList
+          return null
+        },
+        Math.min(400, timeoutMs),
+      )
+      if (!nestedContainer) continue
+      matched = findMatchingItemIn(nestedContainer)
+      if (matched) break
+    }
+  }
 
   if (!matched) {
     return { ok: false, reason: 'model_not_in_menu' }
