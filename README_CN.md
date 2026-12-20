@@ -229,6 +229,8 @@ ChatGPTBox 运行在浏览器中，也可配合本地网关和 MCP 进程使用�
 
 ### 尚未发布
 
+### v5.1.3
+
 - 重构全站浏览器助手与本地隐私脱敏流程：以 Shadow DOM 隔离划词轻量胶囊（支持一键静音当前站）、全局命令条（`Alt+K`）、工具栏弹窗中枢、完整右键菜单与页面感知 Chrome 侧边栏（`Alt+Shift+S`）；新增 Readability + Turndown Markdown 提取、DOM 点选区块、可黑框涂抹的可见区域截图、图片粘贴/附带（最多 4 张）、离线 PDF 解析（`pdfjs-dist` + 中日韩 CMap）、2–5 标签页多页综合、按词/字对比改写预览、空白输入框起草、悬停原文标注、长草稿防丢失保护、快/深双轨引擎路由、后台任务接力、内联错误恢复，以及全站本地脱敏（多 AI 站点 MV3 粘贴检查、含本地 Ollama 回退的统一外发脱敏、侧边栏仅存内存的占位符本地还原）。
 - 在本地 MCP 服务中新增 `ask_gemini` 工具（与 `ask_chatgpt`、`ask_engine`、`get_engine_run` 并列），在 4 并发总上限内强制 Gemini 最多 3 并发且不排队。
 - 更新 ChatGPT Web 默认模型锁定与模型目录以适配 2026 合并版统一模型选择器（兼容分段 trigger/header 文本、`Older models` 子菜单与 `Max`/`Pro` 档位顺序），并新增 `GPT-6.3 Astra` 与 `GPT-6.2 Thinking` Work 模型条目。

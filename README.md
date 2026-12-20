@@ -235,6 +235,8 @@ configuration exports and diagnostic captures private when they contain credenti
 
 ### Unreleased
 
+### v5.1.3
+
 - Overhauled the browser assistant and all-site privacy workflow: isolated the lightweight selection micro-capsule (with 1-click site mute), global Command Bar (`Alt+K`), toolbar Popup hub, full right-click menus, and page-aware Chrome Side Panel (`Alt+Shift+S`) inside Shadow DOM; added Readability + Turndown Markdown extraction, DOM element picker, masked visible-region screenshot capture, image attachments/paste (up to 4 images), offline PDF reading (`pdfjs-dist` with CJK CMaps), 2–5 multi-tab synthesis, word/CJK diff rewrite previews, blank-input drafting, hoverable page annotations, opt-in long-draft loss protection, fast/deep engine routing, background task handoff, inline error recovery, and all-site local privacy redaction (multi-site MV3 paste checking, unified outbound redaction with local Ollama fallback, and memory-only Side Panel placeholder restore).
 - Added the `ask_gemini` MCP tool to the local MCP server alongside `ask_chatgpt`, `ask_engine`, and `get_engine_run`, enforcing a 3-concurrent Gemini cap within the 4-call server limit without queuing.
 - Updated ChatGPT Web native model lock and catalog for the merged 2026 unified model picker (handling segmented trigger/header spans, `Older models`, and `Max`/`Pro` effort ranks) and added `GPT-6.3 Astra` and `GPT-6.2 Thinking` Work model entries.
