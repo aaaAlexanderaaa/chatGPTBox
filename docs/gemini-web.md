@@ -4,7 +4,7 @@ status: current
 authority: normative
 implementation: implemented
 verification_status: partial
-last_reconciled: 2026-12-15
+last_reconciled: 2026-12-19
 ---
 
 # Gemini Web
@@ -22,14 +22,15 @@ during **Check Gemini page** and stored in `geminiWebAccountModels`:
 - `gemini-4-neon-high` (**4 Neon**, default selector `geminiweb/gemini-4-neon-high`)
 - `gemini-4-carbon-high` (**4 Carbon**)
 - `gemini-4-hydrogen` (**4 Hydrogen**)
+- `gemini-helium` (**Helium**)
 - `gemini-auto` (**Auto**)
 
 API, MCP, and common engine-run callers may pass any of these local selectors
 (or aliases such as `gemini-4-carbon-medium`) and an optional
 `thinkingEffort: "low" | "medium" | "high"`. Before submission on an
-extension-owned tab, the CDP driver opens Gemini's public mode picker and
-Thinking level submenu via trusted browser clicks to apply and verify the
-requested model and thinking level. Unavailable models or thinking levels fail
+extension-owned tab, the zero-debugger DOM driver opens Gemini's public mode
+picker and Thinking level submenu via public DOM/ARIA clicks to apply and verify
+the requested model and thinking level. Unavailable models or thinking levels fail
 closed before sending; the adapter never silently downgrades to another model.
 Earlier runs retain their recorded model and outcomes.
 
@@ -40,8 +41,7 @@ valid. Public run `createdAt`/`updatedAt` remain local lifecycle timestamps, and
 
 History reads use Gemini's same-origin `batchexecute` RPCs (`MaZiqc` for
 conversation lists and `hNvQHb` for conversation turns) using public page config
-from `window.WIZ_global_data` (`SNlM0e`, `cfb2h`, `FdrFJe`), with a passive CDP
-network-capture fallback on the dedicated read tab if direct `hNvQHb` fails.
+from `window.WIZ_global_data` (`SNlM0e`, `cfb2h`, `FdrFJe`).
 Reads never submit prompts or change the model. Pinned and ordinary
 conversations are both reachable. Reopening a writer requires the pinned
 account, native conversation and completed server head to match before
@@ -173,15 +173,15 @@ the driver waits 2.5 seconds before ending observation as unconfirmed
 (`GEMINI_RESULT_UNCONFIRMED`), preserving the hold rather than waiting the full
 45-minute timeout or reusing the parent answer.
 
-Stop ends local observation and clicks Gemini's Stop button once via CDP when
-visible. Its acknowledgement does not promise remote cancellation. A challenge,
-upstream error, uncertain submission, Stop, lost document or debugger detach
+Stop ends local observation and clicks Gemini's Stop button once via public DOM
+controls when visible. Its acknowledgement does not promise remote cancellation.
+A challenge, upstream error, uncertain submission, Stop, or lost document
 preserves a durable hold. Open Gemini to inspect the existing result, then click
 `Allow new requests` in `Settings → Engines → Gemini Web` (or `Release`
 on an individual run in `Settings → Local API & MCP` /
 `POST /runs/:runId/release`). Review runs in one click, checks that no
 generation or account challenge is still active (when clearing an account
-pause), detaches any lingering CDP session, retires the old binding, and allows
+pause), retires the old binding, and allows
 new work without replaying the old prompt. Releasing an individual run clears
 only that run's hold and lease without clearing an active account pause.
 `Settings → Engines → Gemini Web` also provides `Close idle Gemini tabs`
@@ -189,13 +189,18 @@ and `Rebind current account` controls.
 
 Up to three writer tabs and one separate readonly history tab are retained.
 Reads never refresh or navigate a writer; closing a tab does not delete its
-website history. The readonly history tab is kept `autoDiscardable: false`,
-reloaded automatically if Chromium discards it, and reloaded in place once if a
-reused history tab hits a stale `WIZ_global_data` token or 401/403 before
-pausing the account. Slow background-tab hydration wakes the hidden tab once
-and does not latch an account pause unless an actual sign-in prompt is visible;
-**Check Gemini page** also probes models and reports ready when the open Gemini
-tab contains only a text draft (no attachment and not generating).
+website history. Newly created or reloaded writer and history tabs do not block
+on `tab.status === 'complete'` (`window.onload`) once navigation has reached
+`gemini.google.com/app`; instead they verify DOM/session readiness directly
+(document parsed, editor/account/mode picker or `WIZ_global_data` mounted, and
+existing turns rendered on continuation) so a slow or hung subresource cannot
+stall sending or history reads. The readonly history tab is kept
+`autoDiscardable: false`, reloaded automatically if Chromium discards it, and
+reloaded in place once if a reused history tab hits a stale `WIZ_global_data`
+token or 401/403 before pausing the account. Slow background-tab hydration wakes
+the hidden tab without latching an account pause unless an actual sign-in prompt
+is visible; **Check Gemini page** also probes models and reports ready when the
+open Gemini tab contains only a text draft (no attachment and not generating).
 
 When new work needs a writer and all three retained tabs are present, reclaim
 first checks hidden verified completed writers with recorded `conversationId`,
@@ -215,7 +220,7 @@ never claimed.
 ## External clients and verification limits
 
 The authenticated gateway's explicit Gemini model selectors (`gemini-4-neon-high`,
-`gemini-4-carbon-high`, `gemini-4-hydrogen`, `gemini-auto`) use the same
+`gemini-4-carbon-high`, `gemini-4-hydrogen`, `gemini-helium`, `gemini-auto`) use the same
 provider via `ApiServer.html`. Legacy chat-completions requests remain
 independent, with the same durable Gemini hold and no automatic replay. Native
 history and continuation are exposed through `/engines/geminiweb/conversations*`
@@ -229,8 +234,8 @@ enabling `Allow external API access` in `Settings → Local API & MCP`. API, MCP
 and Drafts share that single per-engine toggle.
 
 Unit tests cover wire parsing (`StreamGenerate`, `processSession`, `MaZiqc`,
-`hNvQHb`), CDP driver flows, DOM fallback, serialization self-containment, and
-background holds/concurrency. On a website challenge or rate limit, stop
+`hNvQHb`), zero-debugger page driver flows, DOM fallback, serialization
+self-containment, and background holds/concurrency. On a website challenge or rate limit, stop
 account-bound testing instead of switching identities, models, transports, or
 prompts. Disable Gemini Web to roll back the adapter while keeping any
 unresolved submission record until checked on the website.

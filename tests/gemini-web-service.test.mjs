@@ -2086,8 +2086,10 @@ describe('Gemini background submission owner', () => {
 
   it('reloads a discarded or stale reused readTab in place once without latching accountPause (P0-5)', async () => {
     let listAttempts = 0
+    let docSeq = 1
     const reloads = []
     const f = setup({
+      documentId: () => `document-${docSeq}`,
       operation(op) {
         if (op === 'history.list') {
           listAttempts += 1
@@ -2110,6 +2112,7 @@ describe('Gemini background submission owner', () => {
     })
     f.deps.browser.tabs.reload = async (id) => {
       reloads.push(id)
+      docSeq += 1
       const tab = f.tabs.get(id)
       if (tab) {
         tab.discarded = false
@@ -2330,5 +2333,315 @@ describe('Gemini background submission owner', () => {
     // review() keeps allowTextDraft=false and still refuses text-only drafts.
     hasAttachment = false
     await expect(f.service.review()).rejects.toThrow(/Check Gemini/)
+  })
+
+  it('proceeds via DOM hydration without blocking on tab.status === complete when a subresource hangs', async () => {
+    let inspectCalls = 0
+    const f = setup({
+      hydrationTimeoutMs: 2500,
+      operation(op) {
+        if (op === 'inspect') {
+          inspectCalls += 1
+          if (inspectCalls === 1) throw new Error('Frame with ID 0 was removed.')
+          if (inspectCalls === 2) {
+            return {
+              ok: false,
+              code: 'GEMINI_EDITOR_UNAVAILABLE',
+              message: 'Gemini page is still loading. Check its tab.',
+              hydrating: true,
+              dispatched: false,
+            }
+          }
+          return {
+            ok: true,
+            ready: true,
+            model: '4 Neon',
+            thinking: 'high',
+            accountFingerprint: 'a'.repeat(64),
+          }
+        }
+      },
+    })
+    const origCreate = f.deps.browser.tabs.create
+    f.deps.browser.tabs.create = async (opts) => {
+      const tab = await origCreate(opts)
+      tab.status = 'loading'
+      return tab
+    }
+
+    const p = port()
+    await f.service.run({ session: f.session, port: p })
+    expect(p.messages.at(-1)).toMatchObject({ outcome: 'completed' })
+    expect(inspectCalls).toBe(3)
+    expect(f.stored[GEMINI_WEB_RUNTIME_KEY].accountPause).toBeUndefined()
+  })
+
+  it('completes readonly history creation and in-place reload while tab.status stays loading without latching pause from doc-old', async () => {
+    let listCalls = 0
+    const f = setup({
+      hydrationTimeoutMs: 2500,
+      documentId: () => (listCalls >= 5 ? 'doc-new' : 'doc-old'),
+      operation(op) {
+        if (op === 'history.list') {
+          listCalls += 1
+          if (listCalls === 1) {
+            return {
+              ok: false,
+              code: 'GEMINI_HISTORY_UNAVAILABLE',
+              message: 'Session parameters still hydrating.',
+              hydrating: true,
+              dispatched: false,
+            }
+          }
+          if (listCalls === 2) {
+            return {
+              ok: true,
+              items: [{ id: 'c_loaded_fast', title: 'Loaded while status=loading' }],
+              nextCursor: null,
+            }
+          }
+          if (listCalls === 3) {
+            return {
+              ok: false,
+              code: 'GEMINI_SIGN_IN_REQUIRED',
+              message: 'Gemini history request failed (HTTP 401).',
+              accountBlocked: true,
+              staleSessionCandidate: true,
+              dispatched: false,
+            }
+          }
+          if (listCalls === 4) {
+            // First post-reload probe still executes in doc-old and returns 401;
+            // next probe (listCalls === 5) sees the newly committed doc-new.
+            return {
+              ok: false,
+              code: 'GEMINI_SIGN_IN_REQUIRED',
+              message: 'Gemini history request failed (HTTP 401).',
+              accountBlocked: true,
+              staleSessionCandidate: true,
+              dispatched: false,
+            }
+          }
+          return {
+            ok: true,
+            items: [{ id: 'c_reloaded_fast', title: 'Reloaded while status=loading' }],
+            nextCursor: null,
+          }
+        }
+      },
+    })
+    const origCreate = f.deps.browser.tabs.create
+    f.deps.browser.tabs.create = async (opts) => {
+      const tab = await origCreate(opts)
+      tab.status = 'loading'
+      return tab
+    }
+    const updatedListeners = new Set()
+    f.deps.browser.tabs.onUpdated = {
+      addListener: (fn) => updatedListeners.add(fn),
+      removeListener: (fn) => updatedListeners.delete(fn),
+    }
+    f.deps.browser.tabs.reload = async (id) => {
+      const tab = f.tabs.get(id)
+      if (tab) tab.status = 'loading'
+      for (const fn of [...updatedListeners]) fn(id, { status: 'loading' })
+    }
+
+    const first = await f.service.listConversations({ limit: 5 })
+    expect(first.items[0].id).toBe('c_loaded_fast')
+
+    const second = await f.service.listConversations({ limit: 5 })
+    expect(second.items[0].id).toBe('c_reloaded_fast')
+    expect(listCalls).toBe(5)
+    expect(f.stored[GEMINI_WEB_RUNTIME_KEY].readTab.documentId).toBe('doc-new')
+    expect(f.stored[GEMINI_WEB_RUNTIME_KEY].accountPause).toBeUndefined()
+
+    // Confirm doc-old's 401 during reload did not latch an in-memory observedAccountPause.
+    const p = port()
+    await f.service.run({ session: f.session, port: p })
+    expect(p.messages.at(-1)).toMatchObject({ outcome: 'completed' })
+    expect(f.stored[GEMINI_WEB_RUNTIME_KEY].accountPause).toBeUndefined()
+  })
+
+  it('fails closed with dispatched:false if a loading tab never commits before hydration timeout', async () => {
+    const f = setup({
+      hydrationTimeoutMs: 300,
+      operation(op) {
+        if (op === 'inspect') throw new Error('Cannot access contents of url ""')
+      },
+    })
+    const origCreate = f.deps.browser.tabs.create
+    f.deps.browser.tabs.create = async (opts) => {
+      const tab = await origCreate(opts)
+      tab.status = 'loading'
+      return tab
+    }
+
+    const p = port()
+    await f.service.run({ session: f.session, port: p })
+    expect(p.messages.at(-1)).toMatchObject({
+      dispatched: false,
+      outcome: 'failed',
+      error: 'Gemini did not finish loading. Check its dedicated tab before sending again.',
+    })
+    expect(firstHold(f)).toBeNull()
+  })
+
+  it('retries transient early GEMINI_ACCOUNT_CHANGED on a new tab but still pauses on persistent account mismatch', async () => {
+    let calls = 0
+    const fTransient = setup({
+      hydrationTimeoutMs: 1000,
+      operation(op) {
+        if (op === 'history.list') {
+          calls += 1
+          if (calls === 1) {
+            return {
+              ok: false,
+              code: 'GEMINI_ACCOUNT_CHANGED',
+              message: 'Account label still hydrating.',
+              accountBlocked: true,
+              dispatched: false,
+            }
+          }
+          return {
+            ok: true,
+            items: [{ id: 'c_settled_acct', title: 'Settled account' }],
+            nextCursor: null,
+          }
+        }
+      },
+    })
+    const listed = await fTransient.service.listConversations({ limit: 5 })
+    expect(listed.items[0].id).toBe('c_settled_acct')
+    expect(calls).toBe(2)
+    expect(fTransient.stored[GEMINI_WEB_RUNTIME_KEY].accountPause).toBeUndefined()
+
+    const fRealMismatch = setup({
+      hydrationTimeoutMs: 300,
+      operation(op) {
+        if (op === 'history.list') {
+          return {
+            ok: false,
+            code: 'GEMINI_ACCOUNT_CHANGED',
+            message: 'This Gemini account differs from the connection checked in Settings.',
+            accountBlocked: true,
+            dispatched: false,
+          }
+        }
+      },
+    })
+    await expect(fRealMismatch.service.listConversations({ limit: 5 })).rejects.toThrow(
+      /differs from the connection/,
+    )
+    expect(fRealMismatch.stored[GEMINI_WEB_RUNTIME_KEY].accountPause).toMatchObject({
+      code: 'GEMINI_ACCOUNT_CHANGED',
+    })
+    expect(fRealMismatch.config.geminiWebReady).toBe(false)
+  })
+
+  it('never accepts a stale pre-reload document at timeout even if it returns ok', async () => {
+    let calls = 0
+    const f = setup({
+      hydrationTimeoutMs: 300,
+      documentId: () => 'doc-stuck',
+      operation(op) {
+        if (op === 'history.list') {
+          calls += 1
+          if (calls === 1) {
+            return {
+              ok: false,
+              code: 'GEMINI_HISTORY_UNAVAILABLE',
+              message: 'Stale WIZ token.',
+              staleSessionCandidate: true,
+              dispatched: false,
+            }
+          }
+          return {
+            ok: true,
+            items: [{ id: 'c_stale_doc', title: 'Stale document reply' }],
+            nextCursor: null,
+          }
+        }
+      },
+    })
+    f.deps.browser.tabs.reload = async () => {}
+    const stale = trackedTab(f, 55, { documentId: 'doc-stuck' })
+    f.tabs.get(55).status = 'complete'
+    f.stored[GEMINI_WEB_RUNTIME_KEY].tabs.pop()
+    f.stored[GEMINI_WEB_RUNTIME_KEY].readTab = stale
+
+    await expect(f.service.listConversations({ limit: 5 })).rejects.toThrow(
+      /did not finish loading/i,
+    )
+    expect(calls).toBeGreaterThan(1)
+  })
+
+  it('fails immediately on non-retriable result validation errors even while tab.status stays loading', async () => {
+    let inspectCalls = 0
+    const f = setup({
+      hydrationTimeoutMs: 5000,
+      operation(op) {
+        if (op === 'inspect') {
+          inspectCalls += 1
+          return { ok: true, ready: true, url: 'https://evil.example/app' }
+        }
+      },
+    })
+    const origCreate = f.deps.browser.tabs.create
+    f.deps.browser.tabs.create = async (opts) => {
+      const tab = await origCreate(opts)
+      tab.status = 'loading'
+      return tab
+    }
+
+    const p = port()
+    await f.service.run({ session: f.session, port: p })
+    expect(inspectCalls).toBe(1)
+    expect(p.messages.at(-1)).toMatchObject({
+      dispatched: false,
+      outcome: 'failed',
+      error: 'The Gemini result has an unsupported identity or output shape.',
+    })
+  })
+
+  it('does not wake a hidden tab if cancelled while an in-flight hydration probe is running', async () => {
+    const p = port()
+    let inspectCalls = 0
+    const f = setup({
+      hydrationTimeoutMs: 5000,
+      operation(op) {
+        if (op === 'inspect') {
+          inspectCalls += 1
+          if (inspectCalls === 9) {
+            p.onDisconnect.emit()
+          }
+          return {
+            ok: false,
+            code: 'GEMINI_EDITOR_UNAVAILABLE',
+            message: 'Gemini editor is not ready yet.',
+            hydrating: true,
+            dispatched: false,
+          }
+        }
+      },
+    })
+    const origCreate = f.deps.browser.tabs.create
+    f.deps.browser.tabs.create = async (opts) => {
+      const tab = await origCreate(opts)
+      tab.windowId = 1
+      tab.status = 'loading'
+      return tab
+    }
+    const wakeUpdates = []
+    const origUpdate = f.deps.browser.tabs.update
+    f.deps.browser.tabs.update = async (id, patch) => {
+      if (patch.active === true) wakeUpdates.push({ id, patch })
+      return origUpdate(id, patch)
+    }
+    f.tabs.set(99, { id: 99, windowId: 1, active: true, url: 'https://example.com' })
+
+    await f.service.run({ session: f.session, port: p })
+    expect(inspectCalls).toBe(9)
+    expect(wakeUpdates).toEqual([])
   })
 })

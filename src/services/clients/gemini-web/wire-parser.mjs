@@ -112,7 +112,7 @@ function findModelLabelInPayload(node, depth = 0) {
   if (typeof node === 'string') {
     const trimmed = node.trim()
     if (
-      /^(?:4\s+(?:Neon|Carbon|Argon|Hydrogen)|Gemini\s+\d(?:\.\d)?\s+\w+|3\.\d\s+\w+)(?:\s+(?:High|Medium|Low|Thinking|Pro|Flash|Lite))?$/i.test(
+      /^(?:4\s+(?:Neon|Carbon|Argon|Hydrogen|Helium)|Helium|Gemini\s+\d(?:\.\d)?\s+\w+|3\.\d\s+\w+)(?:\s+(?:High|Medium|Low|Thinking|Pro|Flash|Lite))?$/i.test(
         trimmed,
       )
     ) {
@@ -189,7 +189,10 @@ export function parseGeminiTurnInner(payload) {
       thoughts = firstCandidate[37][0][0].trim()
     }
     // Candidate completeness flag appears as a status array/enum once finalized (e.g. [1] or [2]).
-    if (Array.isArray(firstCandidate[8]) && (firstCandidate[8][0] === 1 || firstCandidate[8][0] === 2)) {
+    if (
+      Array.isArray(firstCandidate[8]) &&
+      (firstCandidate[8][0] === 1 || firstCandidate[8][0] === 2)
+    ) {
       candidateComplete = true
     }
   }

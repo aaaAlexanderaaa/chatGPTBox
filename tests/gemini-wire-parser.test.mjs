@@ -286,4 +286,15 @@ describe('Gemini wire-parser', () => {
     expect(parseGeminiTurnInner(null)).toBeNull()
     expect(parseGeminiTurnInner([])).toBeNull()
   })
+
+  it('recognizes Helium and 4 Helium model labels in parseGeminiTurnInner', () => {
+    expect(parseGeminiTurnInner(makeInnerPayload({ modelLabel: 'Helium' }))).toMatchObject({
+      modelLabel: 'Helium',
+    })
+    expect(parseGeminiTurnInner(makeInnerPayload({ modelLabel: '4 Helium Medium' }))).toMatchObject(
+      {
+        modelLabel: '4 Helium Medium',
+      },
+    )
+  })
 })

@@ -2,6 +2,7 @@
 export const GEMINI_WEB_MODEL = 'gemini-4-neon-high'
 export const GEMINI_WEB_CARBON_MODEL = 'gemini-4-carbon-high'
 export const GEMINI_WEB_HYDROGEN_MODEL = 'gemini-4-hydrogen'
+export const GEMINI_WEB_HELIUM_MODEL = 'gemini-helium'
 export const GEMINI_WEB_AUTO_MODEL = 'gemini-auto'
 export const GEMINI_WEB_SELECTION = `geminiweb/${GEMINI_WEB_MODEL}`
 export const GEMINI_WEB_MODEL_DESCRIPTION = '4 Neon'
@@ -37,6 +38,13 @@ export const GEMINI_WEB_MODEL_CATALOG = Object.freeze([
     supportsThinking: true,
   }),
   Object.freeze({
+    id: GEMINI_WEB_HELIUM_MODEL,
+    label: 'Helium',
+    matchPatterns: Object.freeze(['4 helium', 'helium']),
+    defaultThinkingEffort: '',
+    supportsThinking: true,
+  }),
+  Object.freeze({
     id: GEMINI_WEB_AUTO_MODEL,
     label: 'Auto',
     matchPatterns: Object.freeze(['auto']),
@@ -60,6 +68,14 @@ const GEMINI_WEB_MODEL_ALIASES = Object.freeze({
   'gemini-4-hydrogen-low': GEMINI_WEB_HYDROGEN_MODEL,
   'gemini-4-hydrogen-medium': GEMINI_WEB_HYDROGEN_MODEL,
   'gemini-4-hydrogen-high': GEMINI_WEB_HYDROGEN_MODEL,
+  'gemini-helium': GEMINI_WEB_HELIUM_MODEL,
+  'gemini-helium-low': GEMINI_WEB_HELIUM_MODEL,
+  'gemini-helium-medium': GEMINI_WEB_HELIUM_MODEL,
+  'gemini-helium-high': GEMINI_WEB_HELIUM_MODEL,
+  'gemini-4-helium': GEMINI_WEB_HELIUM_MODEL,
+  'gemini-4-helium-low': GEMINI_WEB_HELIUM_MODEL,
+  'gemini-4-helium-medium': GEMINI_WEB_HELIUM_MODEL,
+  'gemini-4-helium-high': GEMINI_WEB_HELIUM_MODEL,
   'gemini-auto': GEMINI_WEB_AUTO_MODEL,
 })
 
@@ -118,11 +134,7 @@ export function resolveGeminiWebTarget(
   const aliasSuffixEffort = rawId !== entry?.id ? suffixEffort : ''
   const configuredDefault = normalizeGeminiThinkingEffort(defaultThinkingLevel)
   const desiredEffort =
-    explicitEffort ||
-    aliasSuffixEffort ||
-    configuredDefault ||
-    entry?.defaultThinkingEffort ||
-    ''
+    explicitEffort || aliasSuffixEffort || configuredDefault || entry?.defaultThinkingEffort || ''
   return {
     modelId: entry?.id || canonicalId || GEMINI_WEB_MODEL,
     modelLabel: entry?.label || '',

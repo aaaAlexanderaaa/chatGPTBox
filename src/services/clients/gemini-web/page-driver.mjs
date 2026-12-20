@@ -216,26 +216,85 @@ export function createGeminiPageDriver({ browser, now = Date.now, delay }) {
     }
   }
 
+  async function waitForModeMenu(entry, predicate, maxMs = 800, stepMs = 150) {
+    const deadline = now() + maxMs
+    let latest = await execInTab(entry, queryGeminiModeMenuDom, [])
+    while (!predicate(latest) && now() < deadline) {
+      await delay(stepMs)
+      latest = await execInTab(entry, queryGeminiModeMenuDom, [])
+    }
+    return latest
+  }
+
+  async function openModeMenuWithWake(entry) {
+    const state = await execInTab(entry, queryGeminiModeMenuDom, [])
+    if (!state?.ok || state.menuOpen || !state.button) return state
+    await execInTab(entry, queryGeminiModeMenuDom, [{ action: 'open' }])
+    const opened = await waitForModeMenu(entry, (item) => Boolean(item?.ok && item.menuOpen), 600)
+    if (opened?.ok && opened.menuOpen) return opened
+    return withBriefTabWake(entry, async () => {
+      // Allow pending Chromium/Angular frames from the initial click to paint
+      // after waking the tab so a second click cannot toggle the menu closed.
+      const afterWake = await waitForModeMenu(
+        entry,
+        (item) => Boolean(item?.ok && item.menuOpen),
+        350,
+        100,
+      )
+      if (afterWake?.ok && afterWake.menuOpen) return afterWake
+      if (!afterWake?.ok || !afterWake.button) return afterWake
+      if (!afterWake.button.expanded) {
+        await execInTab(entry, queryGeminiModeMenuDom, [{ action: 'open' }])
+      }
+      return waitForModeMenu(entry, (item) => Boolean(item?.ok && item.menuOpen), 800)
+    })
+  }
+
+  async function openThinkingSubmenuWithWake(entry, trigger) {
+    if (!trigger?.expanded) {
+      await execInTab(entry, queryGeminiModeMenuDom, [{ action: 'openThinking' }])
+    }
+    const subMenu = await waitForModeMenu(
+      entry,
+      (item) => Boolean(item?.ok && (item.thinkingOptions || []).length > 0),
+      600,
+    )
+    if ((subMenu?.thinkingOptions || []).length > 0) return subMenu
+    return withBriefTabWake(entry, async () => {
+      const afterWake = await waitForModeMenu(
+        entry,
+        (item) => Boolean(item?.ok && (item.thinkingOptions || []).length > 0),
+        350,
+        100,
+      )
+      if ((afterWake?.thinkingOptions || []).length > 0) return afterWake
+      if (!afterWake?.ok || !afterWake.thinkingTrigger || afterWake.thinkingTrigger.disabled) {
+        return afterWake
+      }
+      if (!afterWake.thinkingTrigger.expanded) {
+        await execInTab(entry, queryGeminiModeMenuDom, [{ action: 'openThinking' }])
+      }
+      return waitForModeMenu(
+        entry,
+        (item) => Boolean(item?.ok && (item.thinkingOptions || []).length > 0),
+        800,
+      )
+    })
+  }
+
   async function probeAvailableModels(entry) {
     try {
-      const initial = await execInTab(entry, queryGeminiModeMenuDom, [])
-      if (!initial?.ok || !initial.button) return { availableModels: [], thinking: '' }
-      if (!initial.menuOpen) {
-        await execInTab(entry, queryGeminiModeMenuDom, [{ action: 'open' }])
-        await delay(300)
+      const opened = await openModeMenuWithWake(entry)
+      if (!opened?.ok || !opened.button || !opened.menuOpen) {
+        return { availableModels: [], thinking: '' }
       }
-      const opened = await execInTab(entry, queryGeminiModeMenuDom, [])
       const labels = (opened?.models || [])
         .filter((item) => !item.disabled && !item.locked)
         .map((item) => item.label)
       const selectedModel = (opened?.models || []).find((item) => item.checked)?.label || ''
       let thinking = ''
       if (opened?.thinkingTrigger && !opened.thinkingTrigger.disabled) {
-        if (!opened.thinkingTrigger.expanded) {
-          await execInTab(entry, queryGeminiModeMenuDom, [{ action: 'openThinking' }])
-          await delay(250)
-        }
-        const sub = await execInTab(entry, queryGeminiModeMenuDom, [])
+        const sub = await openThinkingSubmenuWithWake(entry, opened.thinkingTrigger)
         const checkedOpt = (sub?.thinkingOptions || []).find((opt) => opt.checked)
         if (checkedOpt) {
           if (thinkingOptionMatches(checkedOpt, 'high')) thinking = 'high'
@@ -264,6 +323,8 @@ export function createGeminiPageDriver({ browser, now = Date.now, delay }) {
           accountSalt: entry.accountSalt,
           expectedAccountFingerprint: entry.accountFingerprint,
           requireBoundAccount: data.requireBoundAccount === true,
+          requireModePicker: data.requireModePicker === true,
+          expectConversationId: data.expectConversationId || '',
         },
       ],
       { pinDocument: Boolean(entry.documentId) },
@@ -352,23 +413,7 @@ export function createGeminiPageDriver({ browser, now = Date.now, delay }) {
       )
     }
 
-    const openMenu = async () => {
-      const state = await execInTab(entry, queryGeminiModeMenuDom, [])
-      if (state?.ok && !state.menuOpen && state.button) {
-        await execInTab(entry, queryGeminiModeMenuDom, [{ action: 'open' }])
-        await delay(300)
-        const opened = await execInTab(entry, queryGeminiModeMenuDom, [])
-        if (opened?.ok && opened.menuOpen) return opened
-        return withBriefTabWake(entry, async () => {
-          await execInTab(entry, queryGeminiModeMenuDom, [{ action: 'open' }])
-          await delay(350)
-          return execInTab(entry, queryGeminiModeMenuDom, [])
-        })
-      }
-      return state
-    }
-
-    let menu = await openMenu()
+    let menu = await openModeMenuWithWake(entry)
     if (!menu?.ok || !menu.menuOpen) {
       return failConfigure(
         'GEMINI_MODEL_MISMATCH',
@@ -413,7 +458,7 @@ export function createGeminiPageDriver({ browser, now = Date.now, delay }) {
 
     let appliedThinking = ''
     if (wantThinking) {
-      menu = await openMenu()
+      menu = await openModeMenuWithWake(entry)
       const trigger = menu?.thinkingTrigger
       if (!trigger || trigger.disabled) {
         await closeModeMenu(entry)
@@ -426,18 +471,7 @@ export function createGeminiPageDriver({ browser, now = Date.now, delay }) {
         }
         return { ok: true, model: menu?.button?.label || dom.model, thinking: '' }
       }
-      if (!trigger.expanded) {
-        await execInTab(entry, queryGeminiModeMenuDom, [{ action: 'openThinking' }])
-        await delay(300)
-      }
-      let subMenu = await execInTab(entry, queryGeminiModeMenuDom, [])
-      if (!(subMenu?.thinkingOptions || []).length) {
-        subMenu = await withBriefTabWake(entry, async () => {
-          await execInTab(entry, queryGeminiModeMenuDom, [{ action: 'openThinking' }])
-          await delay(350)
-          return execInTab(entry, queryGeminiModeMenuDom, [])
-        })
-      }
+      const subMenu = await openThinkingSubmenuWithWake(entry, trigger)
       const opt = (subMenu?.thinkingOptions || []).find((item) =>
         thinkingOptionMatches(item, wantThinking),
       )

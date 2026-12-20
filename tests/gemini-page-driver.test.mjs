@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import {
   GEMINI_WEB_AUTO_MODEL,
   GEMINI_WEB_CARBON_MODEL,
+  GEMINI_WEB_HELIUM_MODEL,
   GEMINI_WEB_HYDROGEN_MODEL,
   GEMINI_WEB_MODEL,
   normalizeGeminiAccountModels,
@@ -156,7 +157,7 @@ function makeHarness(pageOverrides = {}) {
               if (match.triggersUpsell) {
                 state.upsellDialog = 'Upgrade to Google AI Ultra'
               } else {
-                state.model = match.label.replace(/^.*\b(Auto|4 \w+).*$/i, '$1')
+                state.model = match.label.replace(/^.*\b(Auto|4 \w+|Helium).*$/i, '$1')
               }
               state.menuOpen = false
               state.thinkingExpanded = false
@@ -933,6 +934,7 @@ describe('Gemini zero-CDP page driver', () => {
   it('does not mark hydrating Gemini DOM as accountBlocked unless a Sign in button is visible (P0-4 / P0-5)', async () => {
     const runInDom = async (html, fn) => {
       const dom = new JSDOM(html, { url: 'https://gemini.google.com/app' })
+      await new Promise((resolve) => setTimeout(resolve, 0))
       const { window } = dom
       const prev = {
         window: globalThis.window,
@@ -1055,5 +1057,411 @@ describe('Gemini zero-CDP page driver', () => {
       { tabId: 7, patch: { active: true } },
       { tabId: 88, patch: { active: true } },
     ])
+  })
+
+  it('supports Helium in the Gemini model catalog and switches cleanly between Helium and 4 Neon', async () => {
+    expect(resolveGeminiWebTarget(GEMINI_WEB_HELIUM_MODEL)).toMatchObject({
+      modelId: 'gemini-helium',
+      modelLabel: 'Helium',
+      explicitModel: true,
+      thinkingEffort: '',
+    })
+    expect(resolveGeminiWebTarget('gemini-helium-high')).toMatchObject({
+      modelId: 'gemini-helium',
+      thinkingEffort: 'high',
+      thinkingLevel: 'THINKING_LEVEL_EXTENDED',
+    })
+    expect(resolveGeminiWebTarget('gemini-4-helium-medium')).toMatchObject({
+      modelId: 'gemini-helium',
+      thinkingEffort: 'medium',
+    })
+    expect(
+      normalizeGeminiAccountModels(['Auto Adapts to your needs', 'Everyday help Helium', '4 Neon']),
+    ).toEqual(['gemini-auto', 'gemini-helium', 'gemini-4-neon-high'])
+
+    const h = makeHarness({
+      model: 'Helium High',
+      thinking: 'high',
+      availableModels: [
+        { label: 'Auto Adapts to your needs', point: { x: 100, y: 100 }, disabled: false },
+        { label: 'Everyday help Helium', point: { x: 100, y: 140 }, disabled: false },
+        { label: 'Deeper analysis 4 Neon', point: { x: 100, y: 180 }, disabled: false },
+      ],
+    })
+    const switchedToNeon = await h.driver.execute(h.entry, 'configure', {
+      modelId: GEMINI_WEB_MODEL,
+      thinkingEffort: 'high',
+      requireThinking: 'high',
+    })
+    expect(switchedToNeon).toMatchObject({ ok: true, model: '4 Neon', thinking: 'high' })
+
+    const switchedToHelium = await h.driver.execute(h.entry, 'configure', {
+      modelId: GEMINI_WEB_HELIUM_MODEL,
+      thinkingEffort: 'medium',
+      requireThinking: 'medium',
+    })
+    expect(switchedToHelium).toMatchObject({ ok: true, model: 'Helium', thinking: 'medium' })
+  })
+
+  it('does not double-toggle the mode menu closed when waking a hidden tab flushes the first click', async () => {
+    let clock = 1000
+    let active = false
+    let pendingOpenFromHiddenClick = false
+    let menuOpen = false
+    let openClicks = 0
+    let model = '4 Neon'
+    const tabUpdates = []
+    const browser = {
+      tabs: {
+        async get(tabId) {
+          return {
+            id: tabId,
+            windowId: 1,
+            active,
+            url: 'https://gemini.google.com/app#chatgptbox-gemini-owner-1',
+            status: 'complete',
+          }
+        },
+        async query() {
+          return [{ id: 99, windowId: 1, active: !active }]
+        },
+        async update(tabId, patch) {
+          tabUpdates.push({ tabId, patch })
+          if (tabId === 7 && patch.active === true) {
+            active = true
+            // Activating the hidden tab flushes the deferred first click on the next frame.
+            if (pendingOpenFromHiddenClick) {
+              pendingOpenFromHiddenClick = false
+              menuOpen = true
+            }
+          } else if (tabId === 99 && patch.active === true) {
+            active = false
+          }
+          return { id: tabId, ...patch }
+        },
+      },
+      scripting: {
+        async executeScript({ func, args = [] }) {
+          let result
+          if (func === inspectGeminiPageDom) {
+            result = {
+              ok: true,
+              ready: true,
+              model,
+              thinking: 'high',
+              busy: false,
+              draft: false,
+              turnCount: 0,
+              userQueryCount: 0,
+              modelResponseCount: 0,
+              conversationId: '',
+              url: 'https://gemini.google.com/app',
+              hash: '#chatgptbox-gemini-owner-1',
+              accountFingerprint: 'a'.repeat(64),
+            }
+          } else if (func === queryGeminiModeMenuDom) {
+            const opts = args[0] || {}
+            if (opts.action === 'open') {
+              openClicks += 1
+              if (!active) {
+                pendingOpenFromHiddenClick = true
+              } else {
+                // Real button click toggles the menu; a blind second click would close it.
+                menuOpen = !menuOpen
+              }
+            } else if (opts.action === 'close') {
+              menuOpen = false
+            } else if (opts.action === 'selectModel') {
+              model = 'Helium'
+              menuOpen = false
+            }
+            result = {
+              ok: true,
+              clicked: Boolean(opts.action),
+              button: { label: model, expanded: menuOpen, controlsId: 'm', point: { x: 1, y: 1 } },
+              menuOpen,
+              upsellDialog: '',
+              models: menuOpen
+                ? [
+                    {
+                      label: 'Helium',
+                      checked: model.includes('Helium'),
+                      disabled: false,
+                      locked: false,
+                    },
+                    {
+                      label: '4 Neon',
+                      checked: model.includes('4 Neon'),
+                      disabled: false,
+                      locked: false,
+                    },
+                  ]
+                : [],
+              thinkingTrigger: null,
+              thinkingOptions: [],
+            }
+          }
+          return [{ frameId: 0, documentId: 'doc-1', result }]
+        },
+      },
+    }
+    const driver = createGeminiPageDriver({
+      browser,
+      now: () => clock,
+      delay: async (ms) => {
+        clock += ms
+      },
+    })
+    const entry = {
+      tabId: 7,
+      ownerId: 'owner-1',
+      accountSalt: 'salt',
+      accountFingerprint: 'a'.repeat(64),
+    }
+    const configured = await driver.execute(entry, 'configure', {
+      modelId: GEMINI_WEB_HELIUM_MODEL,
+    })
+    expect(configured).toMatchObject({ ok: true, model: 'Helium', thinking: 'high' })
+    expect(openClicks).toBe(1)
+    expect(tabUpdates).toEqual([
+      { tabId: 7, patch: { active: true } },
+      { tabId: 99, patch: { active: true } },
+    ])
+  })
+
+  it('treats loading readyState, unmounted mode picker, and unrendered continuation turns as hydrating', async () => {
+    const runInDom = async (html, url, fn) => {
+      const dom = new JSDOM(html, { url })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      const prev = {
+        window: globalThis.window,
+        document: globalThis.document,
+        location: globalThis.location,
+        getComputedStyle: globalThis.getComputedStyle,
+      }
+      globalThis.window = dom.window
+      globalThis.document = dom.window.document
+      globalThis.location = dom.window.location
+      globalThis.getComputedStyle = dom.window.getComputedStyle
+      try {
+        return await fn(dom.window)
+      } finally {
+        Object.assign(globalThis, prev)
+      }
+    }
+
+    const baseHtml =
+      '<!doctype html><a href="https://accounts.google.com/SignOutOptions" aria-label="Google Account: Test (t@example.com)"></a><rich-textarea><div class="ql-editor" contenteditable="true"></div></rich-textarea>'
+
+    const loadingDoc = await runInDom(
+      '<!doctype html><a href="https://accounts.google.com/ServiceLogin">Sign in</a><rich-textarea><div class="ql-editor" contenteditable="true"></div><div class="ql-editor" contenteditable="true"></div></rich-textarea>',
+      'https://gemini.google.com/app',
+      (win) => {
+        for (const el of win.document.querySelectorAll('a, .ql-editor')) {
+          el.getBoundingClientRect = () => ({ left: 10, top: 10, width: 300, height: 40 })
+        }
+        Object.defineProperty(win.document, 'readyState', { value: 'loading', configurable: true })
+        return inspectGeminiPageDom({ accountSalt: 'salt-1' })
+      },
+    )
+    expect(loadingDoc).toMatchObject({
+      ok: false,
+      code: 'GEMINI_EDITOR_UNAVAILABLE',
+      hydrating: true,
+      dispatched: false,
+    })
+    expect(loadingDoc.accountBlocked).toBeUndefined()
+
+    const loadingRpc = await runInDom(
+      '<!doctype html><a href="https://accounts.google.com/ServiceLogin">Sign in</a>',
+      'https://gemini.google.com/app',
+      (win) => {
+        win.document.querySelector('a').getBoundingClientRect = () => ({
+          left: 10,
+          top: 10,
+          width: 100,
+          height: 30,
+        })
+        Object.defineProperty(win.document, 'readyState', { value: 'loading', configurable: true })
+        return runGeminiSameOriginBatchexecute({
+          rpcId: 'MaZiqc',
+          payloadJson: '[]',
+          accountSalt: 'salt-1',
+        })
+      },
+    )
+    expect(loadingRpc).toMatchObject({
+      ok: false,
+      code: 'GEMINI_HISTORY_UNAVAILABLE',
+      hydrating: true,
+      staleSessionCandidate: true,
+      dispatched: false,
+    })
+    expect(loadingRpc.accountBlocked).toBeUndefined()
+
+    const missingPicker = await runInDom(baseHtml, 'https://gemini.google.com/app', (win) => {
+      const ed = win.document.querySelector('.ql-editor')
+      ed.getBoundingClientRect = () => ({ left: 10, top: 10, width: 300, height: 40 })
+      return inspectGeminiPageDom({ accountSalt: 'salt-1', requireModePicker: true })
+    })
+    expect(missingPicker).toMatchObject({
+      ok: false,
+      code: 'GEMINI_EDITOR_UNAVAILABLE',
+      hydrating: true,
+      dispatched: false,
+    })
+
+    const missingTurns = await runInDom(
+      baseHtml,
+      'https://gemini.google.com/app/conv12345678',
+      (win) => {
+        const ed = win.document.querySelector('.ql-editor')
+        ed.getBoundingClientRect = () => ({ left: 10, top: 10, width: 300, height: 40 })
+        return inspectGeminiPageDom({
+          accountSalt: 'salt-1',
+          expectConversationId: 'c_conv12345678',
+        })
+      },
+    )
+    expect(missingTurns).toMatchObject({
+      ok: false,
+      code: 'GEMINI_EDITOR_UNAVAILABLE',
+      hydrating: true,
+      dispatched: false,
+    })
+
+    // Unhydrated SignOutOptions link carrying only badge text (no aria-label/title yet) must wait as hydrating,
+    // never hash raw child text into a false GEMINI_ACCOUNT_CHANGED pause.
+    const unhydratedBadgeHtml =
+      '<!doctype html><a href="https://accounts.google.com/SignOutOptions">Pro</a><rich-textarea><div class="ql-editor" contenteditable="true"></div></rich-textarea>'
+    const unhydratedInspect = await runInDom(
+      unhydratedBadgeHtml,
+      'https://gemini.google.com/app',
+      (win) => {
+        const ed = win.document.querySelector('.ql-editor')
+        ed.getBoundingClientRect = () => ({ left: 10, top: 10, width: 300, height: 40 })
+        return inspectGeminiPageDom({
+          accountSalt: 'salt-1',
+          expectedAccountFingerprint: 'a'.repeat(64),
+        })
+      },
+    )
+    expect(unhydratedInspect).toMatchObject({
+      ok: false,
+      code: 'GEMINI_SIGN_IN_REQUIRED',
+      hydrating: true,
+      dispatched: false,
+    })
+    expect(unhydratedInspect.accountBlocked).toBeUndefined()
+
+    const unhydratedRpc = await runInDom(unhydratedBadgeHtml, 'https://gemini.google.com/app', () =>
+      runGeminiSameOriginBatchexecute({
+        rpcId: 'MaZiqc',
+        payloadJson: '[]',
+        accountSalt: 'salt-1',
+        expectedAccountFingerprint: 'a'.repeat(64),
+      }),
+    )
+    expect(unhydratedRpc).toMatchObject({
+      ok: false,
+      code: 'GEMINI_SIGN_IN_REQUIRED',
+      hydrating: true,
+      staleSessionCandidate: true,
+      dispatched: false,
+    })
+    expect(unhydratedRpc.accountBlocked).toBeUndefined()
+  })
+
+  it('bails out immediately after waking when the mode button disappears instead of polling 800ms in foreground', async () => {
+    let clock = 1000
+    let active = false
+    let openCalls = 0
+    let wakeStartedAt = null
+    let wakeEndedAt = null
+    const browser = {
+      tabs: {
+        async get(tabId) {
+          return {
+            id: tabId,
+            windowId: 1,
+            active,
+            url: 'https://gemini.google.com/app#chatgptbox-gemini-owner-1',
+            status: 'complete',
+          }
+        },
+        async query() {
+          return [{ id: 99, windowId: 1, active: !active }]
+        },
+        async update(tabId, patch) {
+          if (tabId === 7 && patch.active === true) {
+            active = true
+            wakeStartedAt = clock
+          } else if (tabId === 99 && patch.active === true) {
+            active = false
+            wakeEndedAt = clock
+          }
+          return { id: tabId, ...patch }
+        },
+      },
+      scripting: {
+        async executeScript({ func, args = [] }) {
+          let result
+          if (func === inspectGeminiPageDom) {
+            result = {
+              ok: true,
+              ready: true,
+              model: '4 Neon',
+              thinking: 'high',
+              busy: false,
+              draft: false,
+              turnCount: 0,
+              userQueryCount: 0,
+              modelResponseCount: 0,
+              conversationId: '',
+              url: 'https://gemini.google.com/app',
+              hash: '#chatgptbox-gemini-owner-1',
+              accountFingerprint: 'a'.repeat(64),
+            }
+          } else if (func === queryGeminiModeMenuDom) {
+            const opts = args[0] || {}
+            if (opts.action === 'open') openCalls += 1
+            // Once awakened, simulate the mode button having unmounted.
+            result = active
+              ? { ok: false, reason: 'mode_button_not_found' }
+              : {
+                  ok: true,
+                  clicked: Boolean(opts.action),
+                  button: {
+                    label: '4 Neon',
+                    expanded: false,
+                    controlsId: '',
+                    point: { x: 1, y: 1 },
+                  },
+                  menuOpen: false,
+                  upsellDialog: '',
+                  models: [],
+                  thinkingTrigger: null,
+                  thinkingOptions: [],
+                }
+          }
+          return [{ frameId: 0, documentId: 'doc-1', result }]
+        },
+      },
+    }
+    const driver = createGeminiPageDriver({
+      browser,
+      now: () => clock,
+      delay: async (ms) => {
+        clock += ms
+      },
+    })
+    const res = await driver.execute(
+      { tabId: 7, ownerId: 'owner-1', accountSalt: 'salt', accountFingerprint: 'a'.repeat(64) },
+      'configure',
+      { modelId: GEMINI_WEB_HELIUM_MODEL },
+    )
+    expect(res).toMatchObject({ ok: false, code: 'GEMINI_MODEL_MISMATCH', dispatched: false })
+    expect(openCalls).toBe(1)
+    expect(wakeEndedAt - wakeStartedAt).toBeLessThanOrEqual(450)
   })
 })

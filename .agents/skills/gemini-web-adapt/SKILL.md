@@ -24,13 +24,13 @@ description: 维护本项目的 Gemini Web 原生网页适配，在官网运行�
 
 1. **写入侧只依赖公开 DOM/ARIA，绝不挂载 `chrome.debugger`**：
    - 在 `src/services/clients/gemini-web/dom-driver.mjs` 中用公开语义锚点操作编辑器（`execCommand('insertText')` + 段落节点兜底）、发送/停止按钮、模型选择按钮和思考档位子菜单，所有导出函数必须完全自包含（无外部模块依赖、无 Babel helper），便于 `chrome.scripting.executeScript` 序列化执行。
-   - Chromium/Brave 会挂起从未可见的后台 tab 的 `requestAnimationFrame` 与 WebChannel/WAA 初始化；`gemini-web-tabs.mjs` 为新 tab 设置 `autoDiscardable: false`，`page-driver.mjs` 在后台发送未立即刷出请求时于窗口内短暂激活该 tab（不抢占系统窗口焦点）至请求发出后立即切回用户原 tab。
+   - Chromium/Brave 会挂起从未可见的后台 tab 的 `requestAnimationFrame` 与 WebChannel/WAA 初始化；`gemini-web-tabs.mjs` 为新 tab 设置 `autoDiscardable: false`，新建/重载 tab 只要导航已落到 `gemini.google.com/app` 即进入 DOM/会话就绪探测（不死等 `tab.status === 'complete'`/`window.onload`，避免慢子资源卡死 60 秒以上），`page-driver.mjs` 在后台打开模式菜单或发送未立即刷出请求时于窗口内短暂激活该 tab（不抢占系统窗口焦点，唤醒后先复查菜单状态再决定是否补点）并立即切回用户原 tab。
    - 不嗅探或调用 Angular/NgRx 混淆内部字段，不重建 Google 聊天请求、不搬运 cookie 或伪造 BotGuard，也不挂载 `chrome.debugger`。
 2. **读取侧以 DOM 稳定判定 + 同源 `hNvQHb` 定稿**：
    - `extractGeminiDomResponse` 只读取 `message-content .markdown` / `message-content` / `.model-response-text`，不回退抓取整个 `model-response`（避免把“Searching the web”或思考进度条误当正文）；同时通过 Stop / `Answer now` / 加载指示器判定生成状态，并透传页面错误条与挑战弹窗实现快速失败。
    - 生成结束且正文稳定 2.5 秒后，`page-driver.mjs` 调用同源 `hNvQHb`（若服务端落盘略滞后则 800ms 后重试一次）回填权威 `serverTurnId`、`responseId`、`responseTimestamp` 与服务端原始 Markdown；若 `hNvQHb` 暂不可用则直接返回稳定 DOM Markdown，绝不重发。
 3. **模型与思考档位**：
-   - 支持从 `Check Gemini page` 通过纯 DOM 菜单点击自动探测账号可用模型（`4 Neon`、`4 Carbon`、`4 Hydrogen`、`Auto`）并写入 `geminiWebAccountModels`（目录定义在 `src/config/gemini-web.mjs`）。
+   - 支持从 `Check Gemini page` 通过纯 DOM 菜单点击自动探测账号可用模型（`4 Neon`、`4 Carbon`、`4 Hydrogen`、`Helium`、`Auto`）并写入 `geminiWebAccountModels`（目录定义在 `src/config/gemini-web.mjs`）。
    - 调用方指定模型或 `thinkingEffort`（`low` / `medium` / `high`）时，通过纯 DOM 点击模式选择器和思考档位子菜单并复验结果；账号不可用时发送前拒绝，不静默降级。
 4. **历史读取**：
    - 在独立只读 tab 中使用同源 `batchexecute` RPC（`MaZiqc` 列表、`hNvQHb` 详情，读取公开 `window.WIZ_global_data` 的 `SNlM0e` / `cfb2h` / `FdrFJe`）。

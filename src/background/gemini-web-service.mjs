@@ -47,7 +47,7 @@ export function createGeminiWebService(deps = {}) {
     uuid,
     activeRuns,
     driver: deps.driver || null,
-    hydrationTimeoutMs: deps.hydrationTimeoutMs ?? 12000,
+    hydrationTimeoutMs: deps.hydrationTimeoutMs ?? 30000,
   })
 
   async function enabled() {
@@ -65,7 +65,6 @@ export function createGeminiWebService(deps = {}) {
     tabRuntime,
     enabled,
     now,
-    delay,
     uuid,
     activeRuns,
     flags,
@@ -184,14 +183,11 @@ export function createGeminiWebService(deps = {}) {
         control.tabId = allocated.tabId
         return allocated
       })
-      const loadingDeadline = now() + 60000
-      while ((await browser.tabs.get(entry.tabId)).status !== 'complete') {
-        if (now() >= loadingDeadline)
-          throw notSent(
-            'Gemini did not finish loading. Check its dedicated tab before sending again.',
-          )
-        await delay(300)
-      }
+      await tabRuntime.waitTabNavigation(entry.tabId, {
+        errorMessage:
+          'Gemini did not finish loading. Check its dedicated tab before sending again.',
+        cancelled,
+      })
       post(sink, { session }) // binding only: not provider acceptance
       if (cancelled()) return
       const target = resolveGeminiWebTarget(
@@ -212,7 +208,19 @@ export function createGeminiWebService(deps = {}) {
         ...selectionRequirement,
       }
       const currentDocument = { ...entry, documentId: undefined }
-      const inspected = await tabRuntime.invokeHydrated(currentDocument, 'inspect', {}, cancelled)
+      const inspected = await tabRuntime.invokeHydrated(
+        currentDocument,
+        'inspect',
+        {
+          requireModePicker: Boolean(target.explicitModel || target.thinkingEffort),
+          expectConversationId: session.conversationId || '',
+        },
+        cancelled,
+        {
+          loadingTimeoutMessage:
+            'Gemini did not finish loading. Check its dedicated tab before sending again.',
+        },
+      )
       if (!inspected.ok) throw nativeError(inspected, true)
       const documentChanged = entry.documentId !== currentDocument.documentId
       if (

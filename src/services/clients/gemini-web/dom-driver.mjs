@@ -31,6 +31,11 @@ export async function inspectGeminiPageDom(options = {}) {
     ) {
       return fail('GEMINI_PAGE_REQUIRED', 'Open Gemini in this browser and sign in first.')
     }
+    if (document.readyState === 'loading') {
+      return fail('GEMINI_EDITOR_UNAVAILABLE', 'Gemini page is still loading. Check its tab.', {
+        hydrating: true,
+      })
+    }
 
     const findVisibleSignInButton = () =>
       [...document.querySelectorAll('a[href], button')].some((el) => {
@@ -65,18 +70,25 @@ export async function inspectGeminiPageDom(options = {}) {
     const editor = editors[0]
 
     // Account link may sit in the top-right bar or bottom-left sidebar depending on UI rollout.
+    // Prefer a SignOutOptions anchor that already carries a hydrated aria-label/title;
+    // never hash raw child text (e.g. a "Pro" badge) while the account label is still hydrating.
+    const signOutLinks = [...document.querySelectorAll('a[href]')].filter((el) => {
+      try {
+        const url = new URL(el.href)
+        return url.origin === 'https://accounts.google.com' && url.pathname === '/SignOutOptions'
+      } catch {
+        return false
+      }
+    })
     const accountEl =
-      [...document.querySelectorAll('a[href]')].find((el) => {
-        try {
-          const url = new URL(el.href)
-          return url.origin === 'https://accounts.google.com' && url.pathname === '/SignOutOptions'
-        } catch {
-          return false
-        }
-      }) ||
+      signOutLinks.find((el) =>
+        Boolean((el.getAttribute('aria-label') || el.getAttribute('title') || '').trim()),
+      ) ||
       [...document.querySelectorAll('a[aria-label], button[aria-label]')].find((el) =>
         /^(?:Google Account|Google 账号|Google 帳戶):/i.test(el.getAttribute('aria-label') || ''),
-      )
+      ) ||
+      signOutLinks[0] ||
+      null
 
     if (!accountEl) {
       const signInBtn = findVisibleSignInButton()
@@ -88,15 +100,16 @@ export async function inspectGeminiPageDom(options = {}) {
     }
 
     // Keep raw account label inside the page; return only the salted SHA-256 fingerprint.
-    const accountIdentity =
+    const accountIdentity = (
       accountEl.getAttribute('aria-label') ||
       accountEl.getAttribute('title') ||
-      normalized(accountEl.textContent)
+      ''
+    ).trim()
     if (!accountIdentity) {
       return fail(
-        'GEMINI_ACCOUNT_CHANGED',
-        'The Google account could not be confirmed. Check Gemini before continuing.',
-        { accountBlocked: true },
+        'GEMINI_SIGN_IN_REQUIRED',
+        'Google account label is still hydrating. Check Gemini before continuing.',
+        { hydrating: true },
       )
     }
     if (
@@ -196,6 +209,13 @@ export async function inspectGeminiPageDom(options = {}) {
         '[data-test-id="bard-mode-menu-button"], bard-mode-switcher button, button[aria-label*="mode picker" i], button[aria-label*="模式" i]',
       ),
     ].find(visible)
+    if (options.requireModePicker === true && !modeBtn) {
+      return fail(
+        'GEMINI_EDITOR_UNAVAILABLE',
+        'Gemini mode picker is not ready yet. Check its tab.',
+        { hydrating: true },
+      )
+    }
     const modeLabel = modeBtn
       ? normalized(modeBtn.innerText || modeBtn.getAttribute('aria-label') || '')
       : ''
@@ -211,6 +231,19 @@ export async function inspectGeminiPageDom(options = {}) {
     const conversationId = pathMatch ? `c_${pathMatch[1]}` : ''
     const userQueryCount = document.querySelectorAll('user-query').length
     const modelResponseCount = document.querySelectorAll('model-response').length
+    if (
+      typeof options.expectConversationId === 'string' &&
+      options.expectConversationId &&
+      conversationId === options.expectConversationId &&
+      userQueryCount === 0 &&
+      modelResponseCount === 0
+    ) {
+      return fail(
+        'GEMINI_EDITOR_UNAVAILABLE',
+        'Gemini conversation turns are still loading. Check its tab.',
+        { hydrating: true },
+      )
+    }
 
     return {
       ok: true,
@@ -1125,18 +1158,29 @@ export async function runGeminiSameOriginBatchexecute(options = {}) {
     ) {
       return fail('GEMINI_PAGE_REQUIRED', 'Open Gemini in this browser and sign in first.')
     }
+    if (document.readyState === 'loading') {
+      return fail('GEMINI_HISTORY_UNAVAILABLE', 'Gemini page is still loading. Check its tab.', {
+        hydrating: true,
+        staleSessionCandidate: true,
+      })
+    }
+    const signOutLinks = [...document.querySelectorAll('a[href]')].filter((el) => {
+      try {
+        const url = new URL(el.href)
+        return url.origin === 'https://accounts.google.com' && url.pathname === '/SignOutOptions'
+      } catch {
+        return false
+      }
+    })
     const accountEl =
-      [...document.querySelectorAll('a[href]')].find((el) => {
-        try {
-          const url = new URL(el.href)
-          return url.origin === 'https://accounts.google.com' && url.pathname === '/SignOutOptions'
-        } catch {
-          return false
-        }
-      }) ||
+      signOutLinks.find((el) =>
+        Boolean((el.getAttribute('aria-label') || el.getAttribute('title') || '').trim()),
+      ) ||
       [...document.querySelectorAll('a[aria-label], button[aria-label]')].find((el) =>
         /^(?:Google Account|Google 账号|Google 帳戶):/i.test(el.getAttribute('aria-label') || ''),
-      )
+      ) ||
+      signOutLinks[0] ||
+      null
     if (!accountEl) {
       const signInBtn = [...document.querySelectorAll('a[href], button')].some((el) => {
         const rect = el.getBoundingClientRect()
@@ -1157,10 +1201,18 @@ export async function runGeminiSameOriginBatchexecute(options = {}) {
           : { hydrating: true, staleSessionCandidate: true },
       )
     }
-    const accountIdentity =
+    const accountIdentity = (
       accountEl.getAttribute('aria-label') ||
       accountEl.getAttribute('title') ||
-      normalized(accountEl.textContent)
+      ''
+    ).trim()
+    if (!accountIdentity) {
+      return fail(
+        'GEMINI_SIGN_IN_REQUIRED',
+        'Google account label is still hydrating. Check Gemini before continuing.',
+        { hydrating: true, staleSessionCandidate: true },
+      )
+    }
     const digest = await crypto.subtle.digest(
       'SHA-256',
       new TextEncoder().encode((options.accountSalt || '') + '\n' + accountIdentity),

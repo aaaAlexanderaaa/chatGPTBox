@@ -37,12 +37,10 @@ export function createGeminiTabRuntime({
       action === 'send' ? await journal.submissionAction(dispatch) : await dispatch()
     const result = await dispatched.pending
     if (!result || typeof result.ok !== 'boolean')
-      throw new Error('The Gemini operation returned no verifiable result.')
-    if (
-      result.accountBlocked === true &&
-      options.deferAccountPause !== true &&
-      !(options.deferHydratingPause === true && result.hydrating === true)
-    )
+      throw Object.assign(new Error('The Gemini operation returned no verifiable result.'), {
+        nonRetriable: true,
+      })
+    if (result.accountBlocked === true && options.deferAccountPause !== true)
       journal.setObservedAccountPause({ code: result.code, message: result.message, at: now() })
     if (
       (result.nativeId != null &&
@@ -67,6 +65,7 @@ export function createGeminiTabRuntime({
     )
       throw Object.assign(
         new Error('The Gemini result has an unsupported identity or output shape.'),
+        { nonRetriable: true },
         result.accountBlocked === true ? { accountBlocked: true, code: result.code } : {},
       )
     return result
@@ -249,6 +248,28 @@ export function createGeminiTabRuntime({
     return entry
   }
 
+  async function waitTabNavigation(
+    tabId,
+    {
+      timeoutMs = 30000,
+      errorMessage = 'Gemini did not finish loading. Check its dedicated tab before sending again.',
+      cancelled = () => false,
+    } = {},
+  ) {
+    const deadline = now() + timeoutMs
+    for (;;) {
+      if (cancelled()) return null
+      const tab = await browser.tabs.get(tabId).catch(() => null)
+      if (!tab) throw notSent(errorMessage)
+      // Do not wait for tab.status === 'complete' (window.onload) once navigation
+      // has reached gemini.google.com/app: a slow or blocked subresource can keep
+      // window.onload pending for ~75s after the Gemini SPA DOM is interactive.
+      if (tab.status === 'complete' || isGeminiPage(tab.url)) return tab
+      if (now() >= deadline) throw notSent(errorMessage)
+      await delay(250)
+    }
+  }
+
   async function brieflyWakeHiddenTab(tabId) {
     if (
       typeof browser.tabs?.get !== 'function' ||
@@ -275,24 +296,93 @@ export function createGeminiTabRuntime({
 
   async function invokeHydrated(entry, action, data = {}, cancelled = () => false, options = {}) {
     const isNewTab = freshlyCreatedTabs.delete(entry.tabId)
-    if (!isNewTab) return invoke(entry, action, data, false, options)
+    const initialTab = isNewTab ? null : await browser.tabs.get(entry.tabId).catch(() => null)
+    if (!isNewTab && initialTab?.status !== 'loading') {
+      return invoke(entry, action, data, false, options)
+    }
+    const timeoutMs = options.timeoutMs ?? hydrationTimeoutMs
     const startedAt = now()
-    const deadline = startedAt + hydrationTimeoutMs
-    let wokeOnce = false
+    const deadline = startedAt + timeoutMs
+    const avoidDocumentId = options.avoidDocumentId || ''
+    let wokeCount = 0
+    const accountSettleMs = Math.min(4000, timeoutMs)
+    const finalizeResult = (result) => {
+      if (result?.accountBlocked === true && options.deferAccountPause !== true) {
+        journal.setObservedAccountPause({ code: result.code, message: result.message, at: now() })
+      }
+      return result
+    }
     for (;;) {
+      let result = null
+      let caughtError = null
+      try {
+        const candidate = { ...entry }
+        result = await invoke(candidate, action, data, false, {
+          ...options,
+          deferAccountPause: true,
+        })
+        const staleReloadDoc = Boolean(avoidDocumentId) && candidate.documentId === avoidDocumentId
+        if (staleReloadDoc) {
+          result = {
+            ok: false,
+            code: 'GEMINI_EDITOR_UNAVAILABLE',
+            message: options.loadingTimeoutMessage || 'Gemini page is still reloading.',
+            hydrating: true,
+            dispatched: false,
+          }
+        } else {
+          entry.documentId = candidate.documentId
+        }
+      } catch (error) {
+        caughtError = error
+      }
+      const elapsed = now() - startedAt
       const canRetry = now() < deadline && !cancelled()
-      const result = await invoke(entry, action, data, false, {
-        ...options,
-        deferHydratingPause: canRetry,
-      })
-      if (result.hydrating !== true || !canRetry) return result
-      if (!wokeOnce && hydrationTimeoutMs >= 2000 && now() - startedAt >= 2000) {
-        wokeOnce = true
+      if (caughtError) {
+        if (caughtError.accountBlocked === true) {
+          if (options.deferAccountPause !== true) {
+            journal.setObservedAccountPause({
+              code: caughtError.code,
+              message: caughtError.message,
+              at: now(),
+            })
+          }
+          throw caughtError
+        }
+        if (caughtError.nonRetriable === true || cancelled()) throw caughtError
+        const tab = await browser.tabs.get(entry.tabId).catch(() => null)
+        if (!tab || tab.status !== 'loading') throw caughtError
+        if (!canRetry) {
+          throw notSent(
+            options.loadingTimeoutMessage ||
+              'Gemini did not finish loading. Check its dedicated tab before sending again.',
+          )
+        }
+      } else {
+        const retryableAccountMismatch =
+          result.code === 'GEMINI_ACCOUNT_CHANGED' && elapsed < accountSettleMs
+        if (cancelled()) {
+          return result.hydrating === true || retryableAccountMismatch
+            ? result
+            : finalizeResult(result)
+        }
+        if ((result.hydrating !== true && !retryableAccountMismatch) || !canRetry) {
+          return finalizeResult(result)
+        }
+      }
+      if (wokeCount === 0 && timeoutMs >= 2000 && elapsed >= 2000) {
+        wokeCount = 1
+        await brieflyWakeHiddenTab(entry.tabId)
+      } else if (wokeCount === 1 && timeoutMs >= 8000 && elapsed >= 8000) {
+        wokeCount = 2
         await brieflyWakeHiddenTab(entry.tabId)
       } else {
         await delay(250)
       }
-      if (cancelled()) return result
+      if (cancelled()) {
+        if (caughtError) throw caughtError
+        return result
+      }
     }
   }
 
@@ -300,6 +390,7 @@ export function createGeminiTabRuntime({
     freshlyCreatedTabs,
     invoke,
     invokeHydrated,
+    waitTabNavigation,
     prune,
     reservedWriter,
     closeVerifiedIdleTab,
