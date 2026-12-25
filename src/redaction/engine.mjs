@@ -156,7 +156,17 @@ export function scanPaste(text, rules = [], namespaceOrOptions = 'local') {
       const secretItem = items.find((item) => SECRET_KINDS.has(item.kind))
       const hasSecret = Boolean(secretItem)
       const own = items.filter((item) => item.kind === 'custom' || item.kind === 'glossary')
-      const usesRule = !hasSecret && own.length === 1 && own[0].start === start && own[0].end === end
+      const leaksBuiltinPii =
+        own.length === 1 &&
+        items.some((item) => {
+          if (item.kind === 'custom' || item.kind === 'glossary' || SECRET_KINDS.has(item.kind)) {
+            return false
+          }
+          const rawPii = text.slice(item.start, item.end)
+          return rawPii.length > 0 && own[0].replacement.toLowerCase().includes(rawPii.toLowerCase())
+        })
+      const usesRule =
+        !hasSecret && !leaksBuiltinPii && own.length === 1 && own[0].start === start && own[0].end === end
       const conflict = !hasSecret && own.length > 0 && !usesRule
       const kind = hasSecret ? secretItem.kind : own.length ? own[0].kind : items[0].kind
 

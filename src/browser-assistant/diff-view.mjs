@@ -36,8 +36,9 @@ function mergeAdjacentParts(parts) {
 export function computeSmartTextDiff(original = '', revised = '') {
   const before = typeof original === 'string' ? original : ''
   const after = typeof revised === 'string' ? revised : ''
+  const isBlankDraft = !before.trim()
 
-  if (!before.trim()) {
+  if (!before) {
     return {
       isBlankDraft: true,
       parts: after ? [{ value: after, added: true, removed: false }] : [],
@@ -91,7 +92,7 @@ export function computeSmartTextDiff(original = '', revised = '') {
   }
 
   return {
-    isBlankDraft: false,
+    isBlankDraft,
     parts,
     stats: {
       addedChars,
