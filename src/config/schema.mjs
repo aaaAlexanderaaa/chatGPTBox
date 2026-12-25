@@ -181,6 +181,8 @@ export const DOMAIN_CONFIG_KEYS = Object.freeze({
     'chatgptWebHistoryHydrateRefreshListFirst',
     'debugChatgptWebRequests',
     'protocolProbeEnabled',
+    'outboundWebhookUrl',
+    'sourceInboxWebhookUrl',
   ],
 })
 

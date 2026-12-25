@@ -13,7 +13,11 @@ import Browser from 'webextension-polyfill'
 import { useTranslation } from 'react-i18next'
 import {
   AlertCircle,
+  BookmarkPlus,
   CheckCircle2,
+  Copy,
+  Download,
+  ExternalLink,
   Eye,
   EyeOff,
   FileText,
@@ -21,6 +25,8 @@ import {
   History,
   Layers,
   Loader2,
+  Send,
+  Share2,
   ShieldAlert,
   Square,
   Upload,
@@ -37,6 +43,17 @@ import {
 } from '../../services/assistant-tasks.mjs'
 import { extractPdfFromBytes, extractPdfFromUrl, isPdfUrl } from '../../services/pdf-reader.mjs'
 import { MAX_MULTI_TAB_SELECTION, assembleMultiTabMarkdown } from '../../services/tab-context.mjs'
+import {
+  buildDraftsCallbackUrl,
+  buildDraftsReadingCard,
+  buildResearchContextPacket,
+  buildSourceCandidateEntry,
+  canonicalizeUrl,
+  postJsonToConfiguredEndpoint,
+  sanitizeOptionalHttpUrl,
+} from '../../browser-assistant/personal-exits.mjs'
+import { downloadTextFile } from '../../popup/file-transfer.mjs'
+import { copyTextWhenReady } from '../../utils/clipboard.mjs'
 import { cn } from '../../utils/cn.mjs'
 
 const TASK_STATUS_LABELS = {
@@ -55,6 +72,8 @@ export function PageContextBar({
   activeTab,
   panelWindowId = null,
   attachedContext,
+  session = null,
+  config = null,
   onAttachContext,
   onClearContext,
   onSelectSession,
@@ -73,6 +92,11 @@ export function PageContextBar({
   const [checkedTabIds, setCheckedTabIds] = useState([])
   const [urlSessions, setUrlSessions] = useState([])
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [exitsOpen, setExitsOpen] = useState(false)
+  const [exitToast, setExitToast] = useState(null)
+  const [exitBusy, setExitBusy] = useState('')
+  const [candidateNote, setCandidateNote] = useState('')
+  const [candidateTags, setCandidateTags] = useState('')
   const [tasks, setTasks] = useState([])
   const [showAllTasks, setShowAllTasks] = useState(false)
   const fileInputRef = useRef(null)
@@ -203,6 +227,7 @@ export function PageContextBar({
   const openMultiTabPicker = async () => {
     setTabsOpen((prev) => !prev)
     setHistoryOpen(false)
+    setExitsOpen(false)
     if (tabsOpen) return
     try {
       const list = await Browser.runtime.sendMessage({
@@ -323,6 +348,185 @@ export function PageContextBar({
     ? attachedContext.kind === 'pdf'
     : isPdfUrl(activeTab?.url)
   const pillIsMultiTab = attachedContext?.kind === 'multi-tab'
+  const outboundWebhookUrl = sanitizeOptionalHttpUrl(config?.outboundWebhookUrl)
+  const sourceInboxWebhookUrl = sanitizeOptionalHttpUrl(config?.sourceInboxWebhookUrl)
+
+  const currentSourceUrl = attachedContext?.sourceUrl || session?.sourceUrl || activeTab?.url || ''
+  const currentSourceTitle =
+    attachedContext?.sourceTitle || session?.sourceTitle || activeTab?.title || session?.sessionName || ''
+  const hasExportableContent = Boolean(
+    currentSourceUrl || attachedContext?.markdown || session?.conversationRecords?.length > 0,
+  )
+
+  const showExitFeedback = (kind, message) => {
+    setExitToast({ kind, message })
+  }
+
+  const handleCopyResearchPacket = async () => {
+    if (!hasExportableContent) {
+      showExitFeedback('error', t('No active page URL or conversation to export.'))
+      return
+    }
+    try {
+      const markdown = buildResearchContextPacket({ session, attachedContext, activeTab })
+      await copyTextWhenReady(() => markdown)
+      showExitFeedback('ok', t('Research packet copied to clipboard.'))
+    } catch (error) {
+      showExitFeedback('error', t(error?.message || 'Could not copy to clipboard. Please try again.'))
+    }
+  }
+
+  const handleDownloadResearchPacket = () => {
+    if (!hasExportableContent) {
+      showExitFeedback('error', t('No active page URL or conversation to export.'))
+      return
+    }
+    try {
+      const markdown = buildResearchContextPacket({ session, attachedContext, activeTab })
+      const slug =
+        String(currentSourceTitle || 'research-packet')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '')
+          .slice(0, 40) || 'research-packet'
+      const stamp = new Date().toISOString().slice(0, 10)
+      downloadTextFile(markdown, `${slug}-${stamp}.md`, { type: 'text/markdown;charset=utf-8' })
+      showExitFeedback('ok', t('Research packet downloaded.'))
+    } catch (error) {
+      showExitFeedback('error', error?.message || t('Could not download file.'))
+    }
+  }
+
+  const handleOpenDraftsCard = async () => {
+    if (!hasExportableContent) {
+      showExitFeedback('error', t('No active page URL or conversation to export.'))
+      return
+    }
+    const markdown = buildDraftsReadingCard({ session, attachedContext, activeTab })
+    const { url, exceedsSafeUrlLength } = buildDraftsCallbackUrl(markdown, {
+      tags: ['reading-card'],
+    })
+    if (exceedsSafeUrlLength) {
+      try {
+        await copyTextWhenReady(() => markdown)
+        showExitFeedback(
+          'warn',
+          t('Reading card is too long for a drafts:// link — copied to clipboard instead.'),
+        )
+      } catch (error) {
+        showExitFeedback(
+          'error',
+          t(error?.message || 'Could not copy to clipboard. Please try again.'),
+        )
+      }
+      return
+    }
+    try {
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.rel = 'noopener'
+      anchor.click()
+      showExitFeedback('ok', t('Opening reading card in Drafts…'))
+    } catch {
+      try {
+        await copyTextWhenReady(() => markdown)
+        showExitFeedback('ok', t('Reading card copied to clipboard.'))
+      } catch (error) {
+        showExitFeedback(
+          'error',
+          t(error?.message || 'Could not copy to clipboard. Please try again.'),
+        )
+      }
+    }
+  }
+
+  const handleCopyReadingCard = async () => {
+    if (!hasExportableContent) {
+      showExitFeedback('error', t('No active page URL or conversation to export.'))
+      return
+    }
+    try {
+      const markdown = buildDraftsReadingCard({ session, attachedContext, activeTab })
+      await copyTextWhenReady(() => markdown)
+      showExitFeedback('ok', t('Reading card copied to clipboard.'))
+    } catch (error) {
+      showExitFeedback('error', t(error?.message || 'Could not copy to clipboard. Please try again.'))
+    }
+  }
+
+  const handleSendReadingCardWebhook = async () => {
+    if (!outboundWebhookUrl) return
+    if (!hasExportableContent) {
+      showExitFeedback('error', t('No active page URL or conversation to export.'))
+      return
+    }
+    setExitBusy('reading-card')
+    try {
+      const now = new Date().toISOString()
+      const markdown = buildDraftsReadingCard({ session, attachedContext, activeTab, now })
+      const res = await postJsonToConfiguredEndpoint(outboundWebhookUrl, {
+        type: 'reading_card',
+        title: currentSourceTitle || 'Reading Card',
+        url: canonicalizeUrl(currentSourceUrl),
+        captured_at: now,
+        tags: ['reading-card'],
+        markdown,
+      })
+      if (res.ok) {
+        showExitFeedback('ok', t('Sent reading card to webhook.'))
+      } else {
+        showExitFeedback('error', res.error || t('Could not send to endpoint.'))
+      }
+    } finally {
+      setExitBusy('')
+    }
+  }
+
+  const buildCurrentCandidate = () =>
+    buildSourceCandidateEntry({
+      url: currentSourceUrl,
+      title: currentSourceTitle,
+      note: candidateNote,
+      tags: candidateTags,
+    })
+
+  const handleCopySourceCandidate = async () => {
+    if (!currentSourceUrl && !currentSourceTitle) {
+      showExitFeedback('error', t('No active page URL or conversation to export.'))
+      return
+    }
+    try {
+      const entry = buildCurrentCandidate()
+      await copyTextWhenReady(() => entry.toml)
+      showExitFeedback('ok', t('Source candidate TOML copied to clipboard.'))
+    } catch (error) {
+      showExitFeedback('error', t(error?.message || 'Could not copy to clipboard. Please try again.'))
+    }
+  }
+
+  const handleSendSourceCandidate = async () => {
+    if (!sourceInboxWebhookUrl) return
+    if (!currentSourceUrl && !currentSourceTitle) {
+      showExitFeedback('error', t('No active page URL or conversation to export.'))
+      return
+    }
+    setExitBusy('source-candidate')
+    try {
+      const entry = buildCurrentCandidate()
+      const res = await postJsonToConfiguredEndpoint(sourceInboxWebhookUrl, {
+        type: 'source_candidate',
+        ...entry.json,
+        toml: entry.toml,
+      })
+      if (res.ok) {
+        showExitFeedback('ok', t('Sent source candidate to inbox.'))
+      } else {
+        showExitFeedback('error', res.error || t('Could not send to endpoint.'))
+      }
+    } finally {
+      setExitBusy('')
+    }
+  }
 
   return (
     <div className="border-b border-border bg-card/40 px-3 py-2 space-y-2 shrink-0 text-xs">
@@ -399,6 +603,7 @@ export function PageContextBar({
             onClick={() => {
               setHistoryOpen((prev) => !prev)
               setTabsOpen(false)
+              setExitsOpen(false)
             }}
             className="inline-flex items-center gap-1 px-2 py-1 rounded-full border border-border bg-secondary/70 hover:bg-secondary text-foreground transition-colors"
           >
@@ -406,6 +611,27 @@ export function PageContextBar({
             <span>{t('Page history ({{count}})', { count: urlSessions.length })}</span>
           </button>
         )}
+
+        <button
+          type="button"
+          aria-expanded={exitsOpen}
+          aria-label={t('Export / Send')}
+          data-exits-toggle="true"
+          onClick={() => {
+            setExitsOpen((prev) => !prev)
+            setTabsOpen(false)
+            setHistoryOpen(false)
+            setExitToast(null)
+          }}
+          className={cn(
+            'inline-flex items-center gap-1 px-2 py-1 rounded-full border border-border bg-secondary/70 hover:bg-secondary text-foreground transition-colors',
+            exitsOpen && 'border-primary/50 bg-primary/10 text-primary',
+          )}
+          title={t('Export research packet, send reading card, or capture source candidate')}
+        >
+          <Share2 className="w-3.5 h-3.5" />
+          <span>{t('Export / Send')}</span>
+        </button>
 
         {restoreCount > 0 && (
           <button
@@ -513,6 +739,187 @@ export function PageContextBar({
               </span>
             </button>
           ))}
+        </div>
+      )}
+
+      {/* Downstream 3 Zero-Dust Exits popover */}
+      {exitsOpen && (
+        <div
+          role="region"
+          aria-label={t('Export / Send')}
+          data-exits-popover="true"
+          className="rounded-lg border border-border bg-card p-2.5 space-y-2.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-foreground">{t('Export / Send')}</span>
+            <button
+              type="button"
+              aria-label={t('Close')}
+              onClick={() => setExitsOpen(false)}
+              className="p-0.5 rounded hover:bg-secondary text-muted-foreground hover:text-foreground"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {/* Exit 1: Research Context Packet */}
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-medium text-foreground">{t('Research Packet')}</span>
+              <span className="text-[10px] text-muted-foreground truncate">
+                {t('Markdown with source frontmatter, attached context, and Q&A')}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => void handleCopyResearchPacket()}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-border bg-secondary/70 hover:bg-secondary text-foreground transition-colors"
+              >
+                <Copy className="w-3 h-3" />
+                <span>{t('Copy Markdown')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadResearchPacket}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-border bg-secondary/70 hover:bg-secondary text-foreground transition-colors"
+              >
+                <Download className="w-3 h-3" />
+                <span>{t('Download .md')}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Exit 2: Drafts Reading Card */}
+          <div className="pt-2 border-t border-border/60 space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-medium text-foreground">{t('Drafts Reading Card')}</span>
+              <span className="text-[10px] text-muted-foreground truncate">
+                {t('Clean reading note with canonical link and key takeaways')}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => void handleOpenDraftsCard()}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-border bg-secondary/70 hover:bg-secondary text-foreground transition-colors"
+              >
+                <ExternalLink className="w-3 h-3" />
+                <span>{t('Open in Drafts')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCopyReadingCard()}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-border bg-secondary/70 hover:bg-secondary text-foreground transition-colors"
+              >
+                <Copy className="w-3 h-3" />
+                <span>{t('Copy Card')}</span>
+              </button>
+              {outboundWebhookUrl && (
+                <button
+                  type="button"
+                  disabled={exitBusy === 'reading-card'}
+                  onClick={() => void handleSendReadingCardWebhook()}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded border border-primary/40 bg-primary/10 hover:bg-primary/15 text-primary font-medium transition-colors disabled:opacity-50"
+                >
+                  {exitBusy === 'reading-card' ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Send className="w-3 h-3" />
+                  )}
+                  <span>
+                    {exitBusy === 'reading-card' ? t('Sending…') : t('Send to Webhook')}
+                  </span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Exit 3: Source Candidate */}
+          <div className="pt-2 border-t border-border/60 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-medium text-foreground">{t('Source Candidate')}</span>
+              <span className="text-[10px] text-muted-foreground truncate">
+                {t('Canonical link entry for your source inbox')}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              <input
+                type="text"
+                value={candidateNote}
+                onInput={(e) => setCandidateNote(e.currentTarget.value)}
+                aria-label={t('Source candidate note')}
+                placeholder={t('Optional note or rationale…')}
+                className="px-2 py-1 text-[11px] rounded border border-border bg-input text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/30"
+              />
+              <input
+                type="text"
+                value={candidateTags}
+                onInput={(e) => setCandidateTags(e.currentTarget.value)}
+                aria-label={t('Source candidate tags')}
+                placeholder={t('Tags (comma-separated)')}
+                className="px-2 py-1 text-[11px] rounded border border-border bg-input text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/30"
+              />
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => void handleCopySourceCandidate()}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-border bg-secondary/70 hover:bg-secondary text-foreground transition-colors"
+              >
+                <BookmarkPlus className="w-3 h-3" />
+                <span>{t('Copy TOML')}</span>
+              </button>
+              {sourceInboxWebhookUrl && (
+                <button
+                  type="button"
+                  disabled={exitBusy === 'source-candidate'}
+                  onClick={() => void handleSendSourceCandidate()}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded border border-primary/40 bg-primary/10 hover:bg-primary/15 text-primary font-medium transition-colors disabled:opacity-50"
+                >
+                  {exitBusy === 'source-candidate' ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Send className="w-3 h-3" />
+                  )}
+                  <span>
+                    {exitBusy === 'source-candidate' ? t('Sending…') : t('Send to Inbox')}
+                  </span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {exitToast && (
+            <div
+              role={exitToast.kind === 'error' ? 'alert' : 'status'}
+              className={cn(
+                'text-[11px] rounded px-2 py-1 border',
+                exitToast.kind === 'error'
+                  ? 'text-destructive bg-destructive/10 border-destructive/20'
+                  : exitToast.kind === 'warn'
+                  ? 'border-border bg-secondary/70 text-foreground'
+                  : 'border-border bg-secondary/50 text-foreground',
+              )}
+              style={
+                exitToast.kind === 'warn'
+                  ? {
+                      color: 'var(--status-warn, #9a4a00)',
+                      backgroundColor: 'var(--status-warn-bg, #fff4d6)',
+                      borderColor: 'var(--status-warn-border, #e5b75a)',
+                    }
+                  : exitToast.kind === 'ok'
+                  ? {
+                      color: 'var(--status-ok, #18794e)',
+                      backgroundColor: 'var(--status-ok-bg, #e9f9ee)',
+                      borderColor: 'var(--status-ok-border, #a6e3bb)',
+                    }
+                  : undefined
+              }
+            >
+              {exitToast.message}
+            </div>
+          )}
         </div>
       )}
 
@@ -664,6 +1071,8 @@ PageContextBar.propTypes = {
   activeTab: PropTypes.object,
   panelWindowId: PropTypes.number,
   attachedContext: PropTypes.object,
+  session: PropTypes.object,
+  config: PropTypes.object,
   onAttachContext: PropTypes.func.isRequired,
   onClearContext: PropTypes.func.isRequired,
   onSelectSession: PropTypes.func,

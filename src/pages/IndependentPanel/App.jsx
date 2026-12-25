@@ -739,6 +739,8 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
             activeTab={activeTab}
             panelWindowId={panelWindowId}
             attachedContext={attachedContext}
+            session={currentSession}
+            config={config}
             onAttachContext={(ctx) => {
               setPdfDropHint('')
               setAttachedContext(ctx)

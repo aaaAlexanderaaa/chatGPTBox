@@ -14,6 +14,7 @@ import {
   normalizeSitePreferences,
 } from './native-chatgpt.mjs'
 import { validatePasteRules, validatePasteGlossary } from '../redaction/rules.mjs'
+import { sanitizeOptionalHttpUrl } from '../browser-assistant/personal-exits.mjs'
 
 // Lives outside storage.mjs so importing user config keeps re2js out of
 // shared.js, background.js, and headless site proxy bundles.
@@ -140,6 +141,12 @@ export function sanitizeImportedConfig(imported, existingConfig = null) {
   }
   if ('themeMode' in filtered && !['auto', 'light', 'dark'].includes(filtered.themeMode)) {
     filtered.themeMode = defaultConfig.themeMode
+  }
+  if ('outboundWebhookUrl' in filtered) {
+    filtered.outboundWebhookUrl = sanitizeOptionalHttpUrl(filtered.outboundWebhookUrl)
+  }
+  if ('sourceInboxWebhookUrl' in filtered) {
+    filtered.sourceInboxWebhookUrl = sanitizeOptionalHttpUrl(filtered.sourceInboxWebhookUrl)
   }
   if ('l1Providers' in filtered) {
     const normalized = normalizeL1Providers(filtered.l1Providers)

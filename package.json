@@ -36,6 +36,7 @@
     "mcp-server": "node scripts/mcp-server.mjs",
     "services": "node scripts/macos-services.mjs",
     "history-viewer": "node scripts/chatgpt-history-viewer.mjs",
+    "pack:personal": "node scripts/build-personal-sync-pack.mjs",
     "pretty": "prettier --write ./**/*.{js,mjs,jsx,json,css}",
     "stage": "run-script-os",
     "stage:default": "git add $(git diff --name-only --cached --diff-filter=d)",
