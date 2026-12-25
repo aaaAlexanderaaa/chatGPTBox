@@ -39,6 +39,10 @@ import { PageContextBar } from './PageContextBar.jsx'
 import { evaluateOutboundRedaction } from '../../services/outbound-redaction.mjs'
 import { createEphemeralRestoreMap } from '../../redaction/ephemeral-restore.mjs'
 import { extractPdfFromBytes } from '../../services/pdf-reader.mjs'
+import {
+  formatQuestionWithUntrustedContext,
+  stripUntrustedContextForDisplay,
+} from '../../services/untrusted-context.mjs'
 import { getSelectionString } from '../../config/engine-selection.mjs'
 import { copyTextWhenReady } from '../../utils/clipboard.mjs'
 import PropTypes from 'prop-types'
@@ -358,7 +362,7 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
   const handleBeforeSend = async ({ question, attachments = [], session, isRetry = false }) => {
     const includeContext = !isRetry && Boolean(attachedContext?.markdown)
     const rawCombined = includeContext
-      ? `${question}\n\n---\nContext (${attachedContext.label}):\n${attachedContext.markdown}`
+      ? formatQuestionWithUntrustedContext(question, attachedContext)
       : question
     const engineSelection = getSelectionString(session)
     const sourceUrl = (includeContext ? attachedContext?.sourceUrl : '') || activeTab?.url || ''
@@ -398,7 +402,7 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
     } else if (check.action === 'redacted') {
       finalQuestion = check.redactedText
       displayQuestion = includeContext
-        ? check.redactedText.split('\n\n---\nContext (')[0]
+        ? stripUntrustedContextForDisplay(check.redactedText, question)
         : check.redactedText
       outboundConversationRecords = check.redactedConversationRecords || null
       recordReversible(check.reversibleEntries)
@@ -415,7 +419,7 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
       if (choice === 'redacted' && (check.redactedText || check.redactedConversationRecords)) {
         finalQuestion = check.redactedText ?? rawCombined
         displayQuestion = includeContext
-          ? finalQuestion.split('\n\n---\nContext (')[0]
+          ? stripUntrustedContextForDisplay(finalQuestion, question)
           : finalQuestion
         outboundConversationRecords = check.redactedConversationRecords || null
         recordReversible(check.reversibleEntries)

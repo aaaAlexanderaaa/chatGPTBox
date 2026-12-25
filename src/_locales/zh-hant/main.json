@@ -1484,5 +1484,9 @@
   "Unsupported personal sync pack format.": "不支援的個人同步包格式。",
   "Unsupported personal sync pack version.": "不支援的個人同步包版本。",
   "Warn": "提醒",
-  "Warn · Paste": "提醒 · 貼上脫敏"
+  "Warn · Paste": "提醒 · 貼上脫敏",
+  "Model downgraded": "模型被靜默降級",
+  "High PoW friction": "PoW 驗證摩擦偏高",
+  "Silent model downgrade detected": "偵測到靜默模型降級",
+  "High Sentinel PoW friction": "Sentinel PoW 驗證摩擦偏高"
 }

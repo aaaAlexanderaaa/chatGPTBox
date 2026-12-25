@@ -1481,5 +1481,9 @@
   "Warn": "Warn",
   "Warn · Paste": "Warn · Paste",
   "msgs": "msgs",
-  "{{count}} tabs attached": "{{count}} tabs attached"
+  "{{count}} tabs attached": "{{count}} tabs attached",
+  "Model downgraded": "Model downgraded",
+  "High PoW friction": "High PoW friction",
+  "Silent model downgrade detected": "Silent model downgrade detected",
+  "High Sentinel PoW friction": "High Sentinel PoW friction"
 }
