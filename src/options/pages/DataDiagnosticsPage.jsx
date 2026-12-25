@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import { useTranslation } from 'react-i18next'
 import Browser from 'webextension-polyfill'
 import { AlertTriangle, Download, Package, RotateCcw, Send, Upload } from 'lucide-react'
-import { defaultConfig, setUserConfig } from '../../config/storage.mjs'
+import { defaultConfig, getUserConfig, setUserConfig } from '../../config/storage.mjs'
 import { exportConfigPayload, sanitizeImportedConfig } from '../../config/import-export.mjs'
 import {
   exportPersonalSyncPack,
@@ -139,14 +139,17 @@ ChatgptHistoryLibraryContent.propTypes = {
 export function DataDiagnosticsPage({
   config,
   updateConfig,
+  configReadState = 'ready',
   expandedSection = '',
   openNonce = 0,
 }) {
   const { t } = useTranslation()
+  const syncPackDisabled = configReadState !== 'ready'
   const [selectedDomains, setSelectedDomains] = useState([])
   const [includeSecrets, setIncludeSecrets] = useState(false)
   const [importError, setImportError] = useState('')
   const [confirmingReset, setConfirmingReset] = useState(false)
+  const [resetNotice, setResetNotice] = useState('')
   const [localSessionCount, setLocalSessionCount] = useState(null)
   const [sessionNotice, setSessionNotice] = useState('')
   const [syncPackNotice, setSyncPackNotice] = useState('')
@@ -211,6 +214,7 @@ export function DataDiagnosticsPage({
   }
 
   const handleExportSyncPack = () => {
+    if (syncPackDisabled) return
     setSyncPackNotice('')
     setSyncPackError('')
     try {
@@ -235,19 +239,25 @@ export function DataDiagnosticsPage({
   }
 
   const handleImportSyncPack = () => {
+    if (syncPackDisabled) return
     void pickJsonFile().then(async (file) => {
       if (!file) return
       setSyncPackNotice('')
       setSyncPackError('')
       try {
         const parsed = JSON.parse(await file.text())
-        const { patch, stats } = mergePersonalSyncPack(parsed, config)
-        await setUserConfig(patch)
+        const freshConfig = await getUserConfig()
+        const { patch, stats } = mergePersonalSyncPack(parsed, freshConfig)
+        await updateConfig(patch)
+        const baseNotice = t(
+          'Synced pack: +{{functionsAdded}} / ~{{functionsUpdated}} functions, +{{termsAdded}} / ~{{termsUpdated}} regex rules, +{{glossaryAdded}} / ~{{glossaryUpdated}} glossary terms.',
+          stats,
+        )
+        const skippedCount = Number(stats?.functionsSkipped) || 0
         setSyncPackNotice(
-          t(
-            'Synced pack: +{{functionsAdded}} / ~{{functionsUpdated}} functions, +{{termsAdded}} / ~{{termsUpdated}} regex rules, +{{glossaryAdded}} / ~{{glossaryUpdated}} glossary terms.',
-            stats,
-          ),
+          skippedCount > 0
+            ? `${baseNotice} (${t('{{count}} reserved functions skipped', { count: skippedCount })})`
+            : baseNotice,
         )
       } catch (error) {
         setSyncPackError(t(error?.message || 'Failed to import sync pack.'))
@@ -267,7 +277,7 @@ export function DataDiagnosticsPage({
       setSourceInboxDraft(sourceInboxWebhookUrl)
       setEndpointNotice(t('Exit endpoints saved.'))
     } catch (error) {
-      setEndpointError(t(error?.message || 'Enter a valid http:// or https:// URL.'))
+      setEndpointError(t(error?.message || 'Webhook URL must use http:// or https://.'))
     }
   }
 
@@ -328,21 +338,29 @@ export function DataDiagnosticsPage({
 
   const handleSafeReset = async () => {
     setConfirmingReset(false)
+    setResetNotice('')
     const resetPatch = getResettableDefaults(defaultConfig)
     const chromium = Browser.runtime.getManifest().manifest_version === 3
+    let pasteGuardFailed = false
     if (
       chromium &&
       (config.chatgptNativePasteEnabled ||
         (Array.isArray(config.redactionEnabledSites) && config.redactionEnabledSites.length > 0))
     ) {
-      await Browser.runtime
-        .sendMessage({
+      try {
+        await Browser.runtime.sendMessage({
           type: RuntimeMessage.SetNativePasteEnabled,
           data: { enabled: false, sites: [] },
         })
-        .catch(() => {})
+      } catch {
+        pasteGuardFailed = true
+      }
     }
     await setUserConfig(resetPatch)
+    if (pasteGuardFailed) {
+      setResetNotice(t('Could not deactivate site paste guard during reset.'))
+      return
+    }
     window.location.reload()
   }
 
@@ -426,6 +444,7 @@ export function DataDiagnosticsPage({
           <div className="flex flex-wrap gap-3">
             <Button
               variant="secondary"
+              disabled={syncPackDisabled}
               onClick={handleImportSyncPack}
               className="flex-1 min-w-[160px]"
             >
@@ -434,6 +453,7 @@ export function DataDiagnosticsPage({
             </Button>
             <Button
               variant="secondary"
+              disabled={syncPackDisabled}
               onClick={handleExportSyncPack}
               className="flex-1 min-w-[160px]"
             >
@@ -543,7 +563,7 @@ export function DataDiagnosticsPage({
       {/* Local Conversations Backup */}
       <div className="settings-card space-y-3">
         <SettingSection
-          title={t('Local Conversations (Independent Panel)')}
+          title={t('Local Conversations (Side Panel)')}
           description={t(
             'Back up or restore local chat sessions saved inside ChatGPTBox on this browser.',
           )}
@@ -647,6 +667,19 @@ export function DataDiagnosticsPage({
               </Button>
             </div>
           )}
+          {resetNotice && (
+            <p
+              role="alert"
+              className="text-xs rounded-lg border px-3 py-2"
+              style={{
+                color: 'var(--status-warn, #9a4a00)',
+                backgroundColor: 'var(--status-warn-bg, #fff4d6)',
+                borderColor: 'var(--status-warn-border, #e5b75a)',
+              }}
+            >
+              {resetNotice}
+            </p>
+          )}
         </SettingSection>
       </div>
     </div>
@@ -656,6 +689,7 @@ export function DataDiagnosticsPage({
 DataDiagnosticsPage.propTypes = {
   config: PropTypes.object.isRequired,
   updateConfig: PropTypes.func.isRequired,
+  configReadState: PropTypes.string,
   expandedSection: PropTypes.string,
   openNonce: PropTypes.number,
 }

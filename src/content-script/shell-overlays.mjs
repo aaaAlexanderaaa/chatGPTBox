@@ -103,7 +103,10 @@ export function mountSelectionMicroCapsule(opts) {
   const bar = doc.createElement('div')
   bar.className = 'cb-capsule'
   bar.setAttribute('role', 'toolbar')
-  bar.setAttribute('aria-label', t('ChatGPTBox quick actions', 'ChatGPTBox 快捷操作'))
+  bar.setAttribute(
+    'aria-label',
+    t('ChatGPTBox quick actions', 'ChatGPTBox 快捷操作', 'ChatGPTBox 快速操作'),
+  )
 
   const actions = pickMicroCapsuleActions({
     selection,
@@ -201,7 +204,7 @@ export function mountCommandBarShell(opts) {
   let outputManuallyChosen = false
   let trackManuallyChosen = false
   let overridesExpanded = false
-  let selectedIdx = 0
+  let selectedIdx = (o.initialQuery || '').trim().startsWith('/') ? 0 : -1
 
   const scopeLabel = (scope) => {
     if (scope === 'selection') {
@@ -224,7 +227,8 @@ export function mountCommandBarShell(opts) {
     return t('Bubble', '气泡回答', '氣泡回答')
   }
 
-  const trackLabel = (track) => (track === 'deep' ? t('Deep', '深思考') : t('Fast', '快响应', '快響應'))
+  const trackLabel = (track) =>
+    track === 'deep' ? t('Deep', '深思考', '深思考') : t('Fast', '快响应', '快響應')
 
   const isOutputAllowedForScope = (output, scope) => {
     if (output === 'replacement') return scope === 'input'
@@ -273,14 +277,22 @@ export function mountCommandBarShell(opts) {
   const scopeBtn = doc.createElement('button')
   scopeBtn.type = 'button'
   scopeBtn.className = 'cb-chip is-active'
-  scopeBtn.title = t('Click or press Alt+S to switch scope', '点击或按 Alt+S 切换发送范围')
+  scopeBtn.title = t(
+    'Click or press Alt+S to switch scope',
+    '点击或按 Alt+S 切换发送范围',
+    '點擊或按 Alt+S 切換發送範圍',
+  )
 
   const optionsToggleBtn = doc.createElement('button')
   optionsToggleBtn.type = 'button'
   optionsToggleBtn.className = 'cb-chip'
   optionsToggleBtn.setAttribute('data-cb-options-toggle', '')
   optionsToggleBtn.setAttribute('aria-expanded', 'false')
-  optionsToggleBtn.title = t('Scope, output, and engine track overrides', '展开范围、输出与引擎档位覆盖')
+  optionsToggleBtn.title = t(
+    'Scope, output, and engine track overrides',
+    '展开范围、输出与引擎档位覆盖',
+    '展開範圍、輸出與引擎檔位覆寫',
+  )
 
   const overridesPanel = doc.createElement('div')
   overridesPanel.className = 'cb-overrides'
@@ -355,7 +367,10 @@ export function mountCommandBarShell(opts) {
       trackField.select,
       TRACK_ORDER.map((tr) => ({
         value: tr,
-        label: tr === 'deep' ? t('Deep (⌘2)', '深思考 (⌘2)') : t('Fast (⌘1)', '快响应 (⌘1)', '快響應 (⌘1)'),
+        label:
+          tr === 'deep'
+            ? t('Deep (⌘2)', '深思考 (⌘2)', '深思考 (⌘2)')
+            : t('Fast (⌘1)', '快响应 (⌘1)', '快響應 (⌘1)'),
         selected: tr === activeTrack,
       })),
     )
@@ -408,6 +423,7 @@ export function mountCommandBarShell(opts) {
   textarea.placeholder = t(
     'Ask directly (Enter to send), or type / for saved functions…',
     '直接提问（回车发送），或输入 / 选择常用功能…',
+    '直接提問（Enter 發送），或輸入 / 選擇常用功能…',
   )
   textarea.setAttribute('aria-label', textarea.placeholder)
 
@@ -462,15 +478,19 @@ export function mountCommandBarShell(opts) {
     listEl.innerHTML = ''
     if (!items.length) {
       listEl.style.display = 'none'
+      selectedIdx = -1
       return
     }
     listEl.style.display = 'flex'
-    selectedIdx = Math.min(selectedIdx, items.length - 1)
+    if (selectedIdx >= items.length) {
+      selectedIdx = items.length - 1
+    }
     for (let idx = 0; idx < items.length; idx++) {
       const fn = items[idx]
       const btn = doc.createElement('button')
       btn.type = 'button'
-      btn.className = `cb-item${idx === selectedIdx ? ' is-selected' : ''}`
+      const isSelected = selectedIdx >= 0 && idx === selectedIdx
+      btn.className = `cb-item${isSelected ? ' is-selected' : ''}`
       const nameSpan = doc.createElement('span')
       nameSpan.textContent = fn.name || fn.id
       const metaSpan = doc.createElement('span')
@@ -490,7 +510,7 @@ export function mountCommandBarShell(opts) {
   textarea.addEventListener('input', () => {
     textarea.style.height = 'auto'
     textarea.style.height = `${Math.min(textarea.scrollHeight, 150)}px`
-    selectedIdx = 0
+    selectedIdx = textarea.value.trim().startsWith('/') ? 0 : -1
     renderList()
   })
 
@@ -518,23 +538,29 @@ export function mountCommandBarShell(opts) {
       return
     }
     const items = getFilteredFunctions()
-    if (items.length && textarea.value.trim().startsWith('/')) {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        e.preventDefault()
+    const raw = textarea.value.trim()
+    const listNavigable = items.length > 0 && (!raw || raw.startsWith('/'))
+    if (listNavigable && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      e.preventDefault()
+      if (selectedIdx < 0) {
+        selectedIdx = e.key === 'ArrowDown' ? 0 : items.length - 1
+      } else {
         selectedIdx = (selectedIdx + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
-        renderList()
-        return
       }
+      renderList()
+      return
     }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
-      submitQuery(items.length && textarea.value.trim().startsWith('/') ? items[selectedIdx] : null)
+      submitQuery(listNavigable && selectedIdx >= 0 ? items[selectedIdx] : null)
     }
   })
 
   sendBtn.addEventListener('click', () => {
     const items = getFilteredFunctions()
-    submitQuery(items.length && textarea.value.trim().startsWith('/') ? items[selectedIdx] : null)
+    const raw = textarea.value.trim()
+    const listNavigable = items.length > 0 && (!raw || raw.startsWith('/'))
+    submitQuery(listNavigable && selectedIdx >= 0 ? items[selectedIdx] : null)
   })
 
   const footer = doc.createElement('div')
@@ -542,6 +568,7 @@ export function mountCommandBarShell(opts) {
   footer.textContent = t(
     'Alt+S scope · Tab focus · / functions · Enter run · Esc close',
     'Alt+S 切范围 · Tab 切控件 · / 选功能 · Enter 发送 · Esc 关闭',
+    'Alt+S 切範圍 · Tab 切控制項 · / 選功能 · Enter 發送 · Esc 關閉',
   )
 
   panel.append(top, overridesPanel, inputRow, listEl, footer)

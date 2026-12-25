@@ -9,10 +9,24 @@ import { CHATGPT_WEB_DEFAULT_MODEL_SLUG } from '../../config/limits.mjs'
 import { EngineMethod } from '../../engines/contract.mjs'
 import { RuntimeMessage } from '../../protocol/messages.mjs'
 import {
+  CHATGPT_WEB_HEALTH_TELEMETRY_KEY,
   clearChatgptWebHealthTelemetry,
   isChatgptWebHealthStale,
   readChatgptWebHealthTelemetry,
 } from '../../services/clients/chatgpt-web/degradation-telemetry.mjs'
+
+function formatObservedTime(observedAt, locale) {
+  const ts = Number(observedAt)
+  if (!Number.isFinite(ts) || ts <= 0) return ''
+  try {
+    return new Date(ts).toLocaleTimeString(locale || undefined, {
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+  } catch {
+    return new Date(ts).toISOString().slice(11, 16)
+  }
+}
 
 export function ChatgptWebTab({
   config,
@@ -21,7 +35,7 @@ export function ChatgptWebTab({
   expandedSection = '',
   openNonce = 0,
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const catalog = Array.isArray(config.chatgptWebAccountModels)
     ? config.chatgptWebAccountModels.filter(Boolean)
     : []
@@ -40,8 +54,17 @@ export function ChatgptWebTab({
     void readChatgptWebHealthTelemetry().then((telemetry) => {
       if (active) setHealthTelemetry(telemetry)
     })
+    const storageChanges = Browser.storage?.onChanged || Browser.storage?.local?.onChanged
+    const onStorageChanged = (changes, area) => {
+      if (area && area !== 'local') return
+      if (!changes || !Object.hasOwn(changes, CHATGPT_WEB_HEALTH_TELEMETRY_KEY)) return
+      const next = changes[CHATGPT_WEB_HEALTH_TELEMETRY_KEY]?.newValue
+      setHealthTelemetry(next && typeof next === 'object' ? next : null)
+    }
+    storageChanges?.addListener?.(onStorageChanged)
     return () => {
       active = false
+      storageChanges?.removeListener?.(onStorageChanged)
     }
   }, [])
 
@@ -161,10 +184,17 @@ export function ChatgptWebTab({
               {(activeHealthAlert.powSeverity === 'severe' ||
                 activeHealthAlert.powSeverity === 'elevated') && (
                 <p className={activeHealthAlert.modelMismatch ? 'opacity-90' : 'font-medium'}>
-                  {t('High Sentinel PoW friction')} ({activeHealthAlert.powSeverity}
+                  {t('High Sentinel PoW friction')} (
+                  {activeHealthAlert.powSeverity === 'severe' ? t('Severe') : t('Elevated')}
                   {activeHealthAlert.powDifficulty ? `, ${activeHealthAlert.powDifficulty}` : ''})
                 </p>
               )}
+              <p className="text-[11px] opacity-85">
+                {formatObservedTime(activeHealthAlert.observedAt, i18n?.language)
+                  ? `${formatObservedTime(activeHealthAlert.observedAt, i18n?.language)} · `
+                  : ''}
+                {t('Refresh chatgpt.com or switch models if quality drops.')}
+              </p>
             </div>
             <button
               type="button"
