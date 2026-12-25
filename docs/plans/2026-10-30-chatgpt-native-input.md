@@ -1,8 +1,8 @@
 ---
 doc_type: plan
-status: active
+status: completed
 authority: planning
-last_reconciled: 2026-11-14
+last_reconciled: 2026-12-25
 ---
 
 # ChatGPT native input: first delivery
@@ -338,3 +338,22 @@ into new acceptance. Its validator and documentation checks passed, and the host
 catalog recognized it in this session; fresh-context behavioral reuse is not
 claimed. This completes the requested skill/request-body repair while preserving
 the explicitly remaining editor and other-product acceptance limits.
+
+## Closure (2026-12-25)
+
+This delivery plan is closed as `completed`: local paste checking, isolated
+`PasteReview`, native draft-rewrite entry, UUID request-body compatibility,
+ChatGPT Projects support, the shared native enhancement dock, and the 4-layer
+privacy redaction engine have all landed and shipped in subsequent releases.
+
+The remaining unverified or non-working boundaries from this plan are NOT
+marked as live-accepted; they are carried forward into the surviving product
+contract [docs/product/contracts.md](../product/contracts.md#原生编辑框改写与粘贴的已知边界):
+
+- **ProseMirror extension Undo**: On `chatgpt.com`'s logged-in ProseMirror rich
+  editor, the extension Undo button refuses after native editor state changes
+  (freshness protection remains enforced; native `Cmd/Ctrl+Z` restores the draft).
+- **Physical OS IME and live BFCache**: Physical OS IME composition edge cases
+  and live BFCache restoration on `chatgpt.com` (where host `Cache-Control: no-store`
+  prevented live BFCache hits in trials) remain unverified.
+- **Browser target**: Desktop Chromium MV3 only (Firefox MV2 retired to git history).

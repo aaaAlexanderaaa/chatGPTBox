@@ -1,10 +1,11 @@
 /* eslint-env node */
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, test } from 'node:test'
-import { checkDocumentation } from '../../scripts/check-docs.mjs'
+import { checkDocumentation, checkRingGuard, parseCliArgs } from '../../scripts/check-docs.mjs'
 
 const temporaryRoots = []
 afterEach(() => {
@@ -246,4 +247,123 @@ test('the PR documentation gate covers docs-only and checker changes without a b
   assert.match(workflow, /npm run docs:test/)
   assert.match(workflow, /npm run docs:check/)
   assert.doesNotMatch(workflow, /npm run build/)
+})
+
+test('ring guard blocks mixing pure meta-governance files with runtime code while allowing architecture and contract sync', () => {
+  const f = fixture()
+  const governanceFiles = [
+    'AGENTS.md',
+    'docs/contracts/development.md',
+    'docs/contracts/documentation.md',
+    'docs-policy.json',
+    'scripts/check-docs.mjs',
+  ]
+  f.write('docs-policy.json', JSON.stringify({ ...f.policy, governanceFiles }))
+
+  // Negative: mixing pure meta-governance with runtime code fails.
+  const mixed = checkRingGuard(f.root, {
+    changedFiles: ['AGENTS.md', 'src/background/index.mjs'],
+  })
+  assert.equal(errors(mixed).length, 1)
+  assert.ok(has(mixed, 'ring-guard', /AGENTS\.md/))
+  assert.ok(has(mixed, 'ring-guard', /src\/background\/index\.mjs/))
+
+  const mixedChecker = checkRingGuard(f.root, {
+    changedFiles: ['scripts/check-docs.mjs', 'scripts/api-server.mjs'],
+  })
+  assert.equal(errors(mixedChecker).length, 1)
+  assert.ok(has(mixedChecker, 'ring-guard', /scripts\/check-docs\.mjs/))
+  assert.ok(has(mixedChecker, 'ring-guard', /scripts\/api-server\.mjs/))
+
+  // Positive: ARCHITECTURE.md and product/interface contracts may commit alongside src/ changes.
+  const syncCode = checkRingGuard(f.root, {
+    changedFiles: [
+      'ARCHITECTURE.md',
+      'docs/product/contracts.md',
+      'docs/engine-contract.md',
+      'README.md',
+      'src/background/index.mjs',
+      'tests/example.test.mjs',
+    ],
+  })
+  assert.deepEqual(syncCode.findings, [])
+
+  // Positive: pure meta-governance commit with docs, skills, .gitignore, and checker tests passes.
+  const pureGovernance = checkRingGuard(f.root, {
+    changedFiles: [
+      'AGENTS.md',
+      'docs/contracts/development.md',
+      'docs-policy.json',
+      'scripts/check-docs.mjs',
+      'tests/documentation/check-docs.node.mjs',
+      'docs/evidence/2026-12-25-discipline-update.md',
+      '.agents/skills/grill/SKILL.md',
+      '.gitignore',
+    ],
+  })
+  assert.deepEqual(pureGovernance.findings, [])
+})
+
+test('ring guard validates optional governanceFiles policy entries and git --staged / --diff-base modes', () => {
+  const f = fixture()
+  f.write('docs-policy.json', JSON.stringify({ ...f.policy, governanceFiles: ['../outside.md'] }))
+  assert.ok(has(checkRingGuard(f.root, { changedFiles: [] }), 'policy', /escaping path/))
+
+  f.write(
+    'docs-policy.json',
+    JSON.stringify({
+      ...f.policy,
+      governanceFiles: ['AGENTS.md', 'docs-policy.json'],
+    }),
+  )
+  f.write('AGENTS.md', '# Agents\n')
+  f.write('ARCHITECTURE.md', '# Architecture\n')
+  f.write('src/app.mjs', 'export const ok = true\n')
+
+  const git = (args) =>
+    execFileSync('git', args, {
+      cwd: f.root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+
+  git(['init'])
+  git(['config', 'user.email', 'test@example.invalid'])
+  git(['config', 'user.name', 'Test User'])
+  git(['add', '.'])
+  git(['commit', '-m', 'base'])
+
+  // Staged runtime + ARCHITECTURE.md passes.
+  f.write('ARCHITECTURE.md', '# Architecture v2\n')
+  f.write('src/app.mjs', 'export const ok = 2\n')
+  git(['add', 'ARCHITECTURE.md', 'src/app.mjs'])
+  assert.deepEqual(checkRingGuard(f.root, { staged: true }).findings, [])
+
+  // Staging AGENTS.md alongside src/app.mjs fails --staged.
+  f.write('AGENTS.md', '# Agents v2\n')
+  git(['add', 'AGENTS.md'])
+  const stagedMixed = checkRingGuard(f.root, { staged: true })
+  assert.equal(errors(stagedMixed).length, 1)
+  assert.ok(has(stagedMixed, 'ring-guard', /AGENTS\.md/))
+
+  // Committed mixed diff fails --diff-base HEAD~1.
+  git(['commit', '-m', 'mixed'])
+  const diffBaseMixed = checkRingGuard(f.root, { diffBase: 'HEAD~1' })
+  assert.equal(errors(diffBaseMixed).length, 1)
+  assert.ok(has(diffBaseMixed, 'ring-guard', /src\/app\.mjs/))
+
+  // CLI argument validation catches invalid option combinations.
+  assert.deepEqual(parseCliArgs(['--ring-guard', '--staged']), {
+    ringGuard: true,
+    staged: true,
+    diffBase: '',
+  })
+  assert.deepEqual(parseCliArgs(['--ring-guard', '--diff-base', 'main']), {
+    ringGuard: true,
+    staged: false,
+    diffBase: 'main',
+  })
+  assert.throws(() => parseCliArgs(['--staged']), /require --ring-guard/)
+  assert.throws(() => parseCliArgs(['--ring-guard', '--staged', '--diff-base', 'main']), /combine/)
+  assert.throws(() => parseCliArgs(['--ring-guard', '--diff-base']), /requires a git ref/)
 })

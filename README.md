@@ -6,7 +6,7 @@
 
 <div align="center">
 
-AI assistant in your browser: selection tools, site integrations, a floating chat UI, and an independent conversation panel.
+AI assistant in your browser: personal-first, source-public Chromium MV3 extension with selection tools, site integrations, local privacy redaction, a floating chat UI, and a page-aware Side Panel.
 
 [![license][license-image]][license-url]
 [![release][release-image]][release-url]
@@ -25,9 +25,9 @@ English &nbsp;&nbsp;|&nbsp;&nbsp; [中文](./README_CN.md)
 - In-place writing and reading polish: word/CJK-char diff rewrite previews, blank-input drafting, auto-applied hoverable page annotations, opt-in long-draft loss protection, fast/deep dual-track engine routing, background task handoff, and inline error recovery.
 - All-site local privacy redaction: opt-in MV3 paste checking across configured AI sites, unified outbound prompt redaction with local Ollama fallback, and memory-only local placeholder display restore in Side Panel.
 - Site integrations for search engines and supported sites such as Google, GitHub, YouTube, Reddit, Stack Overflow, arXiv, Bilibili, and Zhihu.
-- Web engines: ChatGPT Web (default, no API key), Gemini Web, and Grok Web (experimental). Connect to a local agent with DeepSeek Harness, or configure OpenAI-compatible, Anthropic, Ollama, Completions, and Azure providers. TokenDance is the default provider row.
+- Web engines: **ChatGPT Web** (default, no API key) and **Gemini Web**, plus custom OpenAI-compatible, Anthropic, Ollama, Completions, and Azure providers (TokenDance is the default provider row). UI locales ship inline in `en`, `zh-hans`, and `zh-hant`.
 - Local API Server Bridge, MCP server (`ask_chatgpt`, `ask_gemini`, `ask_engine`, `get_engine_run`), macOS LaunchAgent installer (`npm run services`), and unified Drafts actions for ChatGPT and Gemini (`:c ` / `:g `).
-- Markdown rendering with code blocks, syntax highlighting, and KaTeX in the full build.
+- Markdown rendering with code blocks, syntax highlighting, and KaTeX.
 
 ## Screenshots
 
@@ -48,7 +48,7 @@ English &nbsp;&nbsp;|&nbsp;&nbsp; [中文](./README_CN.md)
     <td align="center" width="50%">
       <img src="./screenshots/preview_options_page.webp" alt="Options Page (Light)" /><br />
       <b>Options Page (Light Mode)</b><br />
-      <sub>Daylight Cool Fog settings center with five fixed navigation groups</sub>
+      <sub>Daylight Cool Fog settings center with 4 grouped navigation sections</sub>
     </td>
     <td align="center" width="50%">
       <img src="./screenshots/preview_darkmode.webp" alt="Options Page (Dark)" /><br />
@@ -83,8 +83,8 @@ English &nbsp;&nbsp;|&nbsp;&nbsp; [中文](./README_CN.md)
   <tr>
     <td align="center" width="50%">
       <img src="./screenshots/preview_modules_tab.webp" alt="Engines &amp; Models" /><br />
-      <b>Engines &amp; Models</b><br />
-      <sub>Custom API providers, ChatGPT Web, Gemini Web, Grok Web, and DeepSeek Harness</sub>
+      <b>Engines &amp; API</b><br />
+      <sub>Custom API providers, ChatGPT Web, and Gemini Web</sub>
     </td>
     <td align="center" width="50%">
       <img src="./screenshots/preview_functions_tab.webp" alt="Functions library" /><br />
@@ -96,14 +96,14 @@ English &nbsp;&nbsp;|&nbsp;&nbsp; [中文](./README_CN.md)
 
 ## Install
 
-This is a community fork. It is not listed on official browser extension stores.
+This is a **personal-first, source-public** Chromium Manifest V3 extension fork. It is not listed on official browser extension stores. Firefox MV2, `-without-katex-and-tiktoken`, DeepSeek Harness, Grok Web, and 10 non-core UI locales are retired to git history.
 
-To install, grab a build from [GitHub Releases](https://github.com/aaaAlexanderaaa/chatGPTBox/releases) or build from source:
+To install, grab `chromium.zip` from [GitHub Releases](https://github.com/aaaAlexanderaaa/chatGPTBox/releases) or build from source:
 
 ```bash
 npm ci
-npm run dev        # development build → build/chromium/, build/firefox/
-npm run build      # production build → build/*.zip
+npm run dev        # development build → build/chromium/
+npm run build      # production build → build/chromium.zip
 npm run build:extension # production build and update ../browser-extensions/chatgptbox/
 ```
 
@@ -111,8 +111,7 @@ For local updates, run `npm run build:extension`. The destination is resolved re
 
 Load the extension:
 
-- **Chromium-based browsers**: enable Developer mode on the extensions page and load `build/chromium/` as an unpacked extension.
-- **Firefox**: load `build/firefox/` as a temporary add-on.
+- **Chromium-based browsers (Chrome, Brave, Edge)**: enable Developer mode on `chrome://extensions` and load `build/chromium/` as an unpacked extension.
 
 ## Usage
 
@@ -127,16 +126,15 @@ Load the extension:
 
 Open the Settings UI from the extension icon or the extension options page.
 
-- The toolbar popup is a quick workspace: chat (with "Continue in Panel"), default engine, theme, trigger, language, plus links into full settings.
-- The full settings workspace uses 5 fixed left-nav groups: `General & Appearance`, `Engines & Models` (with `Overview`, `ChatGPT Web`, `Gemini Web`, `Grok Web`, and `DeepSeek Harness` sub-tabs), `Functions`, `Sites & Integrations`, and `Privacy, Bridge & Data`.
+- The toolbar popup is a quick workspace: chat (with "Continue in Panel"), default engine, theme, trigger, language (`en`, `zh-hans`, `zh-hant`), plus links into full settings.
+- The full settings workspace uses 4 sidebar navigation groups (8 core pages plus dynamic sub-pages for enabled web engines), with global search (`⌘K`) and a `@modified` filter:
 
 Main areas in the full settings workspace:
 
-- **General & Appearance**: language, trigger, theme, accent color, code theme, and window behavior.
-- **Engines & Models**: custom API providers (TokenDance by default), web engine toggles and per-engine external access switches (`Overview`), plus per-engine account, model, and recovery sub-tabs (`ChatGPT Web`, `Gemini Web`, `Grok Web`, `DeepSeek Harness`).
-- **Functions**: built-in and custom page, selection, and rewrite functions.
-- **Sites & Integrations**: site adapters (all togglable), per-site engine overrides, custom content extractors, and optional ChatGPT site enhancements.
-- **Privacy, Bridge & Data**: API Server Bridge for web engines, paste-redaction privacy entry, config export/import, and reset.
+- **Workspace**: `General & Shortcuts` (language, shortcuts, send key), `Appearance & Interaction` (theme, accent color, code theme, trigger, window behavior), and `Functions` (built-in and custom page, selection, and rewrite functions).
+- **Engines**: `Engines & API` (custom API providers with TokenDance default, web engine toggles, fast/deep routing) plus dynamic sub-pages for enabled web engines (`ChatGPT Web`, `Gemini Web`).
+- **Sites & Privacy**: `Privacy & Redaction` (4-layer local paste checking, outbound redaction, live test sandbox) and `Sites & Enhancements` (site adapters, per-site engine overrides, custom content extractors, and optional ChatGPT site enhancements).
+- **Gateway & Data**: `Local API & MCP` (API Server Bridge, external engine access toggles, recent runs) and `Data, History & Diagnostics` (secret-stripped config export/import, history sync, diagnostics, and safe reset).
 
 Provider notes:
 
@@ -153,15 +151,15 @@ Provider notes:
 ## Development
 
 Follow [Contributing](CONTRIBUTING.md) for runtime setup, then run `npm ci` and
-`npm run dev`. Development builds are written to `build/chromium/` and
-`build/firefox/`. The same guide lists production archives and browser loading
+`npm run dev`. Development builds are written to `build/chromium/`.
+The same guide lists production archive (`build/chromium.zip`) and browser loading
 steps. After documentation edits, run `npm run docs:check`.
 
 ## API Server Bridge
 
-ChatGPTBox includes a local OpenAI-compatible gateway that proxies ChatGPT Web through the extension:
+ChatGPTBox includes a local OpenAI-compatible gateway that proxies ChatGPT Web and Gemini Web through the extension:
 
-- Open `Privacy, Bridge & Data -> API Server Bridge -> Open API Server Bridge` in the extension.
+- Open `Gateway & Data -> Local API & MCP -> Open API Server Bridge` in the extension.
 - On that page, turn on `Enable API Server Bridge`.
 - Start the local server with `npm run api-server`.
 - Set your HTTP client's API key to the value in `~/.chatgptbox/gateway-api-token`.
@@ -191,7 +189,7 @@ Supported endpoints:
 - `GET /runs/:runId`, `POST /runs/:runId/recover`, `POST /runs/:runId/cancel`, `POST /runs/:runId/release`
 - `GET /engines/:engineId/conversations`, `GET /engines/:engineId/conversations/:ref`
 - `GET /status`, `GET /health`
-- ChatGPT and Grok compatibility endpoints (`/chatgpt/conversations*`, `/grok/conversations*`)
+- ChatGPT compatibility endpoints (`/chatgpt/conversations*`)
 
 For MCP clients, run `npm run mcp-server` after starting the API server (or install both as macOS login services with `npm run services -- install`), and configure the Streamable HTTP endpoint `http://127.0.0.1:18081/mcp` with the bearer token in `~/.chatgptbox/mcp-token`. The MCP server exposes `ask_chatgpt`, `ask_gemini`, `ask_engine`, and `get_engine_run`; it waits for the final answer without resending uncertain writes. See [`docs/mcp-server.md`](./docs/mcp-server.md).
 

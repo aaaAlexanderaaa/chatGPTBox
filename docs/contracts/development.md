@@ -4,7 +4,7 @@ status: current
 authority: normative
 implementation: implemented
 verification_status: partial
-last_reconciled: 2026-12-05
+last_reconciled: 2026-12-25
 ---
 
 # Development and collaboration
@@ -103,22 +103,46 @@ Separate discovery weight from settlement weight by jumping back to primary
 records before settling facts, and check counter-arguments on contested
 questions.
 
-- Choose observations that distinguish competing explanations and explain the
-  mechanism, holding conditions, and what would change the conclusion.
-- For consequential or disputed conclusions, run a bounded comparison with a
-  meaningful difference in evidence, question framing, or independent model
-  within the active permission envelope.
-- For a substantive recommendation, compare the strongest feasible alternative
-  under current constraints, naming expected value, cost, and switching
-  conditions.
-- Separate exact, reproducible engineering facts from open-domain or
-  multi-definition data: present differing sources and premises side by side
-  rather than inventing composite scores or false precision.
-- When a public web frontend returns a JS empty shell or WAF `403`, prefer the
-  publisher's official open API, structured feed, `/llms.txt`, or upstream Git
-  tag over brittle scraping. On transient errors switch to a permitted fallback
-  of comparable evidence quality; never bypass access controls, sandboxes, or
-  CAPTCHAs, and report exact remaining boundaries plainly.
+- **Discover blind spots externally first**: Never hypothesize blind spots from
+  memory before searching. Look directly at real failures, migration-off
+  postmortems, opposing views, scale inflection points, and independent
+  reference checklists externally, then compare what you found against existing
+  material.
+- **Choose observations that distinguish competing explanations**: State the
+  mechanism, holding conditions, and what observed result would change the
+  conclusion. For a substantive recommendation, compare the strongest feasible
+  alternative under current constraints (naming expected value, cost, and
+  switching conditions).
+- **Stop researching on explicit exits**: Match research depth to purpose and
+  stop once one exit holds:
+  - `STOP_TO_DRAFT`: switching source types no longer changes the main
+    explanation, testing pessimistic vs. optimistic bounds does not flip the
+    top-two choice, or multiple primary paths hit the same undisclosed wall.
+  - `FILL_KEY_GAP`: cross-checks expose 1–2 concrete blind spots that could
+    change the main explanation or choice -> run 1–2 targeted probes strictly
+    for those gaps, fold them in, and move on.
+  - `STOP_AND_TEST` (reversible tasks): confidence is ~60–70% and running one
+    small real-world test beats another round of reading -> deliver the current
+    judgment plus one concrete minimal test and the observation that would
+    change the choice.
+- **Keep backend verification hygiene separate from foreground delivery**:
+  Verify versions, units, dates, and definitions against primary records in
+  scratch notes, and keep raw search logs, lookup receipts, and accounting
+  lists out of reader-facing outputs. Prune numbers that do not change the
+  causal explanation or decision, give every retained figure a clear scale
+  reference, and draft long reports in a clean context fed only distilled facts
+  and conclusions.
+- **Separate exact engineering facts from open-domain data**: Present differing
+  sources and premises side by side rather than inventing composite scores or
+  false precision. For consequential or disputed conclusions, run a bounded
+  comparison with a meaningful difference in evidence, question framing, or
+  independent model within the active permission envelope.
+- **Prefer official public APIs over brittle scraping**: When a public web
+  frontend returns a JS empty shell or WAF `403`, prefer the publisher's
+  official open API, structured feed, `/llms.txt`, or upstream Git tag. On
+  transient errors switch to a permitted fallback of comparable evidence
+  quality; never bypass access controls, sandboxes, or CAPTCHAs, and report
+  exact remaining boundaries plainly.
 
 ## Retain experience where matching work begins
 
@@ -153,9 +177,11 @@ Keep system and boundary descriptions clear across five pillars:
 2. **End-to-end runtime and failure flow**: How requests, state transitions,
    and failure recovery run from trigger to completion.
 3. **Bounded domains, narrow interfaces, and forbidden couplings**: Explicit
-   seams such as `src/modules/api.mjs`, `src/protocol/messages.mjs`, and the
-   ESLint + `tests/module-boundary.test.mjs` rules. Lower shared layers never
-   import upper feature or UI layers.
+   seams such as `src/protocol/messages.mjs`, `src/engines/contract.mjs`, and
+   the ESLint + AST `tests/module-boundary.test.mjs` rules. Lower shared layers
+   never import upper feature or UI layers, and heavy optional libraries
+   (`re2js`, `pdfjs-dist`) stay isolated out of `shared.js`, `background.js`,
+   and `content-script.js`.
 4. **Single source of state and hard invariants**: Give every piece of state or
    configuration read in multiple places one authoritative owner (config store,
    background owner, engine store, or URL parameter) and compute derived views
@@ -201,13 +227,24 @@ Frontend work combines two coupled layers with clear decision ownership:
 1. **Product and visual direction (owner decides)**: Primary audience, overall
    visual character, owner preferences, and genuine workflow trade-offs. Read
    any provided owner preference profile first and record only project-specific
-   deviations in `docs/design/DESIGN.md` (when established). When aligning a
-   new visual direction with a non-designer owner, start with contrasting
-   real-world cross-domain benchmarks or proven palettes across multiple real
-   scenes, summarize kept and rejected choices into a clearer rule, and
-   calibrate narrower options on official-token style tiles or live interactive
-   surfaces rather than single-screen fake mockups.
+   deviations in `docs/design/DESIGN.md`. Declare upfront whether a UI task
+   calls for a fast build (quick validation) or fine craft (long-lived primary
+   surface). Before simplifying or refactoring an existing UI, write down the
+   core user capabilities and layout invariants that must survive so useful
+   features are not accidentally dropped, and keep visual changes decoupled from
+   core business state machines. For complex or unfamiliar layouts, verify
+   spacing, hierarchy, and breakpoints in a low-cost standalone HTML sketch
+   before editing full application code. When aligning a new visual direction
+   with a non-designer owner, start with contrasting real-world cross-domain
+   benchmarks or proven palettes across multiple real scenes, summarize kept and
+   rejected choices into a clearer rule, and calibrate narrower options on
+   official-token style tiles or live interactive surfaces rather than
+   single-screen fake mockups.
 2. **Specialist design craft (agent executes directly and shows screenshots)**:
+   - **High-frequency compact surfaces first**: Prioritize daily compact working
+     surfaces (selection micro-capsule, Command Bar, InlineBubble, toolbar
+     Popup, Chrome Side Panel, and primary input areas) ahead of wide settings
+     or configuration pages so usable working space is never squeezed.
    - Derive layout from application posture (`sovereign` workspace, `transient`
      utility, `daemonic` background monitor, or `embedded` host widget) and
      continuous user actions: stable coordinates for sequential triage, aligned
@@ -222,16 +259,21 @@ Frontend work combines two coupled layers with clear decision ownership:
      dumping notes at section bottoms.
    - Establish clear focal hierarchy, resting interactive signifiers (no hover
      hunting), and proportional panel weight. Apply `W3C clreq` CJK-Latin
-     spacing, `text-wrap: balance` on Latin headings only (avoid balancing CJK
-     headings where 2–4 character words split awkwardly), `text-wrap: pretty`
-     on prose, and `tabular-nums` on numbers.
+     spacing, `text-wrap: balance` on English or short headings only (turn it
+     off on long CJK headings where 2–4 character words split awkwardly),
+     `text-wrap: pretty` on prose, and `tabular-nums` on numbers.
    - Match data presentation to the relationship being read (orthogonal visual
      channels, discrete semantic zoom, Micro/Macro density with live
-     denominators and dimmed Focus+Context instead of sparse fake minimalism),
-     take colors from mature design-system tokens or published palettes
-     coordinated around 60–30–10 area intensity with `OKLab`/`OKLCH` gradients,
-     reserve shadows for transient overlays, and use translucent blur only over
-     real scrolling content at verified `>= 4.5:1` contrast.
+     denominators, visible sample-size denominators `n = ...` on proportion or
+     percentage visuals, and dimmed Focus+Context instead of sparse fake
+     minimalism), take colors from mature design-system tokens or published
+     palettes coordinated around 60–30–10 area intensity with `OKLab`/`OKLCH`
+     gradients, reserve shadows for transient overlays, and use translucent blur
+     only over real scrolling content at verified `>= 4.5:1` contrast.
+   - Match visual asset strategy to deliverable lifetime: keep long-lived
+     production web UIs light on heavy bitmaps for maintainability, whereas
+     one-off slides and concept decks should use crisp direct screenshots
+     instead of forcing complex diagrams into clumsy hand-drawn vectors.
 3. **Mandatory frontend engineering baseline (non-negotiable; outranks style)**:
    - **WCAG 2.2 AA & ergonomics**: Measured contrast `>= 4.5:1` for normal text
      (`>= 3:1` for large text, icons, control borders, `:focus-visible` rings,
@@ -285,7 +327,10 @@ Frontend work combines two coupled layers with clear decision ownership:
 ## Choose execution depth by consequences
 
 Match process weight to domain stage (`prototype` / `usable` / `stable`) and
-recovery cost rather than file count:
+recovery cost rather than file count. At project or sprint start, declare both
+the **rigor tier** (light for early exploration or low-risk scripts, strict for
+shared interfaces or persistent user data) and the **review focus** (product
+direction, usability, data safety, or contract stability):
 
 - **Routine changes** (authorized, bounded, cheap to recover): Update the
   existing owner directly and verify on the real path; no standalone plan.
@@ -301,7 +346,10 @@ recovery cost rather than file count:
   accumulated change (for example ~12 commits or 4+ modules since the last
   holistic review), or explicit owner requests. Unattended autonomous loops
   require explicit owner authorization, bounded write/resource limits, and
-  fresh-context review before closing milestones.
+  fresh-context review before closing milestones. When no real user feedback
+  exists in an unattended run, never fabricate simulated-user takeaway or
+  value-gained narratives; record only observed command results, actual file or
+  data changes, and open blockers.
 
 ### Independent review and `/grill` protocol
 
@@ -309,18 +357,55 @@ When running an independent review or `/grill` check:
 
 1. **Fresh context, withheld rationale**: Run in a fresh session supplied with
    the user's original request, standing repository agreements, and the actual
-   deliverable—without the author's explanations or defense.
+   deliverable—without the author's explanations or defense. Verify that
+   isolation actually holds (no build-session rationales injected) rather than
+   assuming it from spawning a subagent.
 2. **Open-ended holistic scope first**: Inspect judgments with open expectation
    violations and simplification/subtraction candidates first; evaluate goal
    alignment, architecture boundaries, cross-document consistency, and real
    usability before targeted bug lists.
-3. **Expectation-first coverage and dated evidence**: For coverage or current-
-   state reviews, list expected coverage before inspecting the deliverable and
-   verify current-state claims against dated primary sources fetched at review
-   time.
-4. **Findings, not verdicts**: Reviewers return severity-ranked findings; the
-   owner confirms milestone completion.
-5. **Closed-loop re-verification**: After fixing findings, return the updated
+3. **Vary the angle (use at least two for milestone reviews)**:
+   - **Holistic Architecture & Consistency**: system boundaries, single-source
+     state, real-account/gateway invariants, and cross-document consistency.
+   - **Unfamiliar Reader / Owner**: before reading source files, restate in 2–5
+     plain sentences what the system is meant to do and how it currently runs;
+     a missing or distorted restatement is itself a high-priority clarity gap
+     reported first.
+   - **Coverage & Freshness**: list expected coverage before inspecting the
+     deliverable and verify current-state claims against dated primary sources
+     fetched at review time.
+   - **Code-to-Spec & Intent Alignment**: inspect live code directly against
+     spec promises (rather than trusting checked task boxes) across four
+     concrete gaps—promised behavior missing from code, data models missing
+     documented fields or states, hardcoded or mocked shortcuts replacing real
+     logic, and undeclared architectural or dependency shifts—plus major code
+     behavior missing from specs. On a feature diff, list reasonable readings
+     of the original request first, note which reading was implemented, and
+     confirm tests exercise the requested interface.
+4. **Align multi-perspective conclusions on four points**: When multiple
+   reviewers or perspectives inspect the same object, align each conclusion on
+   (a) **Goal** (core outcome protected), (b) **Verifiable Facts vs. Judgments**
+   (observable evidence separated from interpretation and value trade-offs),
+   (c) **Trade-offs & Second-Best** (what the proposal gives up and how the
+   strongest runner-up compares), and (d) **Two-Axis Placement** (current
+   position on two non-overlapping dimensions and which axis moves first).
+   Resolve genuine post-fact disagreements by running a factual test, physically
+   decoupling conflicting goals into separate artifacts, or presenting a
+   one-screen decision card when trade-offs are inseparable.
+5. **Mark failed reviewers `not run` and report findings, not verdicts**: Record
+   any timed-out or failed parallel reviewer session as `not run` rather than
+   counting silence as a clean pass. Reviewers return severity-ranked findings;
+   the owner confirms milestone completion.
+6. **Evidence-based response, oscillation stop, and 1–2 round cap**: Read full
+   feedback, verify each claim against code, and ask ambiguous points together
+   before editing. Push back with concrete file or runtime evidence when a
+   suggestion conflicts with project constraints, hand disagreements rooted in
+   hidden context to the owner, and stop to involve the owner if follow-up fixes
+   start oscillating (fixing one finding breaks another or undoes an earlier
+   fix). Cap multi-pass independent AI review at **1–2 rounds by default**: fix
+   real defects and direction mismatches, then stop once resolved rather than
+   looping toward zero comments.
+7. **Closed-loop re-verification**: After fixing findings, return the updated
    deliverable to the original reviewer (and a fresh reviewer for large
    structural shifts) to confirm the root issues are gone.
 
@@ -347,21 +432,42 @@ accumulated runs, and concurrency/rate, and test the consequential axis.
 
 Verify changes from both directions before claiming completion:
 
-1. **Promise -> Observation**: Exercise the real runtime entrypoint (Vitest
-   unit/integration tests, built extension bundles, local gateway/MCP server,
-   or real browser interaction) for every promised user outcome.
+1. **Promise -> Observation (verified in the current turn)**: Exercise the real
+   runtime entrypoint (Vitest unit/integration tests, built Chromium MV3
+   extension bundle, local gateway/MCP server, or real browser interaction) in
+   the current turn for every promised user outcome—including parent inspection
+   of `git diff` and live command output after subagent work.
+   - For locally reproducible defects, confirm the new regression test actually
+     catches the defect before relying on it.
+   - When a defect depends on hardware, timing races, or external environments
+     that local tests cannot reproduce, state that boundary plainly and verify
+     via live observation or diagnostic logs instead of artificial mocks or
+     extra test-only branches.
+   - For reusable parsers, redactors, filters, or rule engines, add
+     domain-covering property or counterexample tests so logic cannot pass by
+     hardcoding a few examples.
+   - If the same error, visual/prose defect, or owner rejection repeats 2–3
+     times in a row, stop patching in place: check whether observation is
+     missing or restart in a clean context supplied only with isolated inputs
+     (code: interface contract + failing test without old implementation; UI:
+     sample data + layout goal without old CSS/SVG; prose: verified facts +
+     positive samples), moving old drafts and intermediate outputs out of active
+     paths first.
 2. **Observation -> Unintended side effects**: Check `git status`, written
    files, network/storage side effects, error states, and layout bounds to
-   confirm nothing extra leaked or broke.
+   confirm nothing extra leaked or broke. Check live code directly against
+   documented promises instead of trusting checked-off task boxes.
 3. **UI visual verification**: For created or modified UI surfaces, test
    against a fresh port or clean cache context at the exact bare default URL or
    entry route across narrow (`360–390px`), half-screen (`760–800px`), standard
-   (`1280–1440px`), and wide (`1920px+`) widths plus `200%` zoom. Verify cold
-   reload persistence, Back/Forward query-parameter cleanup, `0px` hover shift,
-   and `prefers-reduced-motion`. Scroll top, middle, and bottom while exercising
-   real hover/hover-leave, clicks, tabs, drawers, and reflow, and inspect real
-   screenshots visually for CJK wrapping, clipping, translucent contrast, and
-   spacing.
+   (`1280–1440px`), and wide (`1920px+`) widths plus `200%` zoom. Walk through
+   desktop and mobile viewports in a fresh incognito session across distinct
+   roles (first-time visitor, repeat operator, or multi-role states) rather than
+   testing only one cached path. Verify cold reload persistence, Back/Forward
+   query-parameter cleanup, `0px` hover shift, and `prefers-reduced-motion`.
+   Scroll top, middle, and bottom while exercising real hover/hover-leave,
+   clicks, tabs, drawers, and reflow, and inspect real screenshots visually for
+   CJK wrapping, clipping, translucent contrast, and spacing.
 4. **High-concurrency fan-out baseline (drift-containment floor)**: Before
    fanning out parallel subagents for bulk generation or multi-module edits,
    run a single-slice probe first, isolate workers by exclusive file boundaries
@@ -370,10 +476,19 @@ Verify changes from both directions before claiming completion:
    post-expansion fresh-context blind review. Treat this protocol as a floor
    that contains drift and blind spots rather than a gold standard—focused
    editing and human judgment still determine quality.
-5. **Separate automated checks from human acceptance**: Report exactly what
+5. **Local checkpoint commits during multi-phase sprints**: During rapid
+   multi-milestone sprints, create a local checkpoint commit on the working or
+   feature branch after each verified phase so distinct tracks stay reversible
+   and readable instead of accumulating one mixed tree. Keep checkpoints
+   strictly local until the owner explicitly authorizes `git push`.
+6. **Pre-release privacy and secret self-check**: Before any public commit, tag,
+   or external share, complete the checklist in
+   [RELEASING.md](../../RELEASING.md#pre-release-privacy-check) to confirm no
+   secrets, HAR captures, private hostnames, or local username paths enter Git.
+7. **Separate automated checks from human acceptance**: Report exactly what
    ran, under what environment, and what remains outside tested scope (such as
-   live account behavior, native Drafts/iCloud sync, or Firefox runtime). Keep
-   automated green checks distinct from user sign-off.
+   live account behavior, native Drafts/iCloud sync, or physical OS IME and
+   live BFCache hits). Keep automated green checks distinct from user sign-off.
 
 Run the relevant checks from [Contributing](../../CONTRIBUTING.md). Docs-only
 changes run `npm run docs:check` (plus `npm run docs:test` when editing the
@@ -391,5 +506,5 @@ problem framing, alternatives, and selection standard before adding another
 rule; consider goal-anchored subtraction (simplifying how to meet the goal
 without abandoning it) before adding complexity.
 
-The [2026-12-05 comparison record](../evidence/2026-12-05-discipline-update.md)
-documents the latest alignment with `template-project` (`2026.11.11`).
+The [2026-12-25 comparison record](../evidence/2026-12-25-discipline-update.md)
+documents the latest alignment with `template-project` (`2026.12.4`).

@@ -2,13 +2,19 @@
 doc_type: authority-map
 status: current
 authority: normative
-last_reconciled: 2026-12-05
+last_reconciled: 2026-12-25
 ---
 
 # Project documentation
 
 Start with the document that owns the decision you need. Every standing rule,
 interface contract, and architecture boundary has one authoritative file.
+
+ChatGPTBox is a personal-first, source-public **Chromium Manifest V3** browser
+extension with **ChatGPT Web**, **Gemini Web**, custom L1 API/Ollama providers,
+and inline `en` / `zh-hans` / `zh-hant` UI locales (Firefox MV2,
+`-without-katex-and-tiktoken`, DeepSeek Harness, Grok Web, and 10 non-core
+locales are retired to git history).
 
 ## Find the owner
 
@@ -18,7 +24,7 @@ interface contract, and architecture boundary has one authoritative file.
 | What must a feature preserve? | [Product contracts](product/contracts.md) | Cross-feature behavior and failure boundaries |
 | What does an engine operation mean across UI, API, and MCP? | [Engine contract](engine-contract.md) | Shared operation semantics, adapter interface, exposure, and compatibility |
 | Where does code belong? | [Architecture](../ARCHITECTURE.md) | Runtime boundaries, state owners, and dependency direction |
-| What are the visual tokens and UI layout rules? | [Design system](design/DESIGN.md) | Daylight Cool Fog + Apple Blue palette, 5-group Options IA, Shadow DOM & Drafts reading rules |
+| What are the visual tokens and UI layout rules? | [Design system](design/DESIGN.md) | Daylight Cool Fog + Apple Blue palette, 4-group Options IA, Shadow DOM & Drafts reading rules |
 | How should a change be delivered and verified? | [Development discipline](contracts/development.md) | Judgment, authority, frontend/backend concerns, verification, and review |
 | How are documents organized and maintained? | [Documentation discipline](contracts/documentation.md) | Single ownership, information organization, lifecycle, and checks |
 | How is an external discipline learned or updated? | [Read rules before judging fit](contracts/documentation.md#read-rules-before-judging-their-fit) | Full source reading, fact-based applicability, and local carrier rules |
@@ -43,12 +49,11 @@ architecture file before dependent code changes.
 
 - `current` — operative decision, contract, or guide.
 - `target` — accepted future behavior whose full implementation or acceptance is
-  still open (for example, the Grok and DeepSeek Harness designs). Existing code
-  and safety boundaries in those areas remain active.
+  still open.
 - `active` — plan currently in progress.
 - `needs_reconciliation` — known conflict or gap awaiting resolution at its owner.
 - `completed`, `historical`, `superseded` — frozen records kept for provenance
-  and recovery.
+  and recovery (including retired designs such as Grok Web and DeepSeek Harness).
 
 Full state and relationship definitions live in
 [documentation lifecycle](contracts/documentation.md#lifecycle).
