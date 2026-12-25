@@ -9,6 +9,68 @@ import Browser from 'webextension-polyfill'
 
 export const DEFAULT_PDF_MAX_CHARS = 45000
 export const DEFAULT_PDF_MAX_PAGES = 120
+export const DEFAULT_PDF_MAX_BYTES = 50 * 1024 * 1024
+
+class PdfTooLargeError extends Error {
+  constructor(maxBytes) {
+    const mb = Math.max(1, Math.round(maxBytes / (1024 * 1024)))
+    super(`PDF exceeds the ${mb} MB size limit.`)
+    this.name = 'PdfTooLargeError'
+    this.code = 'PDF_TOO_LARGE'
+  }
+}
+
+async function readPdfBytesWithLimit(response, maxBytes, controller) {
+  const rawLength = response.headers?.get?.('content-length')
+  if (rawLength != null && rawLength !== '') {
+    const declared = Number(rawLength)
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      await response.body?.cancel?.().catch(() => {})
+      controller?.abort()
+      throw new PdfTooLargeError(maxBytes)
+    }
+  }
+
+  if (response.body && typeof response.body.getReader === 'function') {
+    const reader = response.body.getReader()
+    const chunks = []
+    let total = 0
+    try {
+      for (let step = await reader.read(); !step.done; step = await reader.read()) {
+        const value = step.value
+        const chunk =
+          value instanceof Uint8Array
+            ? value
+            : value instanceof ArrayBuffer
+            ? new Uint8Array(value)
+            : new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+        total += chunk.byteLength
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {})
+          controller?.abort()
+          throw new PdfTooLargeError(maxBytes)
+        }
+        chunks.push(chunk)
+      }
+    } finally {
+      reader.releaseLock?.()
+    }
+    const merged = new Uint8Array(total)
+    let offset = 0
+    for (const chunk of chunks) {
+      merged.set(chunk, offset)
+      offset += chunk.byteLength
+    }
+    return merged
+  }
+
+  const buffer = await response.arrayBuffer()
+  const bytes = new Uint8Array(buffer)
+  if (bytes.byteLength > maxBytes) {
+    throw new PdfTooLargeError(maxBytes)
+  }
+  return bytes
+}
 
 export function isPdfUrl(url) {
   if (typeof url !== 'string' || !url.trim()) return false
@@ -30,7 +92,13 @@ export function normalizePdfPageText(textItems) {
     const y = Array.isArray(item?.transform) ? item.transform[5] : null
     if (lastY !== null && y !== null && Math.abs(y - lastY) > 6) {
       output += '\n'
-    } else if (output && !output.endsWith('\n') && !output.endsWith(' ') && str && !str.startsWith(' ')) {
+    } else if (
+      output &&
+      !output.endsWith('\n') &&
+      !output.endsWith(' ') &&
+      str &&
+      !str.startsWith(' ')
+    ) {
       // Avoid inserting bogus spaces between CJK characters
       const prevChar = output[output.length - 1]
       const nextChar = str[0]
@@ -52,7 +120,8 @@ export function formatPdfPagesAsMarkdown(
   pages,
   { title = '', url = '', totalPages = null, maxChars = DEFAULT_PDF_MAX_CHARS } = {},
 ) {
-  const limit = Number.isFinite(maxChars) && maxChars > 0 ? Math.floor(maxChars) : DEFAULT_PDF_MAX_CHARS
+  const limit =
+    Number.isFinite(maxChars) && maxChars > 0 ? Math.floor(maxChars) : DEFAULT_PDF_MAX_CHARS
   const headerLines = []
   if (title) headerLines.push(`# ${title}`)
   if (url) headerLines.push(`Source: ${url}`)
@@ -118,6 +187,7 @@ export async function extractPdfFromBytes(
     url = '',
     maxChars = DEFAULT_PDF_MAX_CHARS,
     maxPages = DEFAULT_PDF_MAX_PAGES,
+    maxBytes = DEFAULT_PDF_MAX_BYTES,
     loadPdfJs = defaultLoadPdfJs,
     cMapUrl = null,
   } = {},
@@ -128,6 +198,13 @@ export async function extractPdfFromBytes(
       ok: false,
       code: 'PDF_EMPTY',
       message: 'PDF file is empty.',
+    }
+  }
+  if (Number.isFinite(maxBytes) && maxBytes > 0 && bytes.byteLength > maxBytes) {
+    return {
+      ok: false,
+      code: 'PDF_TOO_LARGE',
+      message: new PdfTooLargeError(maxBytes).message,
     }
   }
   let pdfDoc = null
@@ -195,6 +272,7 @@ export async function extractPdfFromUrl(
     title = '',
     maxChars = DEFAULT_PDF_MAX_CHARS,
     maxPages = DEFAULT_PDF_MAX_PAGES,
+    maxBytes = DEFAULT_PDF_MAX_BYTES,
     fetchImpl = fetch,
     loadPdfJs = defaultLoadPdfJs,
   } = {},
@@ -203,17 +281,24 @@ export async function extractPdfFromUrl(
     return { ok: false, code: 'PDF_INVALID_URL', message: 'Missing PDF URL.' }
   }
   const isFileUrl = /^file:\/\//i.test(url)
+  const effectiveMaxBytes =
+    Number.isFinite(maxBytes) && maxBytes > 0 ? Math.floor(maxBytes) : DEFAULT_PDF_MAX_BYTES
+  const controller = typeof AbortController === 'function' ? new AbortController() : null
   try {
-    const response = await fetchImpl(url, { credentials: 'include' })
+    const response = await fetchImpl(url, {
+      credentials: 'include',
+      ...(controller ? { signal: controller.signal } : {}),
+    })
     if (!response.ok) {
+      await response.body?.cancel?.().catch(() => {})
       return {
         ok: false,
         code: 'PDF_FETCH_BLOCKED',
         message: `Could not fetch PDF (HTTP ${response.status}). You can download the PDF and drop it into the Side Panel instead.`,
       }
     }
-    const buffer = await response.arrayBuffer()
-    const head = new Uint8Array(buffer.slice(0, 5))
+    const bytes = await readPdfBytesWithLimit(response, effectiveMaxBytes, controller)
+    const head = bytes.subarray(0, 5)
     const hasPdfMagic =
       head.length >= 5 &&
       head[0] === 0x25 &&
@@ -230,20 +315,30 @@ export async function extractPdfFromUrl(
           'This URL returned an HTML webpage instead of a PDF file. Download the PDF and drop it into the Side Panel instead.',
       }
     }
-    return await extractPdfFromBytes(buffer, {
+    return await extractPdfFromBytes(bytes, {
       title,
       url,
       maxChars,
       maxPages,
+      maxBytes: effectiveMaxBytes,
       loadPdfJs,
     })
   } catch (error) {
+    if (error?.code === 'PDF_TOO_LARGE' || error instanceof PdfTooLargeError) {
+      return {
+        ok: false,
+        code: 'PDF_TOO_LARGE',
+        message: error.message,
+      }
+    }
     return {
       ok: false,
       code: 'PDF_FETCH_BLOCKED',
       message: isFileUrl
         ? 'Local file:// PDF access is disabled in Chrome. Enable "Allow access to file URLs" in chrome://extensions, or drag-and-drop the PDF file into the Side Panel.'
-        : `Could not read this PDF directly (${error?.message || 'network/CORS restriction'}). You can save and drop the PDF file into the Side Panel.`,
+        : `Could not read this PDF directly (${
+            error?.message || 'network/CORS restriction'
+          }). You can save and drop the PDF file into the Side Panel.`,
     }
   }
 }

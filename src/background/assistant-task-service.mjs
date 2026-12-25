@@ -14,6 +14,16 @@ import { ASSISTANT_TASK_PORT } from '../protocol/messages.mjs'
 import { applyActionBadge, setUnreadTasksCount } from './action-badge.mjs'
 import { isExtensionPageSender, isExtensionSender } from './sender-trust.mjs'
 
+const MAX_PERSISTED_TASK_MATERIAL_CHARS = 4000
+const MAX_PERSISTED_SNAPSHOT_QUESTION_CHARS = 4000
+const DEFAULT_STREAM_FLUSH_INTERVAL_MS = 1500
+const MV3_KEEPALIVE_INTERVAL_MS = 20000
+
+function trimPersistedText(value, maxChars) {
+  if (typeof value !== 'string') return ''
+  return value.length > maxChars ? value.slice(0, maxChars) : value
+}
+
 function stripAttachmentBytes(attachments) {
   if (!Array.isArray(attachments) || attachments.length === 0) return null
   return attachments.map((item) => ({
@@ -27,8 +37,17 @@ function stripAttachmentBytes(attachments) {
 
 function stripSessionAttachmentBytes(session) {
   if (!session || typeof session !== 'object') return session
-  if (!Array.isArray(session.attachments) || session.attachments.length === 0) return session
-  return { ...session, attachments: stripAttachmentBytes(session.attachments) }
+  const next = { ...session }
+  if (Array.isArray(next.attachments) && next.attachments.length > 0) {
+    next.attachments = stripAttachmentBytes(next.attachments)
+  }
+  if (
+    typeof next.question === 'string' &&
+    next.question.length > MAX_PERSISTED_SNAPSHOT_QUESTION_CHARS
+  ) {
+    next.question = next.question.slice(0, MAX_PERSISTED_SNAPSHOT_QUESTION_CHARS)
+  }
+  return next
 }
 
 function createVirtualPort(sender) {
@@ -117,11 +136,28 @@ export function createAssistantTaskService({
   browser = Browser,
   store = createAssistantTaskStore(browser.storage?.local),
   sessionStore = { createSession, getSession, updateSession },
+  streamFlushIntervalMs = DEFAULT_STREAM_FLUSH_INTERVAL_MS,
 } = {}) {
-  const activeRunners = new Map() // taskId -> { virtualPort, cancel }
+  const activeRunners = new Map() // taskId -> { virtualPort, cancel, getLiveState }
+  const startingTaskIds = new Set()
   const subscribers = new Set() // live UI ports subscribed to ASSISTANT_TASK_PORT
   const watchedTaskIds = new Map() // port -> Set<taskId>
   const privilegedPorts = new WeakSet() // extension-page ports allowed to view global inbox
+  let keepaliveTimer = null
+
+  const updateKeepalive = () => {
+    if (activeRunners.size > 0 && !keepaliveTimer) {
+      // Keep the MV3 service worker alive while background assistant tasks run.
+      keepaliveTimer = setInterval(() => {
+        void Promise.resolve()
+          .then(() => browser.runtime?.getPlatformInfo?.())
+          .catch(() => {})
+      }, MV3_KEEPALIVE_INTERVAL_MS)
+    } else if (activeRunners.size === 0 && keepaliveTimer) {
+      clearInterval(keepaliveTimer)
+      keepaliveTimer = null
+    }
+  }
 
   const updateBadgeFromStore = async () => {
     try {
@@ -180,7 +216,9 @@ export function createAssistantTaskService({
         records[0] = { ...records[0], answer: nextAnswer }
       }
       const snapshot =
-        task.sessionSnapshot && typeof task.sessionSnapshot === 'object' ? task.sessionSnapshot : null
+        task.sessionSnapshot && typeof task.sessionSnapshot === 'object'
+          ? task.sessionSnapshot
+          : null
       const canMergeRemoteIds =
         snapshot &&
         (saved.remoteBindingGeneration || null) === (snapshot.remoteBindingGeneration || null) &&
@@ -207,7 +245,12 @@ export function createAssistantTaskService({
         handedOffTaskId: terminal ? null : task.taskId,
       }
       await sessionStore.updateSession(nextSession)
-      broadcast({ type: 'task_session_synced', taskId: task.taskId, sessionId: task.sessionId, task })
+      broadcast({
+        type: 'task_session_synced',
+        taskId: task.taskId,
+        sessionId: task.sessionId,
+        task,
+      })
       return nextSession
     } catch {
       return null
@@ -224,220 +267,246 @@ export function createAssistantTaskService({
     if (sender && !isExtensionSender(sender, browser)) {
       throw new Error('Assistant task creation requires an extension sender')
     }
-    const config = await getUserConfig()
-    const sourceUrl =
-      typeof payload.sourceUrl === 'string' && payload.sourceUrl
-        ? payload.sourceUrl
-        : sender?.tab?.url || ''
-    const sourceTitle =
-      typeof payload.sourceTitle === 'string' && payload.sourceTitle
-        ? payload.sourceTitle
-        : sender?.tab?.title || ''
-    let hostname = ''
+    const taskId =
+      typeof payload.taskId === 'string' && payload.taskId.trim() ? payload.taskId.trim() : uuidv4()
+    if (activeRunners.has(taskId) || startingTaskIds.has(taskId)) {
+      throw new Error(`Assistant task "${taskId}" is already active`)
+    }
+    startingTaskIds.add(taskId)
     try {
-      hostname = sourceUrl ? new URL(sourceUrl).hostname : ''
-    } catch {
-      hostname = ''
-    }
-
-    const resolved = resolveDualTrackEngine({
-      intent: payload.intent || '',
-      scope: payload.scope || 'selection',
-      output: payload.output || 'chat',
-      fnEngine: payload.fnEngine || '',
-      siteEngine: payload.siteEngine || '',
-      temporaryEngine: payload.engine || '',
-      hostname,
-      config,
-    })
-
-    const taskId = payload.taskId || uuidv4()
-    const question = typeof payload.prompt === 'string' ? payload.prompt : ''
-    const displayPrompt =
-      typeof payload.displayPrompt === 'string' && payload.displayPrompt.trim()
-        ? payload.displayPrompt.trim()
-        : question.slice(0, 240)
-    if (!question.trim()) {
-      throw new Error('Prompt is required to start an assistant task')
-    }
-
-    const session = initSession({
-      question,
-      modelName: resolved.engine,
-      extraCustomModelName: config.customModelName,
-      sourceUrl,
-      sourceTitle,
-      attachments: Array.isArray(payload.attachments) ? payload.attachments : null,
-    })
-    session.question = question
-
-    const initialRecord = await store.upsert({
-      taskId,
-      tabId: Number.isInteger(sender?.tab?.id) ? sender.tab.id : payload.tabId ?? null,
-      sourceUrl,
-      sourceUrlNormalized: normalizeSourceUrl(sourceUrl),
-      sourceTitle,
-      scope: payload.scope || 'selection',
-      output: payload.output || 'chat',
-      functionId: payload.functionId || '',
-      functionName: payload.functionName || '',
-      engine: resolved.engine,
-      track: resolved.track,
-      alternateEngine: resolved.alternateEngine,
-      displayPrompt,
-      prompt: question,
-      material: typeof payload.material === 'string' ? payload.material : '',
-      attachments: stripAttachmentBytes(payload.attachments),
-      status: 'preparing',
-      outcome: null,
-      startedAt: Date.now(),
-      completedAt: null,
-      answer: '',
-      finalContent: null,
-      error: '',
-      errorCode: '',
-      unread: false,
-      sessionId: null,
-      sessionSnapshot: stripSessionAttachmentBytes(session),
-    })
-
-    broadcast({ type: 'task_update', task: initialRecord })
-
-    if (payload.functionId) {
-      const nextUsage = incrementDomainFunctionUsage(
-        config.functionUsageByDomain,
-        hostname,
-        payload.functionId,
-      )
-      void setUserConfig({ functionUsageByDomain: nextUsage }).catch(() => {})
-    }
-
-    const virtualPort = createVirtualPort(
-      sender || { id: browser.runtime?.id, url: browser.runtime?.getURL?.('IndependentPanel.html') },
-    )
-    let latestAnswer = ''
-    let latestStatus = 'preparing'
-    let latestSession = session
-    let finished = false
-    let flushTimer = null
-
-    const flushPartial = async () => {
-      flushTimer = null
-      if (finished) return
-      const updated = await store.patch(taskId, {
-        status: latestStatus,
-        answer: latestAnswer,
-        sessionSnapshot: stripSessionAttachmentBytes(latestSession),
-      })
-      if (updated) broadcast({ type: 'task_update', task: updated })
-    }
-
-    const scheduleFlush = () => {
-      if (flushTimer || finished) return
-      flushTimer = setTimeout(() => {
-        void flushPartial().catch(() => {})
-      }, 350)
-    }
-
-    const finalize = async (patch) => {
-      if (finished) return
-      finished = true
-      if (flushTimer) {
-        clearTimeout(flushTimer)
-        flushTimer = null
-      }
-      activeRunners.delete(taskId)
-      const watched = isTaskCurrentlyWatched(taskId)
-      const updated = await store.patch(taskId, {
-        ...patch,
-        completedAt: Date.now(),
-        unread: !watched,
-        sessionSnapshot: stripSessionAttachmentBytes(latestSession),
-      })
-      if (updated) {
-        if (updated.sessionId) {
-          await syncHandedOffSession(updated, { terminal: true })
-        }
-        broadcast({ type: 'task_update', task: updated })
-      }
-      await updateBadgeFromStore()
-    }
-
-    virtualPort._onOutbound((packet) => {
-      if (!packet || typeof packet !== 'object') return
-      if (packet.session) {
-        latestSession = { ...latestSession, ...packet.session }
-      }
-      if (typeof packet.answer === 'string' && packet.answer.length > 0) {
-        latestAnswer = packet.answer
-      }
-      const nextStatus = classifyPhase(packet, latestStatus)
-      const phaseChanged = nextStatus !== latestStatus
-      latestStatus = nextStatus
-
-      // Always stream immediately to live subscribers for low-latency UI
-      broadcast({
-        type: 'task_packet',
-        taskId,
-        status: latestStatus,
-        packet,
-      })
-
-      if (packet.done) {
-        const finalText =
-          typeof packet.finalContent === 'string' && packet.finalContent.length > 0
-            ? packet.finalContent
-            : latestAnswer
-        void finalize({
-          status: nextStatus,
-          outcome:
-            packet.outcome ||
-            (packet.error ? 'failed' : nextStatus === 'completed' ? 'completed' : nextStatus),
-          answer: finalText || latestAnswer,
-          finalContent: nextStatus === 'completed' ? finalText || latestAnswer : null,
-          error: packet.error || '',
-          errorCode: packet.errorCode || '',
-        })
-      } else if (phaseChanged) {
-        void flushPartial().catch(() => {})
-      } else {
-        scheduleFlush()
-      }
-    })
-
-    activeRunners.set(taskId, {
-      virtualPort,
-      cancel() {
-        virtualPort._requestStop()
-      },
-    })
-
-    // Fire and track asynchronously so caller immediately receives taskId receipt
-    void (async () => {
+      const config = await getUserConfig()
+      const sourceUrl =
+        typeof payload.sourceUrl === 'string' && payload.sourceUrl
+          ? payload.sourceUrl
+          : sender?.tab?.url || ''
+      const sourceTitle =
+        typeof payload.sourceTitle === 'string' && payload.sourceTitle
+          ? payload.sourceTitle
+          : sender?.tab?.title || ''
+      let hostname = ''
       try {
-        await executeApi(session, virtualPort, config, providerCtx)
-        if (!finished) {
-          const stopped = virtualPort.__stopRequested === true
-          await finalize({
-            status: stopped ? 'stopped' : latestAnswer ? 'completed' : 'incomplete',
-            outcome: stopped ? 'stopped' : latestAnswer ? 'completed' : 'incomplete',
+        hostname = sourceUrl ? new URL(sourceUrl).hostname : ''
+      } catch {
+        hostname = ''
+      }
+
+      const resolved = resolveDualTrackEngine({
+        intent: payload.intent || '',
+        scope: payload.scope || 'selection',
+        output: payload.output || 'chat',
+        fnEngine: payload.fnEngine || '',
+        siteEngine: payload.siteEngine || '',
+        temporaryEngine: payload.engine || '',
+        hostname,
+        config,
+      })
+
+      const question = typeof payload.prompt === 'string' ? payload.prompt : ''
+      const displayPrompt =
+        typeof payload.displayPrompt === 'string' && payload.displayPrompt.trim()
+          ? payload.displayPrompt.trim()
+          : question.slice(0, 240)
+      if (!question.trim()) {
+        throw new Error('Prompt is required to start an assistant task')
+      }
+
+      const session = initSession({
+        question,
+        modelName: resolved.engine,
+        extraCustomModelName: config.customModelName,
+        sourceUrl,
+        sourceTitle,
+        attachments: Array.isArray(payload.attachments) ? payload.attachments : null,
+      })
+      session.question = question
+
+      const initialRecord = await store.upsert({
+        taskId,
+        tabId: Number.isInteger(sender?.tab?.id) ? sender.tab.id : payload.tabId ?? null,
+        sourceUrl,
+        sourceUrlNormalized: normalizeSourceUrl(sourceUrl),
+        sourceTitle,
+        scope: payload.scope || 'selection',
+        output: payload.output || 'chat',
+        functionId: payload.functionId || '',
+        functionName: payload.functionName || '',
+        engine: resolved.engine,
+        track: resolved.track,
+        alternateEngine: resolved.alternateEngine,
+        displayPrompt,
+        prompt: question,
+        material: trimPersistedText(payload.material, MAX_PERSISTED_TASK_MATERIAL_CHARS),
+        attachments: stripAttachmentBytes(payload.attachments),
+        status: 'preparing',
+        outcome: null,
+        startedAt: Date.now(),
+        completedAt: null,
+        answer: '',
+        finalContent: null,
+        error: '',
+        errorCode: '',
+        unread: false,
+        sessionId: null,
+        sessionSnapshot: stripSessionAttachmentBytes(session),
+      })
+
+      broadcast({ type: 'task_update', task: initialRecord })
+
+      if (payload.functionId) {
+        const nextUsage = incrementDomainFunctionUsage(
+          config.functionUsageByDomain,
+          hostname,
+          payload.functionId,
+        )
+        void setUserConfig({ functionUsageByDomain: nextUsage }).catch(() => {})
+      }
+
+      const virtualPort = createVirtualPort(
+        sender || {
+          id: browser.runtime?.id,
+          url: browser.runtime?.getURL?.('IndependentPanel.html'),
+        },
+      )
+      let latestAnswer = ''
+      let latestStatus = 'preparing'
+      let latestSession = session
+      let lastFlushedAnswer = ''
+      let lastFlushedStatus = 'preparing'
+      let finished = false
+      let flushTimer = null
+
+      const flushPartial = async () => {
+        flushTimer = null
+        if (finished) return
+        if (latestStatus === lastFlushedStatus && latestAnswer === lastFlushedAnswer) return
+        lastFlushedStatus = latestStatus
+        lastFlushedAnswer = latestAnswer
+        // Persist only compact streaming progress; heavy sessionSnapshot writes happen at start/finalize.
+        const updated = await store.patch(taskId, {
+          status: latestStatus,
+          answer: latestAnswer,
+        })
+        if (updated) broadcast({ type: 'task_update', task: updated })
+      }
+
+      const scheduleFlush = () => {
+        if (flushTimer || finished) return
+        flushTimer = setTimeout(() => {
+          void flushPartial().catch(() => {})
+        }, streamFlushIntervalMs)
+      }
+
+      const finalize = async (patch) => {
+        if (finished) return
+        finished = true
+        if (flushTimer) {
+          clearTimeout(flushTimer)
+          flushTimer = null
+        }
+        activeRunners.delete(taskId)
+        updateKeepalive()
+        const watched = isTaskCurrentlyWatched(taskId)
+        const updated = await store.patch(taskId, {
+          ...patch,
+          completedAt: Date.now(),
+          unread: !watched,
+          sessionSnapshot: stripSessionAttachmentBytes(latestSession),
+        })
+        if (updated) {
+          if (updated.sessionId) {
+            await syncHandedOffSession(updated, { terminal: true })
+          }
+          broadcast({ type: 'task_update', task: updated })
+        }
+        await updateBadgeFromStore()
+      }
+
+      virtualPort._onOutbound((packet) => {
+        if (!packet || typeof packet !== 'object') return
+        if (packet.session) {
+          latestSession = { ...latestSession, ...packet.session }
+        }
+        if (typeof packet.answer === 'string' && packet.answer.length > 0) {
+          latestAnswer = packet.answer
+        }
+        const nextStatus = classifyPhase(packet, latestStatus)
+        const phaseChanged = nextStatus !== latestStatus
+        latestStatus = nextStatus
+
+        // Always stream immediately to live subscribers for low-latency UI
+        broadcast({
+          type: 'task_packet',
+          taskId,
+          status: latestStatus,
+          packet,
+        })
+
+        if (packet.done) {
+          const finalText =
+            typeof packet.finalContent === 'string' && packet.finalContent.length > 0
+              ? packet.finalContent
+              : latestAnswer
+          void finalize({
+            status: nextStatus,
+            outcome:
+              packet.outcome ||
+              (packet.error ? 'failed' : nextStatus === 'completed' ? 'completed' : nextStatus),
+            answer: finalText || latestAnswer,
+            finalContent: nextStatus === 'completed' ? finalText || latestAnswer : null,
+            error: packet.error || '',
+            errorCode: packet.errorCode || '',
+          })
+        } else if (phaseChanged) {
+          void flushPartial().catch(() => {})
+        } else {
+          scheduleFlush()
+        }
+      })
+
+      activeRunners.set(taskId, {
+        virtualPort,
+        cancel() {
+          virtualPort._requestStop()
+        },
+        getLiveState() {
+          return {
             answer: latestAnswer,
-            finalContent: !stopped && latestAnswer ? latestAnswer : null,
+            status: latestStatus,
+            sessionSnapshot: stripSessionAttachmentBytes(latestSession),
+          }
+        },
+      })
+      updateKeepalive()
+
+      // Fire and track asynchronously so caller immediately receives taskId receipt
+      void (async () => {
+        try {
+          await executeApi(session, virtualPort, config, providerCtx)
+          if (!finished) {
+            const stopped = virtualPort.__stopRequested === true
+            await finalize({
+              status: stopped ? 'stopped' : 'incomplete',
+              outcome: stopped ? 'stopped' : 'incomplete',
+              answer: latestAnswer,
+              finalContent: null,
+            })
+          }
+        } catch (error) {
+          await finalize({
+            status: 'failed',
+            outcome: 'failed',
+            answer: latestAnswer,
+            finalContent: null,
+            error: error?.message || String(error),
+            errorCode: error?.code || '',
           })
         }
-      } catch (error) {
-        await finalize({
-          status: 'failed',
-          outcome: 'failed',
-          answer: latestAnswer,
-          finalContent: null,
-          error: error?.message || String(error),
-          errorCode: error?.code || '',
-        })
-      }
-    })()
+      })()
 
-    return initialRecord
+      return initialRecord
+    } finally {
+      startingTaskIds.delete(taskId)
+    }
   }
 
   const cancelTask = async (taskId) => {
@@ -469,18 +538,26 @@ export function createAssistantTaskService({
       await updateBadgeFromStore()
       return { sessionId: task.sessionId, task }
     }
+    const liveState = activeRunners.get(taskId)?.getLiveState?.()
+    const effectiveTask = liveState
+      ? {
+          ...task,
+          answer: liveState.answer || task.answer,
+          sessionSnapshot: liveState.sessionSnapshot || task.sessionSnapshot,
+        }
+      : task
     const baseSession =
-      task.sessionSnapshot && typeof task.sessionSnapshot === 'object'
-        ? { ...task.sessionSnapshot }
+      effectiveTask.sessionSnapshot && typeof effectiveTask.sessionSnapshot === 'object'
+        ? { ...effectiveTask.sessionSnapshot }
         : initSession({
-            modelName: task.engine,
-            sourceUrl: task.sourceUrl,
-            sourceTitle: task.sourceTitle,
+            modelName: effectiveTask.engine,
+            sourceUrl: effectiveTask.sourceUrl,
+            sourceTitle: effectiveTask.sourceTitle,
           })
     const existingRecords = Array.isArray(baseSession.conversationRecords)
       ? [...baseSession.conversationRecords]
       : []
-    const finalAnswer = buildTaskTurnAnswer(task)
+    const finalAnswer = buildTaskTurnAnswer(effectiveTask)
     if (existingRecords.length === 0 && (task.displayPrompt || task.prompt)) {
       existingRecords.push({
         question: task.displayPrompt || task.prompt,
@@ -517,7 +594,7 @@ export function createAssistantTaskService({
 
   const handleTaskPort = (port) => {
     if (port?.name !== ASSISTANT_TASK_PORT) return false
-    if (port.sender && !isExtensionSender(port.sender, browser)) {
+    if (!port.sender || !isExtensionSender(port.sender, browser)) {
       try {
         port.disconnect()
       } catch {
@@ -525,7 +602,7 @@ export function createAssistantTaskService({
       }
       return true
     }
-    const isPrivileged = !port.sender || isExtensionPageSender(port.sender, browser)
+    const isPrivileged = Boolean(port.sender && isExtensionPageSender(port.sender, browser))
     if (isPrivileged) privilegedPorts.add(port)
     subscribers.add(port)
     watchedTaskIds.set(port, new Set())

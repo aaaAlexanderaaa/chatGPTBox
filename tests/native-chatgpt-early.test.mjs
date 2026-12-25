@@ -97,4 +97,46 @@ describe('early entry configuration order', () => {
     await Promise.resolve()
     expect(state.controller.configure.mock.calls.at(-1)[0].chatgptNativePasteEnabled).toBe(false)
   })
+  it('keeps chatgpt.com active when listed in redactionEnabledSites even if chatgptNativePasteEnabled is false', async () => {
+    const prevHref = window.location.href
+    const url = new URL('https://chatgpt.com/c/demo')
+    const locationSpy = vi.spyOn(window, 'location', 'get').mockReturnValue({
+      href: url.href,
+      hostname: url.hostname,
+      origin: url.origin,
+      protocol: url.protocol,
+    })
+    try {
+      await import('../src/native-chatgpt/early.mjs')
+      state.readers[0]({
+        chatgptNativePasteEnabled: true,
+        redactionEnabledSites: ['chatgpt.com'],
+      })
+      await Promise.resolve()
+      expect(state.controller.configure).toHaveBeenCalledTimes(1)
+
+      // Toggling chatgptNativePasteEnabled off must NOT force-disable chatgpt.com while listed
+      state.changed({ chatgptNativePasteEnabled: { oldValue: true, newValue: false } }, 'local')
+      expect(state.readers).toHaveLength(2)
+      expect(state.controller.configure).toHaveBeenCalledTimes(1)
+      state.readers[1]({
+        chatgptNativePasteEnabled: false,
+        redactionEnabledSites: ['chatgpt.com'],
+      })
+      await Promise.resolve()
+      expect(state.controller.configure).toHaveBeenLastCalledWith({
+        chatgptNativePasteEnabled: false,
+        redactionEnabledSites: ['chatgpt.com'],
+      })
+
+      // Once chatgpt.com is removed from redactionEnabledSites while chatgptNativePasteEnabled is false, disable immediately
+      state.changed({ redactionEnabledSites: { oldValue: ['chatgpt.com'], newValue: [] } }, 'local')
+      expect(state.controller.configure).toHaveBeenLastCalledWith(
+        expect.objectContaining({ chatgptNativePasteEnabled: false, redactionEnabledSites: [] }),
+      )
+    } finally {
+      locationSpy.mockRestore()
+      void prevHref
+    }
+  })
 })

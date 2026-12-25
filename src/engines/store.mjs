@@ -119,6 +119,22 @@ export function createEngineStore({
       if (binding.pendingRunId === runId) binding.pendingRunId = null
   }
 
+  function evictResolvedToCapacity(draft, targetSize) {
+    const ids = Object.keys(draft.protections)
+    if (ids.length <= targetSize) return
+    const evictable = ids
+      .map((id) => draft.protections[id])
+      .filter((record) => record && record.resolved === true && record.phase === 'settled')
+      .sort((a, b) => a.updatedAt - b.updatedAt || a.createdAt - b.createdAt)
+    let excess = ids.length - targetSize
+    for (const record of evictable) {
+      if (excess <= 0) break
+      if (Object.values(draft.leases).some((lease) => lease?.runId === record.runId)) continue
+      delete draft.protections[record.runId]
+      excess -= 1
+    }
+  }
+
   function prune(draft) {
     const cutoff = now() - retentionMs
     for (const [id, record] of Object.entries(draft.protections)) {
@@ -186,6 +202,9 @@ export function createEngineStore({
         return { existing: true, record: previous }
       }
       prune(draft)
+      if (Object.keys(draft.protections).length >= maxProtected) {
+        evictResolvedToCapacity(draft, maxProtected - 1)
+      }
       if (Object.keys(draft.protections).length >= maxProtected)
         throw new EngineError(
           'ENGINE_CAPACITY',

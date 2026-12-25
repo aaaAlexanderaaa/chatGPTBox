@@ -1,5 +1,9 @@
 import { getUserConfig } from '../../config/storage.mjs'
 import {
+  DEFAULT_AZURE_OPENAI_API_VERSION,
+  resolveApiMaxOutputTokens,
+} from '../../config/limits.mjs'
+import {
   buildMultimodalUserContent,
   completionOutcome,
   getRequestConversationRecords,
@@ -8,9 +12,21 @@ import {
 } from './shared.mjs'
 import { getConversationPairs } from '../../utils/get-conversation-pairs.mjs'
 import { fetchSSE } from '../../utils/fetch-sse.mjs'
-import { isEmpty } from 'lodash-es'
-import { getModelValue } from '../../utils/model-name-convert.mjs'
-import { resolveL1Credentials, stripTrailingSlash } from '../../config/engine-selection.mjs'
+import { getModelValue, isReasoningModelId } from '../../utils/model-name-convert.mjs'
+import {
+  findL1Provider,
+  resolveL1Credentials,
+  stripTrailingSlash,
+} from '../../config/engine-selection.mjs'
+
+export { DEFAULT_AZURE_OPENAI_API_VERSION }
+
+function hasErrorPayload(value) {
+  if (value == null) return false
+  if (typeof value === 'string' || Array.isArray(value)) return value.length > 0
+  if (typeof value === 'object') return Object.keys(value).length > 0
+  return false
+}
 
 /**
  * @param {Runtime.Port} port
@@ -21,10 +37,19 @@ export async function generateAnswersWithAzureOpenaiApi(port, question, session)
   const { controller, messageListener, disconnectListener } = setAbortController(port)
   const config = await getUserConfig()
   const l1 = resolveL1Credentials(session, config)
+  const provider = l1?.providerId ? findL1Provider(config, l1.providerId) : null
   let model = l1?.modelId || getModelValue(session)
   if (!model) model = config.azureDeploymentName
   const endpoint = stripTrailingSlash(l1?.baseUrl || config.azureEndpoint)
-  const apiKey = l1?.apiKey || config.azureApiKey
+  const apiKey = typeof l1?.apiKey === 'string' ? l1.apiKey : ''
+  const rawApiVersion =
+    provider?.apiVersion || config.azureApiVersion || DEFAULT_AZURE_OPENAI_API_VERSION
+  const apiVersion =
+    typeof rawApiVersion === 'string' && rawApiVersion.trim()
+      ? rawApiVersion.trim()
+      : DEFAULT_AZURE_OPENAI_API_VERSION
+  const isReasoningModel = isReasoningModelId(model)
+  const explicitMaxTokens = resolveApiMaxOutputTokens(config.maxResponseTokenLength)
 
   const prompt = getConversationPairs(
     getRequestConversationRecords(session).slice(-config.maxConversationContextLength),
@@ -43,8 +68,25 @@ export async function generateAnswersWithAzureOpenaiApi(port, question, session)
     if (outcome === 'completed') pushRecord(session, question, answer)
     port.postMessage({ finalContent: answer, done: true, outcome, session })
   }
+  const requestBody = {
+    messages: prompt,
+    stream: true,
+  }
+  if (explicitMaxTokens !== undefined) {
+    if (isReasoningModel) requestBody.max_completion_tokens = explicitMaxTokens
+    else requestBody.max_tokens = explicitMaxTokens
+  }
+  if (
+    !isReasoningModel &&
+    typeof config.temperature === 'number' &&
+    Number.isFinite(config.temperature)
+  ) {
+    requestBody.temperature = config.temperature
+  }
   await fetchSSE(
-    `${endpoint}/openai/deployments/${model}/chat/completions?api-version=2024-02-01`,
+    `${endpoint}/openai/deployments/${encodeURIComponent(
+      model,
+    )}/chat/completions?api-version=${encodeURIComponent(apiVersion)}`,
     {
       method: 'POST',
       signal: controller.signal,
@@ -52,12 +94,7 @@ export async function generateAnswersWithAzureOpenaiApi(port, question, session)
         'Content-Type': 'application/json',
         'api-key': apiKey,
       },
-      body: JSON.stringify({
-        messages: prompt,
-        stream: true,
-        max_tokens: config.maxResponseTokenLength,
-        temperature: config.temperature,
-      }),
+      body: JSON.stringify(requestBody),
       onMessage(message) {
         console.debug('sse message', message)
         if (finished) return
@@ -92,7 +129,7 @@ export async function generateAnswersWithAzureOpenaiApi(port, question, session)
         if (resp instanceof Error) throw resp
         const error = await resp.json().catch(() => ({}))
         throw new Error(
-          !isEmpty(error) ? JSON.stringify(error) : `${resp.status} ${resp.statusText}`,
+          hasErrorPayload(error) ? JSON.stringify(error) : `${resp.status} ${resp.statusText}`,
         )
       },
     },

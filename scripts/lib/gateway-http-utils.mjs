@@ -7,7 +7,20 @@ export function parsePositiveInt(value, fallback, min, max) {
   return Math.min(max, Math.max(min, parsed))
 }
 
+export const MAX_REQUEST_BODY_BYTES = 48 * 1024 * 1024
+
 export class InvalidPathEncodingError extends Error {}
+
+export class PayloadTooLargeError extends Error {
+  constructor(message = 'Request body exceeds 48 MiB') {
+    super(message)
+    this.name = 'PayloadTooLargeError'
+    this.code = 'PAYLOAD_TOO_LARGE'
+    this.statusCode = 413
+    this.status = 413
+    this.dispatched = false
+  }
+}
 
 export function decodeRequestId(value) {
   try {
@@ -17,26 +30,56 @@ export function decodeRequestId(value) {
   }
 }
 
-export function readBody(req) {
+export function readBody(req, { maxBytes = MAX_REQUEST_BODY_BYTES } = {}) {
   return new Promise((resolve, reject) => {
+    const contentLength = Number(req.headers?.['content-length'])
+    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+      if (typeof req.destroy === 'function') req.destroy()
+      reject(new PayloadTooLargeError())
+      return
+    }
     const chunks = []
     let size = 0
-    req.on('data', (chunk) => {
+    let settled = false
+    function cleanup() {
+      req.off?.('data', onData)
+      req.off?.('end', onEnd)
+      req.off?.('error', onError)
+    }
+    function fail(error) {
+      if (settled) return
+      settled = true
+      cleanup()
+      chunks.length = 0
+      reject(error)
+    }
+    function onData(chunk) {
+      if (settled) return
       size += chunk.length
-      if (size > 48 * 1024 * 1024) {
-        chunks.length = 0
-        reject(new Error('Request body exceeds 48 MiB'))
+      if (size > maxBytes) {
+        if (typeof req.destroy === 'function') req.destroy()
+        fail(new PayloadTooLargeError())
         return
       }
       chunks.push(chunk)
-    })
-    req.on('end', () => resolve(Buffer.concat(chunks).toString()))
-    req.on('error', reject)
+    }
+    function onEnd() {
+      if (settled) return
+      settled = true
+      cleanup()
+      resolve(Buffer.concat(chunks).toString())
+    }
+    function onError(err) {
+      fail(err)
+    }
+    req.on('data', onData)
+    req.on('end', onEnd)
+    req.on('error', onError)
   })
 }
 
-export async function readBodyObject(req) {
-  const rawBody = await readBody(req)
+export async function readBodyObject(req, options) {
+  const rawBody = await readBody(req, options)
   if (!rawBody) return {}
 
   try {

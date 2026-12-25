@@ -5,6 +5,7 @@ import path from 'node:path'
 
 const DEFAULT_TTL_MS = 7 * 24 * 60 * 60 * 1000
 const DEFAULT_MAX_RECORDS = 2000
+const DEFAULT_PERSIST_DEBOUNCE_MS = 25
 
 export function normalizeIdempotencyKey(value) {
   if (Array.isArray(value)) value = value[0]
@@ -27,15 +28,29 @@ export function fingerprintOperation(route, payload) {
 }
 
 export class OperationLedger {
-  constructor({ file, ttlMs = DEFAULT_TTL_MS, maxRecords = DEFAULT_MAX_RECORDS } = {}) {
+  constructor({
+    file,
+    ttlMs = DEFAULT_TTL_MS,
+    maxRecords = DEFAULT_MAX_RECORDS,
+    debounceMs = DEFAULT_PERSIST_DEBOUNCE_MS,
+  } = {}) {
     this.file = file || ''
     this.ttlMs = ttlMs
     this.maxRecords = maxRecords
+    this.debounceMs =
+      Number.isFinite(debounceMs) && debounceMs >= 0 ? debounceMs : DEFAULT_PERSIST_DEBOUNCE_MS
     this.records = new Map()
     this.transient = new Map()
     this.executions = new WeakSet()
     this.available = true
     this.loadError = null
+    this.lastPersistError = null
+    this._dirty = false
+    this._persistTimer = null
+    this._writeInFlight = null
+    this._writeSeq = 0
+    this._mutationSeq = 0
+    this._persistedSeq = 0
     this.load()
   }
 
@@ -116,6 +131,8 @@ export class OperationLedger {
     }
 
     this.prune(false)
+    const evicted =
+      this.records.size >= this.maxRecords ? this.evictResolvedToMakeRoom(this.maxRecords - 1) : []
     if (this.records.size >= this.maxRecords) {
       const error = new Error(
         'The operation ledger is full. No message was sent. Wait for retention expiry or inspect existing operations; keep their original keys.',
@@ -140,9 +157,10 @@ export class OperationLedger {
     this.records.set(record.key, record)
     this.prune(false)
     try {
-      this.persist()
+      this.persistSync()
     } catch (error) {
       this.records.delete(record.key)
+      for (const old of evicted) this.records.set(old.key, old)
       throw error
     }
     this.executions.add(record)
@@ -187,7 +205,7 @@ export class OperationLedger {
     if (record?.operationId) this.transient.delete(record.operationId)
     if (!record?.key) return record
     this.records.delete(record.key)
-    this.persist()
+    this.persistSync()
     return record
   }
 
@@ -210,37 +228,152 @@ export class OperationLedger {
     return record
   }
 
+  isResolved(record) {
+    return Boolean(record && record.state === 'completed' && record.runResolved !== false)
+  }
+
+  evictResolvedToMakeRoom(targetSize) {
+    const evicted = []
+    if (this.records.size <= targetSize) return evicted
+    const evictable = [...this.records.values()]
+      .filter((record) => this.isResolved(record))
+      .sort((a, b) => {
+        const aTime = Date.parse(a.updatedAt || a.createdAt || '') || 0
+        const bTime = Date.parse(b.updatedAt || b.createdAt || '') || 0
+        if (aTime !== bTime) return aTime - bTime
+        const aCreated = Date.parse(a.createdAt || '') || 0
+        const bCreated = Date.parse(b.createdAt || '') || 0
+        return aCreated - bCreated
+      })
+    let excess = this.records.size - targetSize
+    for (const record of evictable) {
+      if (excess <= 0) break
+      this.records.delete(record.key)
+      evicted.push(record)
+      excess -= 1
+    }
+    return evicted
+  }
+
   prune(persist = true) {
     const cutoff = Date.now() - this.ttlMs
     for (const [key, record] of this.records) {
       const updatedAt = Date.parse(record.updatedAt || record.createdAt || '')
-      if (
-        record.state === 'completed' &&
-        record.runResolved !== false &&
-        Number.isFinite(updatedAt) &&
-        updatedAt < cutoff
-      )
+      if (this.isResolved(record) && Number.isFinite(updatedAt) && updatedAt < cutoff)
         this.records.delete(key)
     }
     if (persist) this.persist()
   }
 
-  persist() {
+  _serialize() {
+    return `${JSON.stringify({ version: 1, operations: [...this.records.values()] }, null, 2)}\n`
+  }
+
+  persistSync() {
     if (!this.file) return
+    if (this._persistTimer) {
+      clearTimeout(this._persistTimer)
+      this._persistTimer = null
+    }
+    const targetSeq = ++this._mutationSeq
+    const tempFile = `${this.file}.${process.pid}.${++this._writeSeq}.tmp`
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 })
-      const tempFile = `${this.file}.${process.pid}.tmp`
-      fs.writeFileSync(
-        tempFile,
-        `${JSON.stringify({ version: 1, operations: [...this.records.values()] }, null, 2)}\n`,
-        { mode: 0o600 },
-      )
+      fs.writeFileSync(tempFile, this._serialize(), { mode: 0o600 })
       fs.renameSync(tempFile, this.file)
       fs.chmodSync(this.file, 0o600)
+      this._persistedSeq = Math.max(this._persistedSeq, targetSeq)
+      this._dirty = false
+      this.lastPersistError = null
     } catch (error) {
+      try {
+        fs.unlinkSync(tempFile)
+      } catch {
+        /* ignore cleanup failure */
+      }
       const ledgerError = new Error(`Failed to persist the idempotency ledger: ${error.message}`)
       ledgerError.code = 'OPERATION_LEDGER_UNAVAILABLE'
+      this.lastPersistError = ledgerError
       throw ledgerError
     }
+  }
+
+  persist() {
+    this._mutationSeq += 1
+    this._dirty = true
+    if (!this.file) return
+    if (this._persistTimer) return
+    this._persistTimer = setTimeout(() => {
+      this._persistTimer = null
+      void this._drainAsyncPersist().catch(() => {})
+    }, this.debounceMs)
+  }
+
+  _drainAsyncPersist() {
+    if (!this.file) return Promise.resolve()
+    if (this._writeInFlight) return this._writeInFlight
+    const runner = (async () => {
+      while (this._dirty) {
+        const targetSeq = this._mutationSeq
+        const payload = this._serialize()
+        const tempFile = `${this.file}.${process.pid}.${++this._writeSeq}.tmp`
+        try {
+          await fs.promises.mkdir(path.dirname(this.file), { recursive: true, mode: 0o700 })
+          await fs.promises.writeFile(tempFile, payload, { mode: 0o600 })
+          if (this._persistedSeq >= targetSeq) {
+            await fs.promises.unlink(tempFile).catch(() => {})
+            if (this._mutationSeq <= this._persistedSeq) {
+              this._dirty = false
+              break
+            }
+            continue
+          }
+          await fs.promises.rename(tempFile, this.file)
+          await fs.promises.chmod(this.file, 0o600)
+          this._persistedSeq = Math.max(this._persistedSeq, targetSeq)
+          this.lastPersistError = null
+          if (this._mutationSeq <= targetSeq && this._persistedSeq === targetSeq) {
+            this._dirty = false
+            break
+          }
+        } catch (error) {
+          await fs.promises.unlink(tempFile).catch(() => {})
+          const ledgerError = new Error(
+            `Failed to persist the idempotency ledger: ${error.message}`,
+          )
+          ledgerError.code = 'OPERATION_LEDGER_UNAVAILABLE'
+          this.lastPersistError = ledgerError
+          throw ledgerError
+        }
+      }
+    })()
+    this._writeInFlight = runner
+    runner.finally(() => {
+      if (this._writeInFlight === runner) this._writeInFlight = null
+    })
+    return runner
+  }
+
+  async flush() {
+    if (this._persistTimer) {
+      clearTimeout(this._persistTimer)
+      this._persistTimer = null
+    }
+    if (!this.file) return
+    if (this._writeInFlight) {
+      await this._writeInFlight
+    }
+    if (this._dirty) {
+      await this._drainAsyncPersist()
+    }
+  }
+
+  flushSync() {
+    if (this._persistTimer) {
+      clearTimeout(this._persistTimer)
+      this._persistTimer = null
+    }
+    if (!this.file || !this._dirty) return
+    this.persistSync()
   }
 }

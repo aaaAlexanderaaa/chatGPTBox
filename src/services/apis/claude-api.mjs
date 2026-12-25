@@ -7,7 +7,6 @@ import {
   setAbortController,
 } from './shared.mjs'
 import { fetchSSE } from '../../utils/fetch-sse.mjs'
-import { isEmpty } from 'lodash-es'
 import { getConversationPairs } from '../../utils/get-conversation-pairs.mjs'
 import { getModelValue } from '../../utils/model-name-convert.mjs'
 import { parseFloatWithClamp } from '../../utils/parse-float-with-clamp.mjs'
@@ -16,6 +15,13 @@ import { resolveL1Credentials, stripTrailingV1 } from '../../config/engine-selec
 
 /** Anthropic Messages API documented max output tokens. Never send 384000. */
 export const CLAUDE_MAX_OUTPUT_TOKENS = 64000
+
+function hasErrorPayload(value) {
+  if (value == null) return false
+  if (typeof value === 'string' || Array.isArray(value)) return value.length > 0
+  if (typeof value === 'object') return Object.keys(value).length > 0
+  return false
+}
 
 /**
  * @param {Runtime.Port} port
@@ -59,7 +65,7 @@ export async function generateAnswersWithClaudeApi(port, question, session) {
     headers: {
       'Content-Type': 'application/json',
       'anthropic-version': '2023-06-01',
-      'x-api-key': l1?.apiKey || config.claudeApiKey,
+      'x-api-key': typeof l1?.apiKey === 'string' ? l1.apiKey : '',
       'anthropic-dangerous-direct-browser-access': true,
     },
     body: JSON.stringify({
@@ -110,7 +116,9 @@ export async function generateAnswersWithClaudeApi(port, question, session) {
       cleanupPortListeners()
       if (resp instanceof Error) throw resp
       const error = await resp.json().catch(() => ({}))
-      throw new Error(!isEmpty(error) ? JSON.stringify(error) : `${resp.status} ${resp.statusText}`)
+      throw new Error(
+        hasErrorPayload(error) ? JSON.stringify(error) : `${resp.status} ${resp.statusText}`,
+      )
     },
   })
 }
