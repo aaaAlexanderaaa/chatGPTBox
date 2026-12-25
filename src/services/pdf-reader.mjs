@@ -10,6 +10,8 @@ import Browser from 'webextension-polyfill'
 export const DEFAULT_PDF_MAX_CHARS = 45000
 export const DEFAULT_PDF_MAX_PAGES = 120
 export const DEFAULT_PDF_MAX_BYTES = 50 * 1024 * 1024
+export const PDF_SANDBOX_CHANNEL = 'chatgptbox-pdf-sandbox'
+export const DEFAULT_PDF_SANDBOX_TIMEOUT_MS = 45000
 
 class PdfTooLargeError extends Error {
   constructor(maxBytes) {
@@ -171,6 +173,223 @@ export function formatPdfPagesAsMarkdown(
   }
 }
 
+function createPdfNoTextResult() {
+  return {
+    ok: false,
+    code: 'PDF_NO_TEXT',
+    message:
+      'No selectable text found in this PDF (it may be a scanned image). Use Region Screenshot to ask about specific pages.',
+  }
+}
+
+function makeSandboxUnavailableError(message) {
+  const err = new Error(message)
+  err.code = 'PDF_SANDBOX_UNAVAILABLE'
+  err.sandboxUnavailable = true
+  return err
+}
+
+export async function extractPdfViaSandbox(
+  bytes,
+  {
+    maxPages = DEFAULT_PDF_MAX_PAGES,
+    maxChars = DEFAULT_PDF_MAX_CHARS,
+    timeoutMs = DEFAULT_PDF_SANDBOX_TIMEOUT_MS,
+    cMapUrl = null,
+    pdfJsUrl = null,
+    workerSrc = null,
+    sandboxUrl = null,
+    doc = globalThis.document,
+    win = globalThis.window,
+  } = {},
+) {
+  const targetDoc = doc
+  const targetWin = win || targetDoc?.defaultView || globalThis.window
+  const mountTarget = targetDoc?.body || targetDoc?.documentElement
+  const resolvedSandboxUrl =
+    sandboxUrl ||
+    (typeof Browser?.runtime?.getURL === 'function'
+      ? Browser.runtime.getURL('PdfSandbox.html')
+      : '')
+
+  if (
+    !targetDoc ||
+    typeof targetDoc.createElement !== 'function' ||
+    !mountTarget ||
+    typeof mountTarget.appendChild !== 'function' ||
+    !targetWin ||
+    typeof targetWin.addEventListener !== 'function' ||
+    typeof targetWin.removeEventListener !== 'function' ||
+    !resolvedSandboxUrl
+  ) {
+    throw makeSandboxUnavailableError('PDF sandbox iframe environment is unavailable.')
+  }
+
+  const requestId =
+    typeof crypto?.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `pdf-${Date.now()}-${Math.random().toString(36).slice(2)}`
+
+  const resolvedPdfJsUrl =
+    pdfJsUrl ||
+    (typeof Browser?.runtime?.getURL === 'function'
+      ? Browser.runtime.getURL('pdfjs/pdf.min.mjs')
+      : './pdfjs/pdf.min.mjs')
+  const resolvedWorkerSrc =
+    workerSrc ||
+    (typeof Browser?.runtime?.getURL === 'function'
+      ? Browser.runtime.getURL('pdfjs/pdf.worker.min.mjs')
+      : './pdfjs/pdf.worker.min.mjs')
+  const resolvedCMapUrl =
+    cMapUrl ||
+    (typeof Browser?.runtime?.getURL === 'function'
+      ? Browser.runtime.getURL('pdfjs/cmaps/')
+      : './pdfjs/cmaps/')
+
+  const effectiveTimeoutMs =
+    Number.isFinite(timeoutMs) && timeoutMs > 0
+      ? Math.floor(timeoutMs)
+      : DEFAULT_PDF_SANDBOX_TIMEOUT_MS
+
+  let iframe
+  try {
+    iframe = targetDoc.createElement('iframe')
+    iframe.src = resolvedSandboxUrl
+    if (iframe.style) iframe.style.display = 'none'
+    iframe.setAttribute?.('aria-hidden', 'true')
+  } catch (error) {
+    throw makeSandboxUnavailableError(error?.message || 'Could not create PDF sandbox iframe.')
+  }
+
+  return await new Promise((resolve, reject) => {
+    let settled = false
+    let requestSent = false
+    let timer = null
+
+    const cleanup = () => {
+      if (timer != null) {
+        clearTimeout(timer)
+        timer = null
+      }
+      targetWin.removeEventListener('message', onMessage)
+      iframe.removeEventListener?.('load', onLoad)
+      iframe.removeEventListener?.('error', onError)
+      try {
+        iframe.remove?.()
+      } catch {
+        // ignore DOM teardown errors
+      }
+    }
+
+    const finishResolve = (value) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      resolve(value)
+    }
+
+    const finishReject = (error) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      reject(error)
+    }
+
+    const sendRequest = () => {
+      if (requestSent || settled) return
+      const contentWin = iframe.contentWindow
+      if (!contentWin || typeof contentWin.postMessage !== 'function') return
+      requestSent = true
+      const copy = new Uint8Array(bytes.byteLength)
+      copy.set(bytes)
+      const transferBuffer = copy.buffer
+      const payload = {
+        channel: PDF_SANDBOX_CHANNEL,
+        type: 'extract-pdf',
+        requestId,
+        data: transferBuffer,
+        maxPages,
+        maxChars,
+        pdfJsUrl: resolvedPdfJsUrl,
+        workerSrc: resolvedWorkerSrc,
+        cMapUrl: resolvedCMapUrl,
+      }
+      try {
+        contentWin.postMessage(payload, '*', [transferBuffer])
+      } catch {
+        try {
+          contentWin.postMessage(payload, '*')
+        } catch (error) {
+          finishReject(
+            makeSandboxUnavailableError(error?.message || 'Could not post PDF data to sandbox.'),
+          )
+        }
+      }
+    }
+
+    const onMessage = (event) => {
+      if (settled) return
+      if (iframe.contentWindow && event.source !== iframe.contentWindow) return
+      const data = event?.data
+      if (!data || typeof data !== 'object' || data.channel !== PDF_SANDBOX_CHANNEL) return
+      if (data.type === 'ready') {
+        sendRequest()
+        return
+      }
+      if (data.requestId !== requestId) return
+      if (data.ok === true) {
+        finishResolve({
+          ok: true,
+          pages: Array.isArray(data.pages) ? data.pages : [],
+          totalPages: Number(data.totalPages) || 0,
+        })
+      } else {
+        finishResolve({
+          ok: false,
+          code: data.code || 'PDF_PARSE_ERROR',
+          message: data.message || 'Failed to parse PDF document.',
+        })
+      }
+    }
+
+    const onLoad = () => {
+      sendRequest()
+    }
+
+    const onError = () => {
+      if (!requestSent) {
+        finishReject(makeSandboxUnavailableError('Failed to load PDF sandbox iframe.'))
+      } else {
+        finishResolve({
+          ok: false,
+          code: 'PDF_PARSE_ERROR',
+          message: 'PDF sandbox encountered an unexpected error.',
+        })
+      }
+    }
+
+    targetWin.addEventListener('message', onMessage)
+    iframe.addEventListener?.('load', onLoad, { once: true })
+    iframe.addEventListener?.('error', onError, { once: true })
+
+    timer = setTimeout(() => {
+      finishResolve({
+        ok: false,
+        code: 'PDF_SANDBOX_TIMEOUT',
+        message: 'Sandboxed PDF extraction timed out.',
+      })
+    }, effectiveTimeoutMs)
+
+    try {
+      mountTarget.appendChild(iframe)
+    } catch (error) {
+      finishReject(
+        makeSandboxUnavailableError(error?.message || 'Could not mount PDF sandbox iframe.'),
+      )
+    }
+  })
+}
+
 async function defaultLoadPdfJs() {
   const moduleUrl = Browser.runtime.getURL('pdfjs/pdf.min.mjs')
   const pdfjs = await import(/* webpackIgnore: true */ moduleUrl)
@@ -178,6 +397,19 @@ async function defaultLoadPdfJs() {
     pdfjs.GlobalWorkerOptions.workerSrc = Browser.runtime.getURL('pdfjs/pdf.worker.min.mjs')
   }
   return pdfjs
+}
+
+function finalizeExtractedPages(pages, { title, url, totalPages, maxChars }) {
+  const formatted = formatPdfPagesAsMarkdown(pages, {
+    title,
+    url,
+    totalPages,
+    maxChars,
+  })
+  if (!formatted.includedPages) {
+    return createPdfNoTextResult()
+  }
+  return formatted
 }
 
 export async function extractPdfFromBytes(
@@ -188,8 +420,13 @@ export async function extractPdfFromBytes(
     maxChars = DEFAULT_PDF_MAX_CHARS,
     maxPages = DEFAULT_PDF_MAX_PAGES,
     maxBytes = DEFAULT_PDF_MAX_BYTES,
-    loadPdfJs = defaultLoadPdfJs,
+    loadPdfJs,
     cMapUrl = null,
+    sandboxRunner = null,
+    useSandbox = true,
+    sandboxTimeoutMs = DEFAULT_PDF_SANDBOX_TIMEOUT_MS,
+    doc = globalThis.document,
+    win = globalThis.window,
   } = {},
 ) {
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data)
@@ -207,9 +444,87 @@ export async function extractPdfFromBytes(
       message: new PdfTooLargeError(maxBytes).message,
     }
   }
+
+  // 1. Explicit injected sandbox runner (tests or custom harness)
+  if (typeof sandboxRunner === 'function') {
+    try {
+      const sandboxResult = await sandboxRunner(bytes, {
+        maxPages,
+        maxChars,
+        cMapUrl,
+        timeoutMs: sandboxTimeoutMs,
+      })
+      if (!sandboxResult?.ok) {
+        return {
+          ok: false,
+          code: sandboxResult?.code || 'PDF_PARSE_ERROR',
+          message: sandboxResult?.message || 'Failed to parse PDF document.',
+        }
+      }
+      return finalizeExtractedPages(sandboxResult.pages || [], {
+        title,
+        url,
+        totalPages: sandboxResult.totalPages,
+        maxChars,
+      })
+    } catch (error) {
+      return {
+        ok: false,
+        code: error?.code || 'PDF_PARSE_ERROR',
+        message: error?.message || 'Failed to parse PDF document.',
+      }
+    }
+  }
+
+  // 2. Browser extension DOM -> run via isolated MV3 sandbox iframe unless caller injected loadPdfJs or disabled sandbox
+  const hasExplicitLoader = typeof loadPdfJs === 'function'
+  const canUseSandbox =
+    !hasExplicitLoader &&
+    useSandbox !== false &&
+    typeof doc !== 'undefined' &&
+    typeof doc?.createElement === 'function' &&
+    typeof Browser?.runtime?.getURL === 'function'
+
+  if (canUseSandbox) {
+    try {
+      const sandboxResult = await extractPdfViaSandbox(bytes, {
+        maxPages,
+        maxChars,
+        timeoutMs: sandboxTimeoutMs,
+        cMapUrl,
+        doc,
+        win,
+      })
+      if (!sandboxResult?.ok) {
+        return {
+          ok: false,
+          code: sandboxResult?.code || 'PDF_PARSE_ERROR',
+          message: sandboxResult?.message || 'Failed to parse PDF document.',
+        }
+      }
+      return finalizeExtractedPages(sandboxResult.pages || [], {
+        title,
+        url,
+        totalPages: sandboxResult.totalPages,
+        maxChars,
+      })
+    } catch (error) {
+      // Only fall back to direct pdfjs loading when iframe creation/mounting itself is unavailable
+      if (!error?.sandboxUnavailable) {
+        return {
+          ok: false,
+          code: error?.code || 'PDF_PARSE_ERROR',
+          message: error?.message || 'Failed to parse PDF document.',
+        }
+      }
+    }
+  }
+
+  // 3. Direct pdfjs loader (explicitly injected loader, non-DOM context, or restricted fallback)
+  const loader = hasExplicitLoader ? loadPdfJs : defaultLoadPdfJs
   let pdfDoc = null
   try {
-    const pdfjs = await loadPdfJs()
+    const pdfjs = await loader()
     const resolvedCMapUrl =
       cMapUrl ||
       (typeof Browser?.runtime?.getURL === 'function'
@@ -236,21 +551,12 @@ export async function extractPdfFromBytes(
       if (approxChars > maxChars + 2000) break
     }
 
-    const formatted = formatPdfPagesAsMarkdown(pages, {
+    return finalizeExtractedPages(pages, {
       title,
       url,
       totalPages,
       maxChars,
     })
-    if (!formatted.includedPages) {
-      return {
-        ok: false,
-        code: 'PDF_NO_TEXT',
-        message:
-          'No selectable text found in this PDF (it may be a scanned image). Use Region Screenshot to ask about specific pages.',
-      }
-    }
-    return formatted
   } catch (error) {
     return {
       ok: false,
@@ -274,7 +580,10 @@ export async function extractPdfFromUrl(
     maxPages = DEFAULT_PDF_MAX_PAGES,
     maxBytes = DEFAULT_PDF_MAX_BYTES,
     fetchImpl = fetch,
-    loadPdfJs = defaultLoadPdfJs,
+    loadPdfJs,
+    sandboxRunner = null,
+    useSandbox = true,
+    sandboxTimeoutMs = DEFAULT_PDF_SANDBOX_TIMEOUT_MS,
   } = {},
 ) {
   if (!url) {
@@ -322,6 +631,9 @@ export async function extractPdfFromUrl(
       maxPages,
       maxBytes: effectiveMaxBytes,
       loadPdfJs,
+      sandboxRunner,
+      useSandbox,
+      sandboxTimeoutMs,
     })
   } catch (error) {
     if (error?.code === 'PDF_TOO_LARGE' || error instanceof PdfTooLargeError) {

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import Browser from 'webextension-polyfill'
 import { ChevronRight } from 'lucide-react'
 import { RuntimeMessage } from '../../protocol/messages.mjs'
+import { CHATGPT_WEB_HEALTH_TELEMETRY_KEY } from '../../services/clients/chatgpt-web/degradation-telemetry.mjs'
 import { computePopupHealthLights } from '../health-lights.mjs'
 
 const GEMINI_WEB_RUNTIME_KEY = 'geminiWebRuntimeV1'
@@ -42,6 +43,7 @@ export function HealthLightsStrip({
   const { t } = useTranslation()
   const [bridgeTabOpen, setBridgeTabOpen] = useState(false)
   const [geminiRuntimePaused, setGeminiRuntimePaused] = useState(false)
+  const [chatgptWebHealth, setChatgptWebHealth] = useState(null)
 
   useEffect(() => {
     let active = true
@@ -87,16 +89,38 @@ export function HealthLightsStrip({
     }
   }, [config?.geminiWebEnabled])
 
+  useEffect(() => {
+    let active = true
+    if (config?.chatgptWebEnabled !== false && typeof Browser.storage?.local?.get === 'function') {
+      void Browser.storage.local
+        .get(CHATGPT_WEB_HEALTH_TELEMETRY_KEY)
+        .then((raw) => {
+          if (!active) return
+          const value = raw?.[CHATGPT_WEB_HEALTH_TELEMETRY_KEY]
+          setChatgptWebHealth(value && typeof value === 'object' ? value : null)
+        })
+        .catch(() => {
+          if (active) setChatgptWebHealth(null)
+        })
+    } else {
+      setChatgptWebHealth(null)
+    }
+    return () => {
+      active = false
+    }
+  }, [config?.chatgptWebEnabled])
+
   const lights = useMemo(
     () =>
       computePopupHealthLights({
         config,
         bridgeTabOpen,
         geminiRuntimePaused,
+        chatgptWebHealth,
         isRedactionSite,
         host,
       }),
-    [config, bridgeTabOpen, geminiRuntimePaused, isRedactionSite, host],
+    [config, bridgeTabOpen, geminiRuntimePaused, chatgptWebHealth, isRedactionSite, host],
   )
 
   const handleLightClick = (light) => {
@@ -121,12 +145,15 @@ export function HealthLightsStrip({
     >
       {lights.map((light) => {
         const isAlert = light.status === 'warn' || light.status === 'danger'
-        const tooltip =
+        const baseTooltip =
           light.id === 'engines' && (light.fastSelection || light.deepSelection)
             ? `${t('Fast')}: ${light.fastSelection || '—'} · ${t('Deep')}: ${
                 light.deepSelection || '—'
               }`
             : t(light.badge)
+        const tooltip = light.degradationDetail
+          ? `${baseTooltip} — ${light.degradationDetail}`
+          : baseTooltip
         return (
           <button
             key={light.id}
