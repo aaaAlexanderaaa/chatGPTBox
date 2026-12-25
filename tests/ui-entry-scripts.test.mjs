@@ -18,7 +18,6 @@ const SHARED_DEPENDENT_HTML = [
   ['src/options/index.html', 'options.js'],
   ['src/pages/IndependentPanel/index.html', 'IndependentPanel.js'],
   ['src/pages/ApiServer/index.html', 'ApiServer.js'],
-  ['src/modules/dsh/ui/index.html', 'dsh.js'],
 ]
 
 function scriptSrcs(html) {
@@ -52,18 +51,5 @@ describe('pages that render shared Markdown/KaTeX', () => {
     expect(hrefs).toContain('shared.css')
     expect(hrefs).toContain('content-script.css')
     expect(hrefs.indexOf('shared.css')).toBeLessThan(hrefs.indexOf('content-script.css'))
-  })
-})
-
-describe('DSH packaged stylesheet name', () => {
-  it('copies webpack dsh.css to the href used by dsh.html', () => {
-    const html = readFileSync(path.join(root, 'src/modules/dsh/ui/index.html'), 'utf8')
-    const hrefs = stylesheetHrefs(html)
-    expect(hrefs).toHaveLength(1)
-    const packagedName = hrefs[0]
-    const build = readFileSync(path.join(root, 'build.mjs'), 'utf8')
-    expect(build).toMatch(
-      new RegExp(`src:\\s*'build/dsh\\.css',\\s*dst:\\s*'${packagedName.replaceAll('.', '\\.')}'`),
-    )
   })
 })

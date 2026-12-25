@@ -17,6 +17,10 @@ import {
   buildGenuiChartOption,
   mountGenuiChart,
 } from '../src/components/MarkdownRender/genui-chart-runtime.mjs'
+import {
+  ensureGenuiChartMounter,
+  registerGenuiChartMounter,
+} from '../src/components/MarkdownRender/genui-chart-loader.mjs'
 import { sanitizeMarkdownTree } from '../src/components/MarkdownRender/sanitize-markdown-tree.mjs'
 import { renderChatgptWebGenuiResult } from '../src/services/clients/chatgpt-web/genui.mjs'
 import {
@@ -342,5 +346,54 @@ describe('portable GenUI charts', () => {
       data: { template, hideInterface: 'false' },
     })
     expect(action.name).toBe('ChatGPTBox Preview')
+  })
+
+  it('loads genui-charts.js lazily on extension pages without eager script tags', async () => {
+    for (const htmlPath of [
+      '../src/popup/index.html',
+      '../src/options/index.html',
+      '../src/pages/ApiServer/index.html',
+      '../src/pages/IndependentPanel/index.html',
+    ]) {
+      const html = fs.readFileSync(new URL(htmlPath, import.meta.url), 'utf8')
+      expect(html).not.toContain('genui-charts.js')
+    }
+
+    const prevMounter = globalThis.__chatgptboxMountGenuiChart
+    const prevDocument = globalThis.document
+    const prevLocation = globalThis.location
+    delete globalThis.__chatgptboxMountGenuiChart
+    try {
+      // Non-extension web page skips script injection and returns null
+      globalThis.location = { protocol: 'https:' }
+      globalThis.document = { head: { appendChild: vi.fn() }, createElement: vi.fn() }
+      await expect(ensureGenuiChartMounter()).resolves.toBeNull()
+      expect(globalThis.document.createElement).not.toHaveBeenCalled()
+
+      // Extension page injects genui-charts.js once and resolves registered mounter
+      const appended = []
+      const fakeMounter = vi.fn()
+      globalThis.location = { protocol: 'chrome-extension:' }
+      globalThis.document = {
+        createElement: vi.fn(() => ({})),
+        head: {
+          appendChild: vi.fn((el) => {
+            appended.push(el)
+            registerGenuiChartMounter(fakeMounter)
+            el.onload?.()
+          }),
+        },
+      }
+      await expect(ensureGenuiChartMounter()).resolves.toBe(fakeMounter)
+      expect(appended).toHaveLength(1)
+      expect(appended[0].src).toContain('genui-charts.js')
+    } finally {
+      if (prevMounter === undefined) delete globalThis.__chatgptboxMountGenuiChart
+      else globalThis.__chatgptboxMountGenuiChart = prevMounter
+      if (prevDocument === undefined) delete globalThis.document
+      else globalThis.document = prevDocument
+      if (prevLocation === undefined) delete globalThis.location
+      else globalThis.location = prevLocation
+    }
   })
 })

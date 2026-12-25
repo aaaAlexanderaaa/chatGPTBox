@@ -8,14 +8,12 @@ import { normalizeDomainHost, normalizeOutboundRedactionMode } from '../config/n
 import {
   L2_CHATGPT_WEB,
   L2_GEMINI_WEB,
-  L2_GROK_WEB,
-  L3_DSH,
   isEnabledEngineSelection,
   parseEngineSelection,
 } from '../config/engine-selection.mjs'
 import { SECRET_KINDS, redactPaste, scanPaste } from '../redaction/engine.mjs'
 
-const NON_HISTORY_REPLAY_PROVIDERS = new Set([L2_CHATGPT_WEB, L2_GROK_WEB, L2_GEMINI_WEB, L3_DSH])
+const NON_HISTORY_REPLAY_PROVIDERS = new Set([L2_CHATGPT_WEB, L2_GEMINI_WEB])
 
 function parseIpv4Octets(host) {
   const parts = host.split('.')

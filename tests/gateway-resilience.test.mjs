@@ -120,7 +120,6 @@ describe('gateway request isolation', () => {
   it.each([
     ['//[/', ''],
     ['/chatgpt/conversations/%E0%A4%A', 'Bearer resilience-api'],
-    ['/grok/conversations/%E0%A4%A', 'Bearer resilience-api'],
   ])('rejects malformed target %s without exiting', async (target, authorization) => {
     const instance = await startGateway()
     const response = await rawRequest(instance, target, authorization)

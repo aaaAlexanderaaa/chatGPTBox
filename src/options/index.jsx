@@ -7,9 +7,6 @@ import { ExternalLink, MessageSquare } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { getPreferredLanguageKey } from '../config/storage.mjs'
 import { changeLanguageSafely } from '../_locales/language-sync.mjs'
-// Register the module settings cards for THIS bundle too: options.html is
-// where the Engines section (and its module cards) renders.
-import '../modules/settings-cards.mjs'
 import SettingsCenter from './SettingsCenter.jsx'
 import { RuntimeMessage } from '../protocol/messages.mjs'
 import './styles.css'

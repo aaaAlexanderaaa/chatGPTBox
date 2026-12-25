@@ -32,17 +32,16 @@ describe('engine external policy', () => {
     const config = {
       apiServerEnabled: true,
       chatgptWebEnabled: true,
-      grokWebEnabled: true,
       geminiWebEnabled: true,
     }
     Object.assign(config, migrateEngineExposure(config))
-    expect(config.engineExposure.grokweb).toEqual({
+    expect(config.engineExposure.chatgptweb).toEqual({
       externalEnabled: true,
     })
     expect(config.engineExposure.chatgptweb).not.toHaveProperty('mcpEnabled')
     expect(config.engineExposure.geminiweb).toEqual({ externalEnabled: true })
     expect(() =>
-      assertEngineAdmission(config, WEB_ENGINE_DEFINITIONS[2], Op.ReadConversation, {
+      assertEngineAdmission(config, WEB_ENGINE_DEFINITIONS[1], Op.ReadConversation, {
         kind: 'api',
         principal: 'gateway-api',
       }),
@@ -54,7 +53,7 @@ describe('engine external policy', () => {
       }),
     ).not.toThrow()
     expect(() =>
-      assertEngineAdmission(config, WEB_ENGINE_DEFINITIONS[1], Op.Generate, {
+      assertEngineAdmission(config, WEB_ENGINE_DEFINITIONS[0], Op.Generate, {
         kind: 'api',
         principal: 'gateway-api',
       }),
@@ -64,18 +63,18 @@ describe('engine external policy', () => {
   it('does not recreate a grant after a user disables it or a model check changes', () => {
     const config = {
       apiServerEnabled: true,
-      grokWebEnabled: true,
+      geminiWebEnabled: true,
       ...migrateEngineExposure({ apiServerEnabled: false }),
     }
-    config.engineExposure.grokweb.externalEnabled = false
-    expect(migrateEngineExposure(config).engineExposure.grokweb.externalEnabled).toBe(false)
+    config.engineExposure.geminiweb.externalEnabled = false
+    expect(migrateEngineExposure(config).engineExposure.geminiweb.externalEnabled).toBe(false)
   })
 
   it('fails closed for malformed current grants and disabled engines', () => {
     const config = {
       engineExposureVersion: ENGINE_EXPOSURE_VERSION,
-      engineExposure: { grokweb: { externalEnabled: 'true', operations: [Op.Generate] } },
-      grokWebEnabled: true,
+      engineExposure: { geminiweb: { externalEnabled: 'true', operations: [Op.Generate] } },
+      geminiWebEnabled: true,
     }
     expect(() =>
       assertEngineAdmission(config, WEB_ENGINE_DEFINITIONS[1], Op.Generate, {
@@ -83,14 +82,14 @@ describe('engine external policy', () => {
         principal: 'gateway-api',
       }),
     ).toThrow(/disabled/)
-    Object.assign(config, migrateEngineExposure({ apiServerEnabled: true, grokWebEnabled: true }))
-    config.grokWebEnabled = false
+    Object.assign(config, migrateEngineExposure({ apiServerEnabled: true, geminiWebEnabled: true }))
+    config.geminiWebEnabled = false
     expect(() =>
       assertEngineAdmission(config, WEB_ENGINE_DEFINITIONS[1], Op.Generate, {
         kind: 'api',
         principal: 'gateway-api',
       }),
-    ).toThrow(/Grok Web is disabled/)
+    ).toThrow(/Gemini Web is disabled/)
   })
 
   it('does not widen a restricted v1 operation list to full history access during migration', () => {

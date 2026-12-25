@@ -32,7 +32,6 @@ vi.mock('../src/hooks/use-config.mjs', () => ({
     modelName: 'chatgptweb/gpt-6-2-thinking',
     apiMode: null,
     customModelName: '',
-    dshModuleEnabled: false,
   }),
 }))
 
@@ -58,10 +57,13 @@ vi.mock('../src/browser-assistant/Assistant.jsx', () => ({
 }))
 
 import { ModelPicker } from '../src/components/ConversationCard/ModelPicker.jsx'
+import {
+  CardHeader,
+  registerGuardedFloatingToolbar,
+} from '../src/components/ConversationCard/CardHeader.jsx'
 import { ChatPanel } from '../src/popup/ChatPanel.jsx'
 import { openBrowserAssistant } from '../src/browser-assistant/launch.jsx'
 import { katexShadowCss } from '../src/components/MarkdownRender/markdown.jsx'
-import { katexShadowCss as withoutKatexShadowCss } from '../src/components/MarkdownRender/markdown-without-katex.jsx'
 
 beforeEach(async () => {
   await i18n
@@ -166,7 +168,45 @@ describe('Browser Assistant Shadow DOM KaTeX styles', () => {
     expect(css).not.toContain('@font-face')
     expect(css).not.toContain('/node_modules/katex/')
     expect(katexShadowCss.length).toBeGreaterThan(1000)
-    expect(withoutKatexShadowCss).toBe('')
+  })
+})
+
+describe('CardHeader Float the Window outbound redaction guard', () => {
+  it('mounts the registered GuardedFloatingToolbar instead of unguarded FloatingToolbar', () => {
+    const received = []
+    const FakeGuarded = (props) => {
+      received.push(props)
+      return <div data-testid="guarded-floating-toolbar" />
+    }
+    registerGuardedFloatingToolbar(FakeGuarded)
+    const root = document.createElement('div')
+    document.body.append(root)
+    try {
+      act(() => {
+        render(
+          <CardHeader
+            config={{ themeMode: 'light', outboundRedactionMode: 'warn' }}
+            session={{ modelName: 'chatgptweb/gpt-6-thinking', conversationRecords: [] }}
+            apiModes={[]}
+            isReady={true}
+            pageMode={false}
+            onSelectModel={() => {}}
+            onClearConversation={() => {}}
+            onStoreToPanel={() => {}}
+            onJumpToBottom={() => {}}
+          />,
+          root,
+        )
+      })
+      const floatBtn = root.querySelector('button[aria-label="Float the Window"]')
+      expect(floatBtn).not.toBeNull()
+      act(() => floatBtn.click())
+      expect(received).toHaveLength(1)
+      expect(received[0].triggered).toBe(true)
+      expect(received[0].closeable).toBe(true)
+    } finally {
+      registerGuardedFloatingToolbar(null)
+    }
   })
 })
 

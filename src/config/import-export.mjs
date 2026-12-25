@@ -129,7 +129,7 @@ export function sanitizeImportedConfig(imported, existingConfig = null) {
     filtered.sitePreferences = normalizeSitePreferences(filtered.sitePreferences)
   }
   if ('inputDraftGuardEnabled' in filtered) {
-    filtered.inputDraftGuardEnabled = filtered.inputDraftGuardEnabled !== false
+    filtered.inputDraftGuardEnabled = filtered.inputDraftGuardEnabled === true
   }
   if ('geminiWebThinkingLevel' in filtered) {
     filtered.geminiWebThinkingLevel = ['', 'low', 'medium', 'high'].includes(

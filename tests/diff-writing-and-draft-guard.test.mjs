@@ -259,4 +259,64 @@ describe('WP-5 input draft loss protection', () => {
     domA.window.close()
     domB.window.close()
   })
+
+  it('attaches zero capture-phase listeners when default-off and toggles dynamically on storage changes', async () => {
+    const dom = new JSDOM(`<!doctype html><html><body><textarea id="note"></textarea></body></html>`, {
+      url: 'https://notes.example.com/edit',
+    })
+    const { document: doc, window: win } = dom.window
+    const docAddSpy = vi.spyOn(doc, 'addEventListener')
+    const docRemoveSpy = vi.spyOn(doc, 'removeEventListener')
+    const winAddSpy = vi.spyOn(win, 'addEventListener')
+    const winRemoveSpy = vi.spyOn(win, 'removeEventListener')
+
+    let enabled = false
+    const storageListeners = new Set()
+    const mockBrowser = {
+      storage: {
+        local: {
+          get: vi.fn(async (defaults) => ({ ...defaults })),
+          set: vi.fn(async () => {}),
+        },
+        onChanged: {
+          addListener: vi.fn((fn) => storageListeners.add(fn)),
+          removeListener: vi.fn((fn) => storageListeners.delete(fn)),
+        },
+      },
+    }
+
+    const guard = installInputDraftGuard({
+      doc,
+      win,
+      browser: mockBrowser,
+      readConfig: async () => ({ inputDraftGuardEnabled: enabled, mutedSites: [] }),
+    })
+    await guard.ready
+
+    expect(guard.isAttached()).toBe(false)
+    expect(docAddSpy).not.toHaveBeenCalled()
+    expect(winAddSpy).not.toHaveBeenCalled()
+
+    // Opt in -> attaches all 7 capture-phase listeners
+    enabled = true
+    for (const fn of storageListeners) {
+      fn({ inputDraftGuardEnabled: { oldValue: false, newValue: true } }, 'local')
+    }
+    await vi.waitFor(() => expect(guard.isAttached()).toBe(true))
+    expect(docAddSpy).toHaveBeenCalledTimes(6)
+    expect(winAddSpy).toHaveBeenCalledTimes(1)
+
+    // Disable -> detaches all 7 capture-phase listeners
+    enabled = false
+    for (const fn of storageListeners) {
+      fn({ inputDraftGuardEnabled: { oldValue: true, newValue: false } }, 'local')
+    }
+    await vi.waitFor(() => expect(guard.isAttached()).toBe(false))
+    expect(docRemoveSpy).toHaveBeenCalledTimes(6)
+    expect(winRemoveSpy).toHaveBeenCalledTimes(1)
+
+    guard.dispose()
+    expect(storageListeners.size).toBe(0)
+    dom.window.close()
+  })
 })

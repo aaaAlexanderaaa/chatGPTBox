@@ -3,7 +3,7 @@ import PropTypes from 'prop-types'
 import Browser from 'webextension-polyfill'
 import InputBox from '../InputBox'
 import ConversationItem from '../ConversationItem'
-import { isFirefox, isMobile } from '../../utils'
+import { isMobile } from '../../utils'
 import { Search, ArrowDown } from 'lucide-react'
 import { useClampWindowSize } from '../../hooks/use-clamp-window-size'
 import { getUserConfig } from '../../config/storage.mjs'
@@ -12,8 +12,6 @@ import {
   engineSelectionLabel,
   getSelectionString,
   isUsingChatgptWebEngine as isUsingChatgptWebModel,
-  isUsingDshEngine as isUsingDshHarnessModel,
-  isUsingGrokWebEngine as isUsingGrokWebModel,
   isUsingGeminiWebEngine as isUsingGeminiWebModel,
 } from '../../config/engine-selection.mjs'
 import { useTranslation } from 'react-i18next'
@@ -27,16 +25,9 @@ import {
   restoreChatgptWebSessionSnapshot,
   saveChatgptWebSessionSnapshot,
 } from '../../services/clients/chatgpt-web/thread-state.mjs'
-import {
-  deleteGrokWebSessionSnapshot,
-  restoreGrokWebSessionOnto,
-  saveGrokWebSessionSnapshot,
-} from '../../services/clients/grok-web/thread-state.mjs'
 import { CONVERSATION_CHAT_PORT, RuntimeMessage } from '../../protocol/messages.mjs'
-import { decisionsAfterRespond } from './dsh-decision-state.mjs'
 import { ConversationItemData } from './conversation-item.mjs'
 import { CardHeader } from './CardHeader.jsx'
-import { DshDecisionCard, DshWorkspacePicker } from './DshDecisionCard.jsx'
 
 const STREAM_FLUSH_MS = 64
 
@@ -58,10 +49,7 @@ function isThrottleableStreamPacket(msg) {
       !msg.started &&
       !msg.preparing &&
       !Object.prototype.hasOwnProperty.call(msg, 'finalContent') &&
-      !Object.prototype.hasOwnProperty.call(msg, 'outcome') &&
-      !('dshStatus' in msg) &&
-      !('dshDecision' in msg) &&
-      !('dshSessionId' in msg),
+      !Object.prototype.hasOwnProperty.call(msg, 'outcome'),
   )
 }
 
@@ -102,9 +90,6 @@ function ConversationCard(props) {
   const [showJumpToBottom, setShowJumpToBottom] = useState(false)
   const [completeDraggable, setCompleteDraggable] = useState(false)
   const [apiModes, setApiModes] = useState([])
-  const [dshDecisions, setDshDecisions] = useState([])
-  const [dshWorkspaces, setDshWorkspaces] = useState(null)
-  const [workspaceReload, setWorkspaceReload] = useState(0)
   const sentInitialQuestion = useRef(null)
   const initialDispatchGeneration = useRef(0)
   const pendingAdmission = useRef(null)
@@ -118,32 +103,9 @@ function ConversationCard(props) {
   const lastDisconnectAtRef = useRef(0)
   onCloseRef.current = props.onClose
   disconnectOnUnmountRef.current = props.disconnectOnUnmount
-  const [dshStatus, setDshStatus] = useState('')
   const [engineMemoryNote, setEngineMemoryNote] = useState('')
 
   const config = useConfig()
-
-  const needsDshWorkspace =
-    isUsingDshHarnessModel(session) &&
-    ((!session.dshSessionId && !session.dshWorkspaceId) ||
-      (session.dshEndpoint && session.dshEndpoint !== config.dshEndpoint))
-
-  useEffect(() => {
-    if (!needsDshWorkspace) return
-    let disposed = false
-    setDshWorkspaces(null)
-    Browser.runtime
-      .sendMessage({ type: RuntimeMessage.DshModuleWorkspaces })
-      .then((value) => {
-        if (!disposed) setDshWorkspaces(value || { error: 'No workspace response' })
-      })
-      .catch((error) => {
-        if (!disposed) setDshWorkspaces({ error: error.message })
-      })
-    return () => {
-      disposed = true
-    }
-  }, [needsDshWorkspace, workspaceReload, config.dshEndpoint])
 
   useLayoutEffect(() => {
     if (session.conversationRecords.length === 0) {
@@ -167,32 +129,25 @@ function ConversationCard(props) {
   }, [])
 
   useEffect(() => {
-    setCompleteDraggable(!isFirefox() && !isMobile())
+    setCompleteDraggable(!isMobile())
   }, [])
 
   useEffect(() => {
     let cancelled = false
 
-    if (!session?.sessionId || (!isUsingGrokWebModel(session) && !isUsingChatgptWebModel(session)))
-      return () => {}
-    if (isUsingGrokWebModel(session)) {
-      if (session.conversationId && session.previousResponseID) return () => {}
-    } else if (session.conversationId || session.parentMessageId || session.wsRequestId) {
+    if (!session?.sessionId || !isUsingChatgptWebModel(session)) return () => {}
+    if (session.conversationId || session.parentMessageId || session.wsRequestId) {
       return () => {}
     }
 
-    const restore = isUsingGrokWebModel(session)
-      ? restoreGrokWebSessionOnto(session)
-      : restoreChatgptWebSessionSnapshot(session)
-    void restore
+    void restoreChatgptWebSessionSnapshot(session)
       .then((restoredSession) => {
         if (cancelled || !restoredSession || restoredSession === session) return
         if (
           restoredSession.conversationId === session.conversationId &&
           restoredSession.parentMessageId === session.parentMessageId &&
           restoredSession.messageId === session.messageId &&
-          restoredSession.wsRequestId === session.wsRequestId &&
-          restoredSession.previousResponseID === session.previousResponseID
+          restoredSession.wsRequestId === session.wsRequestId
         ) {
           return
         }
@@ -216,11 +171,6 @@ function ConversationCard(props) {
 
   useEffect(() => {
     if (!session?.sessionId) return
-    if (isUsingGrokWebModel(session)) {
-      if (!session.conversationId || !session.previousResponseID) return
-      void saveGrokWebSessionSnapshot(session).catch(() => {})
-      return
-    }
     if (
       !isUsingChatgptWebModel(session) ||
       (!session.conversationId && !session.parentMessageId && !session.wsRequestId)
@@ -241,17 +191,14 @@ function ConversationCard(props) {
     session?.parentMessageId,
     session?.messageId,
     session?.wsRequestId,
-    session?.previousResponseID,
     session?.modelName,
     session?.question,
   ])
 
   useEffect(() => {
     if (props.onUpdate)
-      props.onUpdate(port, session, needsDshWorkspace ? [] : conversationItemData, () =>
-        postMessage({ stop: true }),
-      )
-  }, [port, session, conversationItemData, needsDshWorkspace])
+      props.onUpdate(port, session, conversationItemData, () => postMessage({ stop: true }))
+  }, [port, session, conversationItemData])
 
   useEffect(() => {
     const el = bodyRef.current
@@ -307,7 +254,6 @@ function ConversationCard(props) {
       !props.question ||
       !triggered ||
       props.readOnly ||
-      needsDshWorkspace ||
       sentInitialQuestion.current === props.question
     )
       return
@@ -316,9 +262,7 @@ function ConversationCard(props) {
     const dispatchGeneration = initialDispatchGeneration.current
     setIsReady(false)
     ;(async () => {
-      const restoredSession = await (isUsingGrokWebModel(session)
-        ? restoreGrokWebSessionOnto(session)
-        : isUsingChatgptWebModel(session)
+      const restoredSession = await (isUsingChatgptWebModel(session)
         ? restoreChatgptWebSessionSnapshot(session)
         : Promise.resolve(session)
       ).catch(() => session)
@@ -387,8 +331,6 @@ function ConversationCard(props) {
     port,
     props.persistedSession,
     triggered,
-    session.dshWorkspaceId,
-    needsDshWorkspace,
     session.modelName,
     session.remoteBindingGeneration,
     props.readOnly,
@@ -402,12 +344,8 @@ function ConversationCard(props) {
     config.chatgptWebEnabled,
     config.chatgptWebEnabledModels,
     config.chatgptWebAccountModels,
-    config.grokWebEnabled,
-    config.grokWebEnabledModels,
-    config.grokWebAccountModels,
     config.geminiWebEnabled,
     config.geminiWebReady,
-    config.dshModuleEnabled,
     session.apiMode,
     session.modelName,
   ])
@@ -418,8 +356,6 @@ function ConversationCard(props) {
       pendingAdmission.current?.finish(false)
       initialDispatchGeneration.current += 1
       sentInitialQuestion.current = props.question
-      setDshStatus('')
-      setDshDecisions([])
       port.postMessage({ stop: true, ...(requestToken ? { requestToken } : {}) })
       return true
     }
@@ -432,15 +368,6 @@ function ConversationCard(props) {
     dispatchInbound({ preparing: true })
     if (props.readOnly) {
       dispatchInbound({ error: 'Reopen saved conversation' })
-      return false
-    }
-    if (
-      session &&
-      isUsingDshHarnessModel(session) &&
-      !session.dshSessionId &&
-      !session.dshWorkspaceId
-    ) {
-      dispatchInbound({ error: 'Choose a DeepSeek Harness workspace before starting.' })
       return false
     }
     return new Promise((resolve) => {
@@ -617,29 +544,6 @@ function ConversationCard(props) {
         return
       }
       flushPendingStream()
-      if (msg && typeof msg === 'object' && 'dshStatus' in msg) {
-        setDshStatus(msg.dshStatus?.text || '')
-      }
-      if (msg && typeof msg === 'object' && 'dshDecision' in msg) {
-        const decision = msg.dshDecision
-        setDshDecisions((prev) => {
-          const key = `${decision.kind}:${decision.approvalId ?? decision.rpcId}`
-          const next = prev.filter(
-            (item) => `${item.kind}:${item.approvalId ?? item.rpcId}` !== key,
-          )
-          if (decision.status === 'pending') next.push(decision)
-          return next
-        })
-        return
-      }
-      if (msg && typeof msg === 'object' && 'dshSessionId' in msg) {
-        setSession((prev) =>
-          prev && prev.dshSessionId !== msg.dshSessionId
-            ? { ...prev, dshSessionId: msg.dshSessionId }
-            : prev,
-        )
-        return
-      }
       dispatchInbound(msg)
     }
     port.onMessage.addListener(listener)
@@ -704,47 +608,14 @@ function ConversationCard(props) {
   const showMemoryNote = (nextModelName) => {
     if (isUsingChatgptWebModel({ modelName: nextModelName }))
       setEngineMemoryNote(t('ChatGPT Web keeps the conversation server-side'))
-    else if (isUsingGrokWebModel({ modelName: nextModelName }))
-      setEngineMemoryNote(t('Grok Web keeps the conversation server-side'))
     else if (isUsingGeminiWebModel({ modelName: nextModelName }))
       setEngineMemoryNote(
         t(
           'Gemini keeps the conversation on its website. Follow-ups require its original dedicated tab.',
         ),
       )
-    else if (isUsingDshHarnessModel({ modelName: nextModelName }))
-      setEngineMemoryNote(t('The agent keeps the conversation engine-side'))
     else setEngineMemoryNote(t('History lives in this window and is re-sent'))
     setTimeout(() => setEngineMemoryNote(''), 6000)
-  }
-
-  const respondDshDecision = (decision, outcome) => {
-    void (async () => {
-      let receipt
-      try {
-        receipt = await Browser.runtime.sendMessage({
-          type: RuntimeMessage.DshModuleRespond,
-          data:
-            decision.kind === 'question'
-              ? {
-                  kind: 'question',
-                  rpcId: decision.rpcId,
-                  sessionId: decision.sessionId,
-                  answers: outcome,
-                }
-              : {
-                  kind: 'approval',
-                  rpcId: decision.rpcId,
-                  sessionId: decision.sessionId,
-                  approvalId: decision.approvalId,
-                  outcome,
-                },
-        })
-      } catch {
-        receipt = { accepted: false }
-      }
-      setDshDecisions((prev) => decisionsAfterRespond(prev, decision, receipt))
-    })()
   }
 
   const applyModelSelection = useCallback(
@@ -801,9 +672,6 @@ function ConversationCard(props) {
       await deleteChatgptWebSessionSnapshot(session.sessionId).catch(() => {
         cleanupFailed = true
       })
-      await deleteGrokWebSessionSnapshot(session.sessionId).catch(() => {
-        cleanupFailed = true
-      })
       setConversationItemData(
         cleanupFailed
           ? [
@@ -850,21 +718,6 @@ function ConversationCard(props) {
 
   return (
     <div className="gpt-inner">
-      {needsDshWorkspace && (
-        <DshWorkspacePicker
-          dshWorkspaces={dshWorkspaces}
-          onSelectWorkspace={(workspaceId, endpoint) => {
-            setSession((previous) => ({
-              ...previous,
-              dshSessionId: null,
-              dshWorkspaceId: workspaceId,
-              dshEndpoint: endpoint,
-            }))
-          }}
-          onReload={() => setWorkspaceReload((value) => value + 1)}
-        />
-      )}
-
       <CardHeader
         config={config}
         session={session}
@@ -889,6 +742,7 @@ function ConversationCard(props) {
         onClearConversation={handleClearConversation}
         onStoreToPanel={handleStoreToPanel}
         onJumpToBottom={jumpToBottomSmooth}
+        beforeSend={props.beforeSend}
       />
       <hr />
       {props.topBanner}
@@ -916,7 +770,7 @@ function ConversationCard(props) {
                 }
           }
         >
-        {(needsDshWorkspace && !session.conversationRecords.length ? [] : conversationItemData).map(
+        {conversationItemData.map(
           (data, idx) =>
             props.renderAnswer?.(data, idx) || (
               <div key={idx}>
@@ -1029,156 +883,88 @@ function ConversationCard(props) {
               ℹ {engineMemoryNote}
             </div>
           )}
-          {props.selection && isUsingDshHarnessModel(session) && (
-            <div
-              className="gpt-context-chip"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                margin: '6px 15px 0',
-                padding: '3px 10px',
-                fontSize: '12px',
-                borderRadius: '999px',
-                border: '1px solid var(--border, #ddd)',
-                color: 'var(--muted-foreground, #666)',
-                width: 'fit-content',
-              }}
-              title={t('Exactly what will be sent — nothing more')}
-            >
-              📄 {t('Selection attached')} · {props.selection.length} {t('chars')}
-            </div>
-          )}
-          {dshDecisions.length > 0 && !props.readOnly && (
-            <div style={{ padding: '0 15px' }}>
-              {dshDecisions.map((decision) => (
-                <DshDecisionCard
-                  key={`${decision.kind}:${decision.approvalId ?? decision.rpcId}`}
-                  decision={decision}
-                  onRespond={respondDshDecision}
-                  onCancelQuestion={(d) => {
-                    void (async () => {
-                      let receipt
-                      try {
-                        receipt = await Browser.runtime.sendMessage({
-                          type: RuntimeMessage.DshModuleRespond,
-                          data: {
-                            kind: 'question-cancel',
-                            rpcId: d.rpcId,
-                            sessionId: d.sessionId,
-                          },
-                        })
-                      } catch {
-                        receipt = { accepted: false }
-                      }
-                      setDshDecisions((prev) => decisionsAfterRespond(prev, d, receipt))
-                    })()
-                  }}
-                />
-              ))}
-            </div>
-          )}
-          {dshStatus && (
-            <p role="status" style={STATUS_BANNER_STYLE}>
-              {t(dshStatus)}
-            </p>
-          )}
-          {!isReady && isUsingDshHarnessModel(session) && (
-            <p role="status" style={STATUS_BANNER_STYLE}>
-              {t(
-                'Once submitted, Stop cancels the current shared harness session, including work from other clients. Close the window to stop watching only.',
-              )}
-            </p>
-          )}
-          {!needsDshWorkspace && (
-            <InputBox
-              readOnly={props.readOnly}
-              draftFlushRef={props.draftFlushRef}
-              draftKey={props.draftKey}
-              autoFocus={props.autoFocus ?? Boolean(props.pageMode)}
-              enableImagePaste={props.enableImagePaste ?? Boolean(props.pageMode)}
-              stopLabel={isUsingDshHarnessModel(session) ? 'Stop agent session' : 'Stop'}
-              stopPlaceholder={
-                isUsingDshHarnessModel(session)
-                  ? 'Generating... Enter stops the agent session'
-                  : undefined
-              }
-              enabled={isReady}
-              postMessage={postMessage}
-              onSubmit={async (question, submittedAttachments = []) => {
-                let finalQuestion = question
-                let displayQuestion = question
-                let finalAttachments = submittedAttachments
-                let targetSession = session
-                let outboundConversationRecords = null
-                if (typeof props.beforeSend === 'function') {
-                  const decision = await props.beforeSend({
-                    question,
-                    attachments: submittedAttachments,
-                    session,
-                  })
-                  if (!decision || decision.cancel) return false
-                  if (typeof decision.question === 'string') finalQuestion = decision.question
-                  if (typeof decision.displayQuestion === 'string')
-                    displayQuestion = decision.displayQuestion
-                  if (Array.isArray(decision.attachments)) finalAttachments = decision.attachments
-                  if (Array.isArray(decision.outboundConversationRecords)) {
-                    outboundConversationRecords = decision.outboundConversationRecords
-                  }
-                  if (
-                    decision.engineSelection &&
-                    decision.engineSelection !== getSelectionString(session)
-                  ) {
-                    targetSession = {
-                      ...switchSessionEngine(session, decision.engineSelection),
-                      aiName: engineSelectionLabel(decision.engineSelection, t),
-                    }
-                  }
-                  if (decision.sourceUrl && !targetSession.sourceUrl) {
-                    targetSession = {
-                      ...targetSession,
-                      sourceUrl: decision.sourceUrl,
-                      sourceTitle: decision.sourceTitle || targetSession.sourceTitle || '',
-                    }
-                  }
-                }
-                const newQuestion = new ConversationItemData('question', displayQuestion)
-                const newAnswer = new ConversationItemData(
-                  'answer',
-                  `<p class="gpt-loading">${t('Waiting for response...')}</p>`,
-                  false,
-                  true,
-                )
-                setConversationItemData([...conversationItemData, newQuestion, newAnswer])
-                setIsReady(false)
-
-                const newSession = {
-                  ...targetSession,
-                  chatgptWebImagePointers: null,
-                  outboundConversationRecords,
-                  question: finalQuestion,
-                  displayQuestion,
-                  attachments: finalAttachments,
-                  isRetry: false,
-                  retryReplacement: null,
-                }
-                setSession(newSession)
-                try {
-                  if ((await postMessage({ session: newSession })) === false) return false
-                } catch (e) {
-                  dispatchInbound({ error: e.message || String(e) })
-                  return false
-                }
-                userScrolledUpRef.current = false
-                setShowJumpToBottom(false)
-                bodyRef.current.scrollTo({
-                  top: bodyRef.current.scrollHeight,
-                  behavior: 'instant',
+          <InputBox
+            readOnly={props.readOnly}
+            draftFlushRef={props.draftFlushRef}
+            draftKey={props.draftKey}
+            autoFocus={props.autoFocus ?? Boolean(props.pageMode)}
+            enableImagePaste={props.enableImagePaste ?? Boolean(props.pageMode)}
+            stopLabel="Stop"
+            enabled={isReady}
+            postMessage={postMessage}
+            onSubmit={async (question, submittedAttachments = []) => {
+              let finalQuestion = question
+              let displayQuestion = question
+              let finalAttachments = submittedAttachments
+              let targetSession = session
+              let outboundConversationRecords = null
+              if (typeof props.beforeSend === 'function') {
+                const decision = await props.beforeSend({
+                  question,
+                  attachments: submittedAttachments,
+                  session,
                 })
-                return true
-              }}
-            />
-          )}
+                if (!decision || decision.cancel) return false
+                if (typeof decision.question === 'string') finalQuestion = decision.question
+                if (typeof decision.displayQuestion === 'string')
+                  displayQuestion = decision.displayQuestion
+                if (Array.isArray(decision.attachments)) finalAttachments = decision.attachments
+                if (Array.isArray(decision.outboundConversationRecords)) {
+                  outboundConversationRecords = decision.outboundConversationRecords
+                }
+                if (
+                  decision.engineSelection &&
+                  decision.engineSelection !== getSelectionString(session)
+                ) {
+                  targetSession = {
+                    ...switchSessionEngine(session, decision.engineSelection),
+                    aiName: engineSelectionLabel(decision.engineSelection, t),
+                  }
+                }
+                if (decision.sourceUrl && !targetSession.sourceUrl) {
+                  targetSession = {
+                    ...targetSession,
+                    sourceUrl: decision.sourceUrl,
+                    sourceTitle: decision.sourceTitle || targetSession.sourceTitle || '',
+                  }
+                }
+              }
+              const newQuestion = new ConversationItemData('question', displayQuestion)
+              const newAnswer = new ConversationItemData(
+                'answer',
+                `<p class="gpt-loading">${t('Waiting for response...')}</p>`,
+                false,
+                true,
+              )
+              setConversationItemData([...conversationItemData, newQuestion, newAnswer])
+              setIsReady(false)
+
+              const newSession = {
+                ...targetSession,
+                chatgptWebImagePointers: null,
+                outboundConversationRecords,
+                question: finalQuestion,
+                displayQuestion,
+                attachments: finalAttachments,
+                isRetry: false,
+                retryReplacement: null,
+              }
+              setSession(newSession)
+              try {
+                if ((await postMessage({ session: newSession })) === false) return false
+              } catch (e) {
+                dispatchInbound({ error: e.message || String(e) })
+                return false
+              }
+              userScrolledUpRef.current = false
+              setShowJumpToBottom(false)
+              bodyRef.current.scrollTo({
+                top: bodyRef.current.scrollHeight,
+                behavior: 'instant',
+              })
+              return true
+            }}
+          />
         </>
       )}
     </div>

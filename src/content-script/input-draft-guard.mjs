@@ -344,30 +344,75 @@ export function installInputDraftGuard({
     closePill()
   }
 
-  doc.addEventListener('input', onInput, true)
-  doc.addEventListener('focusin', onFocusIn, true)
-  doc.addEventListener('focusout', onFocusOut, true)
-  doc.addEventListener('mousedown', onMouseDown, true)
-  doc.addEventListener('keydown', onKeyDown, true)
-  doc.addEventListener('submit', onSubmit, true)
-  win.addEventListener('scroll', onScroll, true)
+  let attached = false
+  let syncSeq = 0
+
+  const attachListeners = () => {
+    if (attached || disposed) return
+    attached = true
+    doc.addEventListener('input', onInput, true)
+    doc.addEventListener('focusin', onFocusIn, true)
+    doc.addEventListener('focusout', onFocusOut, true)
+    doc.addEventListener('mousedown', onMouseDown, true)
+    doc.addEventListener('keydown', onKeyDown, true)
+    doc.addEventListener('submit', onSubmit, true)
+    win.addEventListener('scroll', onScroll, true)
+  }
+
+  const detachListeners = () => {
+    if (!attached) return
+    attached = false
+    closePill()
+    for (const id of timers.values()) win.clearTimeout(id)
+    timers.clear()
+    doc.removeEventListener('input', onInput, true)
+    doc.removeEventListener('focusin', onFocusIn, true)
+    doc.removeEventListener('focusout', onFocusOut, true)
+    doc.removeEventListener('mousedown', onMouseDown, true)
+    doc.removeEventListener('keydown', onKeyDown, true)
+    doc.removeEventListener('submit', onSubmit, true)
+    win.removeEventListener('scroll', onScroll, true)
+  }
+
+  const syncEnabled = async () => {
+    const seq = ++syncSeq
+    const { enabled } = await isEnabled()
+    if (disposed || seq !== syncSeq) return false
+    if (enabled) attachListeners()
+    else detachListeners()
+    return attached
+  }
+
+  const DRAFT_GUARD_WATCH_KEYS = [
+    'inputDraftGuardEnabled',
+    'mutedSites',
+    'redactionEnabledSites',
+    'sitePreferences',
+  ]
+  const storageChanged = browser.storage?.onChanged || browser.storage?.local?.onChanged
+  const onStorageChanged = (changes, area) => {
+    if (disposed) return
+    if (area && area !== 'local') return
+    if (!changes || DRAFT_GUARD_WATCH_KEYS.some((key) => key in changes)) {
+      void syncEnabled()
+    }
+  }
+  storageChanged?.addListener?.(onStorageChanged)
+
+  const ready = syncEnabled()
 
   return {
+    ready,
+    syncEnabled,
+    isAttached: () => attached,
     saveDraftFor,
     clearDraftFor,
     closePill,
     dispose() {
       disposed = true
-      closePill()
-      for (const id of timers.values()) win.clearTimeout(id)
-      timers.clear()
-      doc.removeEventListener('input', onInput, true)
-      doc.removeEventListener('focusin', onFocusIn, true)
-      doc.removeEventListener('focusout', onFocusOut, true)
-      doc.removeEventListener('mousedown', onMouseDown, true)
-      doc.removeEventListener('keydown', onKeyDown, true)
-      doc.removeEventListener('submit', onSubmit, true)
-      win.removeEventListener('scroll', onScroll, true)
+      syncSeq += 1
+      storageChanged?.removeListener?.(onStorageChanged)
+      detachListeners()
     },
   }
 }

@@ -16,7 +16,6 @@ const defaultRepoRoot = path.resolve(scriptDir, '..')
 export const versionedManifestRelativePaths = [
   'package.json',
   path.join('src', 'manifest.json'),
-  path.join('src', 'manifest.v2.json'),
 ]
 export const lockfileRelativePath = 'package-lock.json'
 export const changelogSpecs = [
@@ -29,13 +28,13 @@ const usage = `usage:
   node scripts/release-prepare.mjs <version> --extract-notes <output-path> [--repo <path>]
 
 Validates and prepares a ChatGPTBox release:
-  1. verifies strict numeric semver X.Y.Z (required by Chromium/Firefox manifest.json),
+  1. verifies strict numeric semver X.Y.Z (required by Chromium manifest.json),
      strictly greater than the current version, with no existing v<version> git tag
   2. checks that package.json, package-lock.json (root and packages[""]),
-     src/manifest.json, and src/manifest.v2.json agree on the current version
+     and src/manifest.json agree on the current version
   3. checks that README.md (### Unreleased) and README_CN.md (### 尚未发布) both
      contain non-empty release notes
-  4. rewrites all four versioned files to <version> and folds both Unreleased
+  4. rewrites all three versioned files to <version> and folds both Unreleased
      sections into ### v<version>, inserting a fresh empty Unreleased heading above
 
 options:
@@ -47,7 +46,7 @@ options:
 exits 0 when the plan is valid (or was applied), 1 with a clear message otherwise.
 `
 
-// Chromium and Firefox extension manifests require dot-separated numeric versions (no prerelease tag).
+// Chromium extension manifests require dot-separated numeric versions (no prerelease tag).
 const manifestSemverPattern = /^(\d+)\.(\d+)\.(\d+)$/
 const topLevelVersionLinePattern = /^([ \t]*)"version":\s*"([^"]*)"(,?)[ \t]*$/m
 
@@ -227,7 +226,7 @@ export async function prepareRelease({
   const nextVersion = parseSemver(version)
   if (!nextVersion) {
     throw new Error(
-      `version "${version}" is not strict numeric semver; expected X.Y.Z (Chromium/Firefox manifests forbid prerelease suffixes).`,
+      `version "${version}" is not strict numeric semver; expected X.Y.Z (Chromium manifests forbid prerelease suffixes).`,
     )
   }
 

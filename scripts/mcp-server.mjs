@@ -215,7 +215,7 @@ const handler = createMcpHandler(
     server.registerTool(
       'ask_engine',
       {
-        description: `Ask an authorized gateway engine (e.g. chatgptweb, grokweb, geminiweb) a self-contained question in a new isolated conversation and return its final result. Omit model_id and thinking_effort to use the engine's configured defaults. Wait timeouts or cancellations never resubmit. ${turnLimitDescription}`,
+        description: `Ask an authorized gateway engine (e.g. chatgptweb, geminiweb) a self-contained question in a new isolated conversation and return its final result. Omit model_id and thinking_effort to use the engine's configured defaults. Wait timeouts or cancellations never resubmit. ${turnLimitDescription}`,
         inputSchema: z
           .object({
             engine_id: z.string().min(1),

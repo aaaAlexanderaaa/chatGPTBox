@@ -366,3 +366,54 @@ describe('Structured native ExecutionChannel', () => {
     expect(events.some((e) => e.type === 'accepted')).toBe(true)
   })
 })
+
+describe('adapter resolveModel user default resolution', () => {
+  it('honors configured config.modelName and account defaults before hardcoded fallbacks', () => {
+    const adapters = createNativeEngineAdapters()
+    const chatgpt = adapters.find((a) => a.describe().id === 'chatgptweb')
+    const gemini = adapters.find((a) => a.describe().id === 'geminiweb')
+
+    expect(
+      chatgpt.resolveModel({ operation: Op.Generate }, { modelName: 'chatgptweb/gpt-6-pro' }),
+    ).toBe('gpt-6-pro')
+    expect(
+      chatgpt.resolveModel(
+        { operation: Op.Generate },
+        {
+          modelName: 'tokendance/deepseek-v4.1-flash',
+          chatgptWebEnabledModels: ['gpt-5-6-instant'],
+          chatgptWebAccountModels: ['gpt-5-6-instant', 'gpt-6-thinking'],
+        },
+      ),
+    ).toBe('gpt-5-6-instant')
+    expect(chatgpt.resolveModel({ operation: Op.Generate }, {})).toBe('gpt-6-thinking')
+
+    expect(
+      gemini.resolveModel(
+        { operation: Op.Generate },
+        { modelName: 'geminiweb/gemini-4-carbon-high' },
+      ),
+    ).toBe('gemini-4-carbon-high')
+    expect(
+      gemini.resolveModel(
+        { operation: Op.Generate },
+        {
+          modelName: 'chatgptweb/gpt-6-thinking',
+          geminiWebAccountModels: ['gemini-4-hydrogen', 'gemini-4-neon-high'],
+        },
+      ),
+    ).toBe('gemini-4-hydrogen')
+    expect(gemini.resolveModel({ operation: Op.Generate }, {})).toBe(GEMINI_WEB_MODEL)
+
+    // Explicit request modelId always wins, and Append delegates to binding
+    expect(
+      chatgpt.resolveModel(
+        { operation: Op.Generate, modelId: 'gpt-6-instant' },
+        { modelName: 'chatgptweb/gpt-6-pro' },
+      ),
+    ).toBe('gpt-6-instant')
+    expect(
+      chatgpt.resolveModel({ operation: Op.Append }, { modelName: 'chatgptweb/gpt-6-pro' }),
+    ).toBeUndefined()
+  })
+})

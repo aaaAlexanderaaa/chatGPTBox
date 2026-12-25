@@ -12,13 +12,23 @@ import DeleteButton from '../DeleteButton'
 import {
   isUsingChatgptWebEngine,
   isUsingGeminiWebEngine,
-  isUsingGrokWebEngine,
 } from '../../config/engine-selection.mjs'
-import { grokWebConversationUrl } from '../../config/grok-web.mjs'
 import { geminiWebConversationUrl } from '../../config/gemini-web.mjs'
 import { ModelPicker } from './ModelPicker.jsx'
 
 const logo = Browser.runtime.getURL('logo.png')
+
+let guardedFloatingToolbarComponent = null
+
+// Registered by src/browser-assistant/outbound-guard.jsx (content-script-ui bundle)
+// so CardHeader stays in shared.js without statically importing re2js.
+export function registerGuardedFloatingToolbar(Component) {
+  guardedFloatingToolbarComponent = typeof Component === 'function' ? Component : null
+}
+
+export function getRegisteredGuardedFloatingToolbar() {
+  return guardedFloatingToolbarComponent
+}
 
 export function CardHeader({
   config,
@@ -39,6 +49,7 @@ export function CardHeader({
   onClearConversation,
   onStoreToPanel,
   onJumpToBottom,
+  beforeSend,
 }) {
   const { t } = useTranslation()
 
@@ -114,21 +125,6 @@ export function CardHeader({
               <ExternalLink size={16} />
             </a>
           )}
-        {!config.disableWebModeHistory &&
-          session &&
-          session.conversationId &&
-          isUsingGrokWebEngine(session) && (
-            <a
-              title={t('Continue on official website')}
-              href={grokWebConversationUrl(session.conversationId)}
-              target="_blank"
-              rel="nofollow noopener noreferrer"
-              className="gpt-util-icon"
-              style="color: inherit;"
-            >
-              <ExternalLink size={16} />
-            </a>
-          )}
         {isUsingGeminiWebEngine(session) && session.geminiWebTabId && (
           <a
             title={t('Inspect the existing Gemini result on its website')}
@@ -155,13 +151,27 @@ export function CardHeader({
                 toolbarContainer,
                 resolveEffectiveTheme(config, document),
               )
+              const FloatToolbar = guardedFloatingToolbarComponent || FloatingToolbar
+              const fallbackBeforeSend =
+                !guardedFloatingToolbarComponent &&
+                !beforeSend &&
+                config?.outboundRedactionMode &&
+                config.outboundRedactionMode !== 'off'
+                  ? async () => ({
+                      cancel: true,
+                      reason: t('Outbound redaction blocked this message.'),
+                    })
+                  : beforeSend
               render(
-                <FloatingToolbar
+                <FloatToolbar
                   session={session}
                   selection=""
                   container={toolbarContainer}
                   closeable={true}
                   triggered={true}
+                  {...(!guardedFloatingToolbarComponent && fallbackBeforeSend
+                    ? { beforeSend: fallbackBeforeSend }
+                    : {})}
                 />,
                 shadowMount,
               )
@@ -235,4 +245,5 @@ CardHeader.propTypes = {
   onClearConversation: PropTypes.func.isRequired,
   onStoreToPanel: PropTypes.func.isRequired,
   onJumpToBottom: PropTypes.func.isRequired,
+  beforeSend: PropTypes.func,
 }

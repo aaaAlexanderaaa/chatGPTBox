@@ -1,5 +1,4 @@
 import { LEGACY_CHATGPT_WEB_KEY_TO_SLUG } from '../config/chatgpt-web-models.mjs'
-import { GROK_WEB_SLUGS } from '../config/grok-web.mjs'
 import { getSelectionString, parseEngineSelection } from '../config/engine-selection.mjs'
 
 const ALWAYS_CUSTOM_GROUPS = new Set([
@@ -36,7 +35,6 @@ export function modelNameToValue(modelName) {
   const parsed = parseEngineSelection(modelName)
   if (parsed) return parsed.modelId
   if (LEGACY_CHATGPT_WEB_KEY_TO_SLUG[modelName]) return LEGACY_CHATGPT_WEB_KEY_TO_SLUG[modelName]
-  if (GROK_WEB_SLUGS[modelName]) return GROK_WEB_SLUGS[modelName]
   return modelNameToCustomPart(modelName)
 }
 

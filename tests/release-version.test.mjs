@@ -13,11 +13,9 @@ function readJson(relative) {
 describe('frozen release version', () => {
   const pkg = readJson('package.json')
   const chromium = readJson('src/manifest.json')
-  const firefox = readJson('src/manifest.v2.json')
 
-  it('keeps package.json and both manifests on the same version', () => {
+  it('keeps package.json and Chromium manifest on the same version', () => {
     expect(chromium.version).toBe(pkg.version)
-    expect(firefox.version).toBe(pkg.version)
   })
 
   it('documents that version in both README changelogs', () => {

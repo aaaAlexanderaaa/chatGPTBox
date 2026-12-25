@@ -1,4 +1,3 @@
-import { defaults } from 'lodash-es'
 import Browser from 'webextension-polyfill'
 import { isChatgptAccessTokenExpired } from '../utils/chatgpt-auth-token.mjs'
 import { isMobile } from '../utils/is-mobile.mjs'
@@ -32,7 +31,6 @@ import {
 } from './schema.mjs'
 import { isChatgptWebThinkingEffort } from '../services/clients/chatgpt-web/thinking.mjs'
 import { migrateArrayField, normalizeStoredModelSelection } from './migrations.mjs'
-import { getModuleConfigDefaults } from '../modules/index.mjs'
 import {
   PROVIDER_SCHEMA_VERSION,
   coerceStoredEngineSelection,
@@ -181,15 +179,11 @@ export const defaultConfig = {
   geminiWebAccountModels: [],
   geminiWebThinkingLevel: '',
   chatgptWebEnabledModels: [CHATGPT_WEB_DEFAULT_MODEL_SLUG],
-  grokWebEnabledModels: [],
   showLegacyProviderNotice: false,
   // Account-available ChatGPT Web slugs (D-15): written by the background
   // whenever the model catalog refreshes; empty = unknown, pickers filter
   // nothing.
   chatgptWebAccountModels: [],
-  grokWebSignedIn: false,
-  grokWebAccountTier: '',
-  grokWebAccountModels: [],
   // Per-site engine assignment (D-14): site key -> { modelName, apiMode }.
   // An absent/empty entry means "follow the global default engine".
   siteEngineOverrides: {},
@@ -247,10 +241,14 @@ export const defaultConfig = {
     'ask',
   ],
   siteAdapters: [...BUILTIN_SITE_KEYS],
+}
 
-  // Optional engine modules contribute their config keys through the module
-  // seam (D-10: the settings skeleton ships first, domains migrate in).
-  ...getModuleConfigDefaults(),
+function applyDefaults(target, source) {
+  const result = { ...target }
+  for (const [key, value] of Object.entries(source)) {
+    if (result[key] === undefined) result[key] = value
+  }
+  return result
 }
 
 const CONFIG_STORAGE_KEYS = [...Object.keys(defaultConfig), 'customScriptMigrationDone']
@@ -323,7 +321,7 @@ export async function getUserConfig() {
     if (options.customChatGptWebApiUrl === 'https://chat.openai.com')
       options.customChatGptWebApiUrl = 'https://chatgpt.com'
     const storedProviderSchemaVersion = options.providerSchemaVersion
-    const config = defaults(options, defaultConfig)
+    const config = applyDefaults(options, defaultConfig)
     Object.assign(config, nativeChatgptConfig(config))
     const migrationPatch = {}
 
@@ -337,18 +335,14 @@ export async function getUserConfig() {
       config.providerSchemaVersion = PROVIDER_SCHEMA_VERSION
       config.l1Providers = createDefaultL1Providers()
       config.chatgptWebEnabled = true
-      config.grokWebEnabled = false
       config.chatgptWebEnabledModels = [CHATGPT_WEB_DEFAULT_MODEL_SLUG]
-      config.grokWebEnabledModels = []
       config.apiMode = null
       config.siteEngineOverrides = sanitizeSiteEngineOverrides(config.siteEngineOverrides, config)
       Object.assign(migrationPatch, {
         providerSchemaVersion: PROVIDER_SCHEMA_VERSION,
         l1Providers: config.l1Providers,
         chatgptWebEnabled: true,
-        grokWebEnabled: false,
         chatgptWebEnabledModels: config.chatgptWebEnabledModels,
-        grokWebEnabledModels: [],
         apiMode: null,
         siteEngineOverrides: config.siteEngineOverrides,
       })
@@ -367,12 +361,8 @@ export async function getUserConfig() {
       config.siteEngineOverrides = sanitizedSiteOverrides
     }
     config.chatgptWebEnabled = config.chatgptWebEnabled !== false
-    config.grokWebEnabled = config.grokWebEnabled === true
     if (!Array.isArray(config.chatgptWebEnabledModels)) {
       config.chatgptWebEnabledModels = [CHATGPT_WEB_DEFAULT_MODEL_SLUG]
-    }
-    if (!Array.isArray(config.grokWebEnabledModels)) {
-      config.grokWebEnabledModels = []
     }
 
     // Guard against invalid numeric values (e.g. NaN) persisted by user input/imports.
@@ -388,7 +378,6 @@ export async function getUserConfig() {
     // Only treat an explicit boolean `true` as enabled.
     config.debugChatgptWebRequests = config.debugChatgptWebRequests === true
     config.protocolProbeEnabled = config.protocolProbeEnabled !== false
-    config.dshModuleEnabled = config.dshModuleEnabled === true
     config.apiServerEnabled = config.apiServerEnabled === true
     config.apiServerKeepHistory = config.apiServerKeepHistory === true
     if (!['enter', 'mod+enter'].includes(config.sendMessageShortcut)) {
@@ -405,7 +394,7 @@ export async function getUserConfig() {
       typeof config.deepEngineSelection === 'string' ? config.deepEngineSelection.trim() : ''
     config.mutedSites = normalizeDomainList(config.mutedSites)
     config.sitePreferences = normalizeSitePreferences(config.sitePreferences)
-    config.inputDraftGuardEnabled = config.inputDraftGuardEnabled !== false
+    config.inputDraftGuardEnabled = config.inputDraftGuardEnabled === true
     if (
       !config.functionUsageByDomain ||
       typeof config.functionUsageByDomain !== 'object' ||
