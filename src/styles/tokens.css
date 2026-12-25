@@ -1,7 +1,7 @@
 /*
  * ChatGPTBox Design Tokens — Direction A: Daylight Cool Fog + Apple Blue
  * Single authoritative token layer shared across extension pages
- * (Options, Popup, IndependentPanel, ApiServer, PasteReview, DSH).
+ * (Options, Popup, IndependentPanel, ApiServer, PasteReview).
  * Light-first by default; dark mode mirrors layered surfaces with WCAG AA contrast.
  */
 

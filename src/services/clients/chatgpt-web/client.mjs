@@ -1,7 +1,6 @@
 // ChatGPT Web conversation client (SSE / stream-handoff / resume / poll orchestration).
 
 import { fetchSSE } from '../../../utils/fetch-sse.mjs'
-import { isEmpty } from 'lodash-es'
 import {
   DEFAULT_CHATGPT_WEB_CONVERSATION_POLL_INTERVAL_SECONDS,
   DEFAULT_CHATGPT_WEB_CONVERSATION_POLL_TIMEOUT_SECONDS,
@@ -748,7 +747,9 @@ async function runChatgptWebRequest(port, question, session, accessToken, dispat
           }
           const error = await resp.json().catch(() => ({}))
           const failure = new Error(
-            !isEmpty(error) ? JSON.stringify(error) : `${resp.status} ${resp.statusText}`,
+            error && (typeof error !== 'object' || Object.keys(error).length > 0)
+              ? JSON.stringify(error)
+              : `${resp.status} ${resp.statusText}`,
           )
           failure.status = resp.status
           if (resp.status === 401) {

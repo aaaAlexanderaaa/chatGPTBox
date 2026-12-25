@@ -4,7 +4,6 @@
 // content-script.css solely for extension pages (IndependentPanel/popup/options).
 
 import './styles-new.css'
-import { unmountComponentAtNode } from 'react-dom'
 import { render } from 'preact'
 import { attachContentShadowMount, getShadowMountNode } from './shadow-mount.mjs'
 import {
@@ -111,7 +110,6 @@ async function mountComponent(siteName, targetSiteConfig) {
     const mount = getShadowMountNode(e)
     try {
       render(null, mount)
-      unmountComponentAtNode(mount)
     } catch {
       // ignore
     }
@@ -127,7 +125,6 @@ async function mountComponent(siteName, targetSiteConfig) {
     const mount = getShadowMountNode(e)
     try {
       render(null, mount)
-      unmountComponentAtNode(mount)
     } catch {
       // ignore
     }

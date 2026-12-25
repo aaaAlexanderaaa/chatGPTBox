@@ -773,20 +773,6 @@ export function EnginesTab({
             onOpen={() => onOpenEngineTab?.('geminiweb')}
             t={t}
           />
-          <WebEngineRow
-            title={t('Grok Web')}
-            enabled={config.grokWebEnabled === true}
-            onToggle={(value) => toggleWebEngine('grokWebEnabled', value)}
-            onOpen={() => onOpenEngineTab?.('grokweb')}
-            t={t}
-          />
-          <WebEngineRow
-            title={t('DeepSeek Harness')}
-            enabled={config.dshModuleEnabled === true}
-            onToggle={(value) => toggleWebEngine('dshModuleEnabled', value)}
-            onOpen={() => onOpenEngineTab?.('dsh')}
-            t={t}
-          />
         </div>
       </SettingSection>
 

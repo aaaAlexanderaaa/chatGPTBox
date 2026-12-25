@@ -70,27 +70,20 @@ jobs:
       - name: Run test suite
         run: npm test
 
-      - name: Build all four production extension archives
+      - name: Build production Chromium extension archive
         run: npm run build
 
-      - name: Verify archives and frozen manifest versions
+      - name: Verify archive and frozen manifest version
         run: |
-          for archive in \
-            build/chromium.zip \
-            build/firefox.zip \
-            build/chromium-without-katex-and-tiktoken.zip \
-            build/firefox-without-katex-and-tiktoken.zip; do
-            unzip -tq "$archive"
-          done
+          unzip -tq build/chromium.zip
           node --input-type=module -e '
             import { readFileSync } from "node:fs"
             const expected = process.env.VERSION
-            for (const file of ["build/chromium/manifest.json", "build/firefox/manifest.json"]) {
-              const actual = JSON.parse(readFileSync(file, "utf8")).version
-              if (actual !== expected) {
-                console.error(`${file} is ${actual}, expected ${expected}`)
-                process.exit(1)
-              }
+            const file = "build/chromium/manifest.json"
+            const actual = JSON.parse(readFileSync(file, "utf8")).version
+            if (actual !== expected) {
+              console.error(`${file} is ${actual}, expected ${expected}`)
+              process.exit(1)
             }
             console.log(`verified built manifest version ${expected}`)
           '
@@ -116,7 +109,6 @@ jobs:
           git add package.json \
             package-lock.json \
             src/manifest.json \
-            src/manifest.v2.json \
             README.md \
             README_CN.md
           git commit -m "chore: release v$VERSION"
@@ -125,8 +117,5 @@ jobs:
           git push origin HEAD:master && git push origin "v$VERSION"
           gh release create "v$VERSION" \
             build/chromium.zip \
-            build/firefox.zip \
-            build/chromium-without-katex-and-tiktoken.zip \
-            build/firefox-without-katex-and-tiktoken.zip \
             --title "v$VERSION" \
             --notes-file /tmp/release-notes.md

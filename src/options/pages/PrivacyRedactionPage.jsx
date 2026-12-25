@@ -11,8 +11,8 @@ import {
   FlaskConical,
   Plus,
   Search,
-  Sparkles,
   Trash2,
+  Wand2,
 } from 'lucide-react'
 import { RuntimeMessage } from '../../protocol/messages.mjs'
 import {
@@ -1143,7 +1143,7 @@ export function PrivacyRedactionPage({
                   {promptCopied ? (
                     <Check className="w-3.5 h-3.5" />
                   ) : (
-                    <Sparkles className="w-3.5 h-3.5" />
+                    <Wand2 className="w-3.5 h-3.5" />
                   )}
                   {promptCopied ? t('Prompt copied') : t('Copy AI Rule Prompt')}
                 </button>

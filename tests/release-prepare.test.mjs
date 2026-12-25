@@ -38,7 +38,7 @@ function lockfileText(rootVersion, pkgVersion = rootVersion) {
 
 async function createFixture({
   version = '4.3.5',
-  manifestV2Version = version,
+  manifestVersion = version,
   lockRootVersion = version,
   lockPkgVersion = version,
   enUnreleased = '- English release note\n',
@@ -53,13 +53,8 @@ async function createFixture({
   )
   await writeFile(
     path.join(repo, 'src/manifest.json'),
-    `${JSON.stringify({ manifest_version: 3, name: 'ChatGPTBox', version }, null, 2)}\n`,
-    'utf8',
-  )
-  await writeFile(
-    path.join(repo, 'src/manifest.v2.json'),
     `${JSON.stringify(
-      { manifest_version: 2, name: 'ChatGPTBox', version: manifestV2Version },
+      { manifest_version: 3, name: 'ChatGPTBox', version: manifestVersion },
       null,
       2,
     )}\n`,
@@ -111,7 +106,7 @@ describe('release-prepare script', () => {
 
       const applied = await runPrepare(repo)
       expect(applied.ok).toBe(true)
-      expect(applied.updatedCount).toBe(6)
+      expect(applied.updatedCount).toBe(5)
 
       for (const relativePath of versionedManifestRelativePaths) {
         expect(JSON.parse(await readFile(path.join(repo, relativePath), 'utf8')).version).toBe(
@@ -158,11 +153,11 @@ describe('release-prepare script', () => {
       await rm(repo, { recursive: true, force: true })
     }
 
-    const driftRepo = await createFixture({ manifestV2Version: '4.3.4', lockPkgVersion: '4.3.4' })
+    const driftRepo = await createFixture({ manifestVersion: '4.3.4', lockPkgVersion: '4.3.4' })
     try {
       const result = await runPrepare(driftRepo, { checkOnly: true })
       expect(result.ok).toBe(false)
-      expect(result.stderr).toContain('manifest.v2.json')
+      expect(result.stderr).toContain('manifest.json')
       expect(result.stderr).toContain('package-lock.json')
     } finally {
       await rm(driftRepo, { recursive: true, force: true })

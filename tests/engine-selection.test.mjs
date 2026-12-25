@@ -4,7 +4,6 @@ import {
   coerceStoredEngineSelection,
   createDefaultL1Providers,
   enabledChatgptWebSelections,
-  enabledGrokWebSelections,
   fallbackEngineSelection,
   firstEnabledSelection,
   formatEngineSelection,
@@ -51,8 +50,7 @@ describe('engine selection', () => {
         },
       ],
       chatgptWebEnabled: false,
-      grokWebEnabled: false,
-      dshModuleEnabled: false,
+      geminiWebEnabled: false,
     }
     expect(listEnabledEngineSelections(config)).toEqual([])
   })
@@ -74,8 +72,7 @@ describe('engine selection', () => {
       firstEnabledSelection({
         l1Providers: [],
         chatgptWebEnabled: false,
-        grokWebEnabled: false,
-        dshModuleEnabled: false,
+        geminiWebEnabled: false,
       }),
     ).toBe('')
   })
@@ -95,16 +92,6 @@ describe('engine selection', () => {
         l1Providers: createDefaultL1Providers(),
       }),
     ).toBe('tokendance/deepseek-v4.1-flash')
-  })
-
-  it('omits Grok picker rows when the enabled-model list is empty', () => {
-    expect(
-      enabledGrokWebSelections({
-        grokWebEnabled: true,
-        grokWebAccountModels: ['grok-chat-fast', 'grok-chat-expert'],
-        grokWebEnabledModels: [],
-      }),
-    ).toEqual([])
   })
 
   it('omits ChatGPT Web picker rows when the enabled-model list is empty', () => {
@@ -129,8 +116,7 @@ describe('engine selection', () => {
       ],
       chatgptWebEnabled: false,
       chatgptWebEnabledModels: ['gpt-5-6-thinking'],
-      grokWebEnabled: false,
-      dshModuleEnabled: false,
+      geminiWebEnabled: false,
     }
     expect(fallbackEngineSelection(config)).toBe('')
     expect(coerceStoredEngineSelection('', config)).toBe('')

@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next'
 import { ShieldAlert } from 'lucide-react'
 import FloatingToolbar from '../components/FloatingToolbar'
 import DecisionCard from '../components/DecisionCard'
+import { registerGuardedFloatingToolbar } from '../components/ConversationCard/CardHeader.jsx'
 import { getUserConfig } from '../config/storage.mjs'
 import { getSelectionString } from '../config/engine-selection.mjs'
 import { evaluateOutboundRedaction } from '../services/outbound-redaction.mjs'
@@ -229,6 +230,8 @@ export function GuardedFloatingToolbar(props) {
   })
   return <FloatingToolbar {...props} beforeSend={beforeSend} topBanner={banner} />
 }
+
+registerGuardedFloatingToolbar(GuardedFloatingToolbar)
 
 export function GuardedDecisionCard(props) {
   const { beforeSend, banner } = useOutboundRedactionGuard({

@@ -28,22 +28,6 @@ export const ENGINE_PAGES = [
     enabled: (config) => config.geminiWebEnabled === true,
     enableHint: 'Gemini Web is currently off.',
   },
-  {
-    id: 'grokweb',
-    label: 'Grok Web',
-    description: 'Signed-in grok.com account probe and enabled models',
-    configKey: 'grokWebEnabled',
-    enabled: (config) => config.grokWebEnabled === true,
-    enableHint: 'Grok Web is currently off.',
-  },
-  {
-    id: 'dsh',
-    label: 'DeepSeek Harness',
-    description: 'Local DeepSeek Harness bridge connection',
-    configKey: 'dshModuleEnabled',
-    enabled: (config) => config.dshModuleEnabled === true,
-    enableHint: 'DeepSeek Harness is currently off.',
-  },
 ]
 
 export const SETTINGS_NAV_GROUPS = [
@@ -198,8 +182,6 @@ export const SETTINGS_SEARCH_ITEMS = [
   { id: 'chatgpt-polling', page: 'chatgptweb', sectionId: 'chatgpt-polling', label: 'ChatGPT Web Polling & Custom Endpoint', keywords: 'poll interval timeout custom url path', configKey: 'chatgptWebConversationPollTimeoutSeconds' },
   { id: 'gemini-thinking', page: 'geminiweb', label: 'Gemini Web Default Thinking Level', keywords: 'gemini thinking low medium high', configKey: 'geminiWebThinkingLevel' },
   { id: 'gemini-tabs', page: 'geminiweb', sectionId: 'gemini-maintenance', label: 'Gemini Interrupted Requests & Tabs', keywords: 'gemini hold slots close idle tabs' },
-  { id: 'grok-probe', page: 'grokweb', label: 'Grok Web Account & Models', keywords: 'grok refresh probe tier catalog', configKey: 'grokWebEnabledModels' },
-  { id: 'dsh-settings', page: 'dsh', label: 'DeepSeek Harness', keywords: 'deepseek dsh harness local agent', configKey: 'dshModuleEnabled' },
 
   // Privacy & Redaction
   { id: 'paste-check', page: 'privacy', label: 'Local paste redaction', keywords: 'privacy redaction clipboard chatgpt projects', configKey: 'chatgptNativePasteEnabled' },

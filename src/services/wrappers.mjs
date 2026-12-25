@@ -95,9 +95,6 @@ function isPortLifecycleMessage(message) {
   if (!message || typeof message !== 'object') return false
   return (
     Object.prototype.hasOwnProperty.call(message, 'session') ||
-    Object.prototype.hasOwnProperty.call(message, 'dshSessionId') ||
-    Object.prototype.hasOwnProperty.call(message, 'dshStatus') ||
-    Object.prototype.hasOwnProperty.call(message, 'dshDecision') ||
     Object.prototype.hasOwnProperty.call(message, 'answer') ||
     Object.prototype.hasOwnProperty.call(message, 'finalContent') ||
     Object.prototype.hasOwnProperty.call(message, 'outcome') ||
@@ -206,7 +203,6 @@ function createProviderAdmissionPort(port, initialSession) {
       if (prop !== 'postMessage') return Reflect.get(target, prop, receiver)
       return (message) => {
         if (message.session && !message.error) session = { ...session, ...message.session }
-        if (message.dshSessionId) session = { ...session, dshSessionId: message.dshSessionId }
         if (message.started === true) admitted = true
         else if (!admitted && isProviderAdmissionMessage(message)) {
           admitted = true
@@ -279,8 +275,8 @@ export function createPendingProxyCancellation(uiPort) {
 export function registerPortListener(executor) {
   Browser.runtime.onConnect.addListener((port) => {
     // Positive whitelist: accept only explicit conversation chat ports (and
-    // unnamed legacy/test ports). Named service ports (dsh-gateway,
-    // api-bridge-proxy, paste-review, proxy-response:*) are excluded.
+    // unnamed legacy/test ports). Named service ports (api-bridge-proxy,
+    // paste-review, proxy-response:*, assistant-task-stream) are excluded.
     if (port.name && port.name !== CONVERSATION_CHAT_PORT) return
     console.debug('connected')
     const runGuard = createPortRunGuard(port)

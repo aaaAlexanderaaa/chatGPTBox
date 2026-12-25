@@ -92,9 +92,6 @@ export const RuntimeMessage = {
   CancelNativePasteReview: 'CANCEL_NATIVE_PASTE_REVIEW',
   OpenApiServer: 'OPEN_API_SERVER',
   OpenSidePanel: 'OPEN_SIDE_PANEL',
-  DshModuleDiagnose: 'DSH_MODULE_DIAGNOSE',
-  DshModuleRespond: 'DSH_MODULE_RESPOND',
-  DshModuleWorkspaces: 'DSH_MODULE_WORKSPACES',
   ActivateUrl: 'ACTIVATE_URL',
   PinTab: 'PIN_TAB',
 
@@ -103,10 +100,6 @@ export const RuntimeMessage = {
   ChatgptProxyRequest: 'CHATGPT_PROXY_REQUEST',
   ChatgptProxyControlRequest: 'CHATGPT_PROXY_CONTROL_REQUEST',
   ChatgptWebPageIntegrity: 'CHATGPT_WEB_PAGE_INTEGRITY',
-
-  // Grok proxy tab request relay (background -> content-script)
-  GrokProxyRequest: 'GROK_PROXY_REQUEST',
-  GrokProxyControlRequest: 'GROK_PROXY_CONTROL_REQUEST',
 
   // ChatGPT Web conversation cache APIs (UI -> background)
   ChatgptWebListConversations: 'CHATGPT_WEB_LIST_CONVERSATIONS',
@@ -128,19 +121,12 @@ export const RuntimeMessage = {
   ChatgptWebListModels: 'CHATGPT_WEB_LIST_MODELS',
   ChatgptWebListProjects: 'CHATGPT_WEB_LIST_PROJECTS',
   ChatgptWebUploadImages: 'CHATGPT_WEB_UPLOAD_IMAGES',
-  GrokWebListModels: 'GROK_WEB_LIST_MODELS',
-  GrokWebProbe: 'GROK_WEB_PROBE',
   GeminiWebInspect: 'GEMINI_WEB_INSPECT',
   GeminiWebOpen: 'GEMINI_WEB_OPEN',
   GeminiWebReview: 'GEMINI_WEB_REVIEW',
   GeminiWebRebindAccount: 'GEMINI_WEB_REBIND_ACCOUNT',
   GeminiWebCloseIdleTabs: 'GEMINI_WEB_CLOSE_IDLE_TABS',
   GeminiWebListModels: 'GEMINI_WEB_LIST_MODELS',
-  GrokWebListConversations: 'GROK_WEB_LIST_CONVERSATIONS',
-  GrokWebGetConversation: 'GROK_WEB_GET_CONVERSATION',
-  GrokWebRefreshConversation: 'GROK_WEB_REFRESH_CONVERSATION',
-  GrokWebCreateConversation: 'GROK_WEB_CREATE_CONVERSATION',
-  GrokWebSendConversationMessage: 'GROK_WEB_SEND_CONVERSATION_MESSAGE',
 
   // API bridge diagnose (ApiServer page -> background)
   ApiBridgeDiagnose: 'API_BRIDGE_DIAGNOSE',
@@ -185,28 +171,6 @@ export const ChatgptProxyControlAction = {
 
 export const CHATGPT_PROXY_CONTROL_ACTIONS = Object.freeze(
   new Set(Object.values(ChatgptProxyControlAction)),
-)
-
-// ---------------------------------------------------------------------------
-// grok-web proxy control `action` values (data.action, NOT a message.type)
-// ---------------------------------------------------------------------------
-
-/**
- * Action values carried inside a `GROK_PROXY_CONTROL_REQUEST` message's
- * `data.action` field. These are dispatched by the content script running on
- * grok.com. Kept lowercase as an on-wire protocol value.
- */
-export const GrokProxyControlAction = {
-  ListConversations: 'grok_web_list_conversations',
-  GetConversation: 'grok_web_get_conversation',
-  RefreshConversation: 'grok_web_refresh_conversation',
-  CreateConversation: 'grok_web_create_conversation',
-  SendConversationMessage: 'grok_web_send_conversation_message',
-  ListModels: 'grok_web_list_models',
-}
-
-export const GROK_PROXY_CONTROL_ACTIONS = Object.freeze(
-  new Set(Object.values(GrokProxyControlAction)),
 )
 
 // A local config read only; it never opens or probes the Gemini website.

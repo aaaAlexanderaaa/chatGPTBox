@@ -47,14 +47,12 @@ describe('production bundle sharing invariants', () => {
   })
 
   it('keeps <all_urls> static content_scripts on the lightweight shell without shared JS or CSS', () => {
-    for (const relative of ['src/manifest.json', 'src/manifest.v2.json']) {
-      const manifest = JSON.parse(read(relative))
-      const allUrlsEntry = manifest.content_scripts.find((entry) =>
-        entry.js.includes('content-script.js'),
-      )
-      expect(allUrlsEntry?.js).toEqual(['content-script.js'])
-      expect(allUrlsEntry?.css).toBeUndefined()
-    }
+    const manifest = JSON.parse(read('src/manifest.json'))
+    const allUrlsEntry = manifest.content_scripts.find((entry) =>
+      entry.js.includes('content-script.js'),
+    )
+    expect(allUrlsEntry?.js).toEqual(['content-script.js'])
+    expect(allUrlsEntry?.css).toBeUndefined()
     const buildSrc = read('build.mjs')
     expect(buildSrc).toMatch(/'content-script':\s*\{[^}]*shell\.mjs[^}]*chunkLoading:\s*false/s)
     expect(buildSrc).toMatch(/'content-script-ui':\s*\{[^}]*dependOn:\s*'shared'/s)
@@ -83,13 +81,9 @@ describe('production bundle sharing invariants', () => {
   })
 
   it('keeps native paste opt-in dynamically registered and never injects or registers model-lock early URL script', () => {
-    for (const file of ['src/manifest.json', 'src/manifest.v2.json']) {
-      const scripts = JSON.parse(read(file)).content_scripts
-      expect(scripts.some((entry) => entry.js.includes('native-chatgpt-early.js'))).toBe(false)
-      expect(scripts.some((entry) => entry.js.includes('native-chatgpt-model-early.js'))).toBe(
-        false,
-      )
-    }
+    const scripts = JSON.parse(read('src/manifest.json')).content_scripts
+    expect(scripts.some((entry) => entry.js.includes('native-chatgpt-early.js'))).toBe(false)
+    expect(scripts.some((entry) => entry.js.includes('native-chatgpt-model-early.js'))).toBe(false)
     const activation = read('src/background/native-paste-activation.mjs')
     expect(activation).toContain("runAt: 'document_start'")
     expect(activation).toContain("js: ['native-chatgpt-early.js']")
@@ -101,17 +95,12 @@ describe('production bundle sharing invariants', () => {
     expect(read('build.mjs')).not.toContain('native-chatgpt-model-early')
   })
 
-  it('does not statically inject chatgpt-proxy.js into ordinary chatgpt.com tabs and scopes grok-proxy to grok.com', () => {
-    for (const relative of ['src/manifest.json', 'src/manifest.v2.json']) {
-      const manifest = JSON.parse(read(relative))
-      const chatgptEntry = manifest.content_scripts.find((entry) =>
-        entry.js.includes('chatgpt-proxy.js'),
-      )
-      const grokEntry = manifest.content_scripts.find((entry) => entry.js.includes('grok-proxy.js'))
-      expect(chatgptEntry).toBeUndefined()
-      expect(grokEntry?.matches).toEqual(['https://grok.com/*'])
-      expect(grokEntry?.js).toEqual(['grok-proxy.js'])
-    }
+  it('does not statically inject chatgpt-proxy.js into ordinary chatgpt.com tabs', () => {
+    const manifest = JSON.parse(read('src/manifest.json'))
+    const chatgptEntry = manifest.content_scripts.find((entry) =>
+      entry.js.includes('chatgpt-proxy.js'),
+    )
+    expect(chatgptEntry).toBeUndefined()
     expect(read('src/background/chatgpt-proxy-service.mjs')).toContain(
       'registerChatgptProxyTabWatcher',
     )
@@ -122,12 +111,8 @@ describe('production bundle sharing invariants', () => {
     expect(read('src/background/chatgpt-proxy-service.mjs')).toMatch(
       /files:\s*\[['"]chatgpt-proxy\.js['"]\]/,
     )
-    expect(read('src/background/grok-proxy-service.mjs')).toMatch(
-      /files:\s*\[['"]grok-proxy\.js['"]\]/,
-    )
     const buildSrc = read('build.mjs')
     expect(buildSrc).toMatch(/'chatgpt-proxy':\s*\{[^}]*chunkLoading:\s*false/s)
-    expect(buildSrc).toMatch(/'grok-proxy':\s*\{[^}]*chunkLoading:\s*false/s)
     expect(buildSrc).toContain('protocol-probe\\/collect\\.mjs')
   })
 

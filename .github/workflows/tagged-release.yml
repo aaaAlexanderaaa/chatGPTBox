@@ -32,7 +32,7 @@ jobs:
           node --input-type=module -e '
             import { readFileSync } from "node:fs"
             const expected = process.env.VERSION
-            const files = ["package.json", "src/manifest.json", "src/manifest.v2.json"]
+            const files = ["package.json", "src/manifest.json"]
             for (const file of files) {
               const actual = JSON.parse(readFileSync(file, "utf8")).version
               if (actual !== expected) {
@@ -63,7 +63,4 @@ jobs:
       - run: |
           gh release create ${{ env.RELEASE_TAG }} -d -F /tmp/release-notes.md -t ${{ env.RELEASE_TAG }}
           gh release upload ${{ env.RELEASE_TAG }} build/chromium.zip
-          gh release upload ${{ env.RELEASE_TAG }} build/firefox.zip
-          gh release upload ${{ env.RELEASE_TAG }} build/chromium-without-katex-and-tiktoken.zip
-          gh release upload ${{ env.RELEASE_TAG }} build/firefox-without-katex-and-tiktoken.zip
           gh release edit ${{ env.RELEASE_TAG }} --draft=false

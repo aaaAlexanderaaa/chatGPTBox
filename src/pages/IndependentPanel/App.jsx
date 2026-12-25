@@ -10,7 +10,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import '../../styles/globals.css'
 import './styles-new.css'
 import { useConfig } from '../../hooks/use-config.mjs'
-import { isUsingDshEngine } from '../../config/engine-selection.mjs'
 import { setUserConfig } from '../../config/storage.mjs'
 import { useTranslation } from 'react-i18next'
 import ConfirmButton from '../../components/ConfirmButton'
@@ -111,7 +110,7 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
     if (!nextId || nextId === currentSession?.sessionId) return true
     if (currentStop.current) {
       try {
-        if (!isUsingDshEngine(currentSession)) currentStop.current()
+        currentStop.current()
       } catch (e) {
         /* empty */
       }

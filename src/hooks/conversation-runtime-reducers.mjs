@@ -6,8 +6,15 @@
 // into them; they hold no React state and produce no side effects beyond the
 // values they return.
 
-import { findLastIndex } from 'lodash-es'
 import { ConversationItemData } from '../components/ConversationCard/conversation-item.mjs'
+
+function findLastIndex(array, predicate) {
+  if (!Array.isArray(array)) return -1
+  for (let i = array.length - 1; i >= 0; i--) {
+    if (predicate(array[i], i, array)) return i
+  }
+  return -1
+}
 
 // Map a raw upstream error code/string to the localized HTML the user sees.
 export function formatErrorMessage(error, t) {

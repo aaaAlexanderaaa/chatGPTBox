@@ -50,7 +50,6 @@ import {
 } from './chatgpt-proxy-service.mjs'
 import { sidePanelPaths, whitelistSidePanelPath } from './sidepanel-path.mjs'
 import { geminiWebService } from './gemini-web-service.mjs'
-import { triggerManualGrokProbe } from './grok-probe-service.mjs'
 import { runProtocolProbeOnOpenTabs } from './protocol-probe-service.mjs'
 import { getChatgptWebPageIntegrityForSender } from './chatgpt-page-integrity.mjs'
 import {
@@ -69,7 +68,51 @@ import {
   isExtensionPageSender,
   requireExtensionPageSender,
 } from './sender-trust.mjs'
-import { handleDshModuleMessage } from '../modules/background-services.mjs'
+
+function validateNavigableUrl(rawUrl, sender) {
+  if (!isExtensionSender(sender)) {
+    throw new Error('Navigation requires an extension sender')
+  }
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
+    throw new Error('A valid URL is required')
+  }
+  let parsed
+  try {
+    parsed = new URL(rawUrl.trim())
+  } catch {
+    throw new Error('Invalid navigation URL')
+  }
+  if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+    return parsed.toString()
+  }
+  if (isExtensionPageSender(sender)) {
+    let ownOrigin = ''
+    try {
+      ownOrigin = new URL(Browser.runtime.getURL('/')).origin
+    } catch {
+      ownOrigin = ''
+    }
+    if (ownOrigin && parsed.origin === ownOrigin) {
+      return parsed.toString()
+    }
+  }
+  throw new Error('Opening non-HTTP URLs requires an extension page')
+}
+
+function isChatgptJumpBackSender(sender) {
+  const raw = sender?.url || sender?.tab?.url || ''
+  if (!raw) return false
+  try {
+    const parsed = new URL(raw)
+    return (
+      parsed.protocol === 'https:' &&
+      parsed.hostname === 'chatgpt.com' &&
+      parsed.searchParams.has('chatgptbox_notification')
+    )
+  } catch {
+    return false
+  }
+}
 
 export function createMessageRouter({
   assistantTaskService = null,
@@ -102,6 +145,30 @@ export function createMessageRouter({
       message: error.message,
     }))
   }
+  const assertTaskAccess = async (sender, taskId, actionLabel) => {
+    if (!isExtensionSender(sender)) {
+      throw new Error(`${actionLabel} requires an extension sender`)
+    }
+    if (isExtensionPageSender(sender)) return
+    if (!taskId) {
+      throw new Error(`${actionLabel} requires an extension page`)
+    }
+    const senderTabId = sender?.tab?.id
+    if (!Number.isInteger(senderTabId)) {
+      throw new Error(`${actionLabel} requires an extension page or owning tab`)
+    }
+    let task = null
+    if (typeof assistantTaskService?.store?.get === 'function') {
+      task = await assistantTaskService.store.get(taskId)
+    } else if (typeof assistantTaskService?.listTasks === 'function') {
+      const tasks = await assistantTaskService.listTasks()
+      task = Array.isArray(tasks) ? tasks.find((item) => item?.taskId === taskId) || null : null
+    }
+    if (!task || task.tabId !== senderTabId) {
+      throw new Error(`${actionLabel} requires an extension page or the owning tab`)
+    }
+  }
+
   const routedHandlers = {
     [RuntimeMessage.EngineRequest]: (message, sender) =>
       engineRequestReply(message.data || {}, sender),
@@ -171,9 +238,10 @@ export function createMessageRouter({
       return assistantTaskService.startTask(message.data || {}, sender)
     },
     [RuntimeMessage.AssistantTaskCancel]: async (message, sender) => {
-      if (!isExtensionSender(sender)) throw new Error('Assistant task cancel requires extension sender')
+      const taskId = message.data?.taskId
+      await assertTaskAccess(sender, taskId, 'Assistant task cancel')
       if (!assistantTaskService) return { ok: false }
-      return assistantTaskService.cancelTask(message.data?.taskId)
+      return assistantTaskService.cancelTask(taskId)
     },
     [RuntimeMessage.AssistantTaskDelete]: async (message, sender) => {
       requireExtensionPageSender(sender, 'Assistant task delete requires an extension page')
@@ -181,14 +249,23 @@ export function createMessageRouter({
       return assistantTaskService.deleteTask(message.data?.taskId)
     },
     [RuntimeMessage.AssistantTaskMarkRead]: async (message, sender) => {
-      if (!isExtensionSender(sender)) throw new Error('Assistant task mark read requires extension sender')
+      const taskId = message.data?.taskId || null
+      if (!taskId) {
+        requireExtensionPageSender(
+          sender,
+          'Marking all assistant tasks read requires an extension page',
+        )
+      } else {
+        await assertTaskAccess(sender, taskId, 'Assistant task mark read')
+      }
       if (!assistantTaskService) return []
-      return assistantTaskService.markRead(message.data?.taskId || null)
+      return assistantTaskService.markRead(taskId)
     },
     [RuntimeMessage.AssistantTaskHandoff]: async (message, sender) => {
-      if (!isExtensionSender(sender)) throw new Error('Assistant task handoff requires extension sender')
+      const taskId = message.data?.taskId
+      await assertTaskAccess(sender, taskId, 'Assistant task handoff')
       if (!assistantTaskService) throw new Error('Assistant task service unavailable')
-      const result = await assistantTaskService.handoffTaskToSession(message.data?.taskId)
+      const result = await assistantTaskService.handoffTaskToSession(taskId)
       if (message.data?.openSidePanel) {
         const targetPath = `IndependentPanel.html?from=store&sessionId=${encodeURIComponent(
           result.sessionId,
@@ -200,9 +277,10 @@ export function createMessageRouter({
         let opened = false
         // eslint-disable-next-line no-undef
         if (typeof chrome !== 'undefined' && chrome.sidePanel) {
-          let tabId = message.data?.tabId || sender?.tab?.id
-          let windowId = message.data?.windowId || sender?.tab?.windowId
-          if (!tabId) {
+          const allowExplicitTab = isExtensionPageSender(sender)
+          let tabId = (allowExplicitTab ? message.data?.tabId : null) || sender?.tab?.id
+          let windowId = (allowExplicitTab ? message.data?.windowId : null) || sender?.tab?.windowId
+          if (!tabId && allowExplicitTab) {
             const [activeTab] = await Browser.tabs.query({ active: true, currentWindow: true })
             tabId = activeTab?.id
             windowId = windowId || activeTab?.windowId
@@ -254,11 +332,12 @@ export function createMessageRouter({
     [RuntimeMessage.ChatgptWebPageIntegrity]: (message, sender) =>
       getChatgptWebPageIntegrityForSender(sender, message.data?.binding),
     [RuntimeMessage.NewUrl]: async (message, sender) => {
+      const safeUrl = validateNavigableUrl(message.data?.url, sender)
       await Browser.tabs.create({
-        url: message.data.url,
-        pinned: message.data.pinned,
+        url: safeUrl,
+        pinned: isExtensionPageSender(sender) ? Boolean(message.data?.pinned) : false,
       })
-      if (message.data.jumpBack) {
+      if (message.data?.jumpBack && Number.isInteger(sender?.tab?.id)) {
         await setUserConfig({
           notificationJumpBackTabId: sender.tab.id,
         })
@@ -270,11 +349,30 @@ export function createMessageRouter({
         chatgptTabId: sender.tab.id,
       })
     },
-    [RuntimeMessage.ActivateUrl]: async (message) => {
-      await Browser.tabs.update(message.data.tabId, { active: true })
+    [RuntimeMessage.ActivateUrl]: async (message, sender) => {
+      if (!isExtensionSender(sender)) {
+        throw new Error('Activating tabs requires an extension sender')
+      }
+      const tabId = message.data?.tabId
+      if (!Number.isInteger(tabId) || tabId <= 0) {
+        throw new Error('A valid tabId is required')
+      }
+      if (!isExtensionPageSender(sender)) {
+        const cfg = await getUserConfig()
+        if (
+          !isChatgptJumpBackSender(sender) ||
+          !cfg.notificationJumpBackTabId ||
+          cfg.notificationJumpBackTabId !== tabId
+        ) {
+          throw new Error('Activating tabs requires an extension page')
+        }
+        await setUserConfig({ notificationJumpBackTabId: 0 })
+      }
+      await Browser.tabs.update(tabId, { active: true })
     },
-    [RuntimeMessage.OpenUrl]: async (message) => {
-      openUrl(message.data.url)
+    [RuntimeMessage.OpenUrl]: async (message, sender) => {
+      const safeUrl = validateNavigableUrl(message.data?.url, sender)
+      openUrl(safeUrl)
     },
     [RuntimeMessage.OpenChatWindow]: async () => {
       const config = await getUserConfig()
@@ -324,16 +422,11 @@ export function createMessageRouter({
       }
     },
     [RuntimeMessage.OpenSidePanel]: async (message, sender) => {
-      const requestedPath = message?.data?.path
-      // Surfaces may ask for a specific panel page (e.g. the dsh cockpit
-      // narrow layout); whitelist extension pages so this can never be
-      // pointed outside the extension.
-      const path = whitelistSidePanelPath(requestedPath)
+      const path = whitelistSidePanelPath(message?.data?.path)
       let opened = false
       // eslint-disable-next-line no-undef
       if (typeof chrome !== 'undefined' && chrome.sidePanel) {
-        // Extension pages (e.g. the dsh cockpit) have no sender.tab — fall
-        // back to the tab the user is currently looking at.
+        // Extension pages have no sender.tab — fall back to the active tab.
         let tabId = message?.data?.tabId || sender?.tab?.id
         let windowId = message?.data?.windowId || sender?.tab?.windowId
         if (!tabId) {
@@ -443,14 +536,6 @@ export function createMessageRouter({
       requireExtensionPageSender(sender, 'Protocol checks require an extension page')
       return runProtocolProbeOnOpenTabs({ trigger: 'manual' })
     },
-    [RuntimeMessage.GrokWebProbe]: (_message, sender) => {
-      requireExtensionPageSender(sender, 'Grok account refresh requires an extension page')
-      return triggerManualGrokProbe()
-    },
-    [RuntimeMessage.DshModuleDiagnose]: (message, sender) => handleDshModuleMessage(message, sender),
-    [RuntimeMessage.DshModuleWorkspaces]: (message, sender) =>
-      handleDshModuleMessage(message, sender),
-    [RuntimeMessage.DshModuleRespond]: (message, sender) => handleDshModuleMessage(message, sender),
   }
 
   return (message, sender) => {

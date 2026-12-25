@@ -39,15 +39,6 @@
   "side_panel": {
     "default_path": "IndependentPanel.html"
   },
-  "declarative_net_request": {
-    "rule_resources": [
-      {
-        "id": "ruleset",
-        "enabled": true,
-        "path": "rules.json"
-      }
-    ]
-  },
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'; connect-src 'self' http: https: ws: wss:"
   },
@@ -76,26 +67,18 @@
       "css": [
         "native-chatgpt-ui.css"
       ]
-    },
-    {
-      "matches": [
-        "https://grok.com/*"
-      ],
-      "js": [
-        "grok-proxy.js"
-      ]
     }
   ],
   "web_accessible_resources": [
     {
       "resources": [
         "logo.png",
-        "locales/*.json",
         "katex-fonts.css"
       ],
       "matches": [
         "<all_urls>"
-      ]
+      ],
+      "use_dynamic_url": true
     }
   ],
   "commands": {

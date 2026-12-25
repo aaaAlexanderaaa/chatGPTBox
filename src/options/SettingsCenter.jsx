@@ -20,9 +20,7 @@ import { GeneralTab } from '../popup/components/GeneralTab.jsx'
 import { AppearanceTab } from '../popup/components/AppearanceTab.jsx'
 import { EnginesTab } from '../popup/components/EnginesTab.jsx'
 import { ChatgptWebTab } from '../popup/components/ChatgptWebTab.jsx'
-import { GrokWebTab } from '../popup/components/GrokWebTab.jsx'
 import { GeminiWebTab } from '../popup/components/GeminiWebTab.jsx'
-import { DshEngineTab } from '../popup/components/DshEngineTab.jsx'
 import { ToolsTab } from '../popup/components/ToolsTab.jsx'
 import { FeaturesTab } from '../popup/components/FeaturesTab.jsx'
 import { PrivacyRedactionPage } from './pages/PrivacyRedactionPage.jsx'
@@ -483,18 +481,6 @@ function SettingsCenter() {
                 expandedSection={expandedSection}
                 openNonce={openNonce}
               />
-            </div>
-          )}
-
-          {activePage === 'grokweb' && (
-            <div className="settings-card">
-              <GrokWebTab config={config} updateConfig={updateConfig} />
-            </div>
-          )}
-
-          {activePage === 'dsh' && (
-            <div className="settings-card">
-              <DshEngineTab config={config} updateConfig={updateConfig} />
             </div>
           )}
 
