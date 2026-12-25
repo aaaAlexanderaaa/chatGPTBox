@@ -62,16 +62,13 @@ export function createGatewayCompletionHandlers({
       body = JSON.parse(await readBody(req))
     } catch (error) {
       if (error?.statusCode === 413 || error?.status === 413) {
-        res.writeHead(413, { 'Content-Type': 'application/json' })
-        res.end(
-          JSON.stringify({
-            error: {
-              message: error.message || 'Request body too large',
-              type: 'invalid_request_error',
-              dispatched: false,
-            },
-          }),
-        )
+        sendJson(res, 413, {
+          error: {
+            message: error.message || 'Request body too large',
+            type: 'invalid_request_error',
+            dispatched: false,
+          },
+        })
         return
       }
       res.writeHead(400, { 'Content-Type': 'application/json' })

@@ -292,7 +292,7 @@ export async function generateAnswersWithChatgptApiCompat(
       return
     } catch (error) {
       if (error.partialAnswer)
-        port.postMessage({ answer: error.partialAnswer, outcome: 'incomplete', done: true })
+        port.postMessage({ answer: error.partialAnswer, done: false, session: null })
       throw error
     } finally {
       cleanupPortListeners()

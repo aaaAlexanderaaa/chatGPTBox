@@ -22,6 +22,7 @@ import {
 import { generateAnswersWithClaudeApi } from '../src/services/apis/claude-api.mjs'
 import { generateAnswersWithOllamaApi } from '../src/services/apis/ollama-api.mjs'
 import { generateAnswersWithCustomApi } from '../src/services/apis/custom-api.mjs'
+import { extractCustomApiChunkText } from '../src/services/apis/custom-api-utils.mjs'
 import { createAssistantTaskStore } from '../src/services/assistant-tasks.mjs'
 import { createAssistantTaskService } from '../src/background/assistant-task-service.mjs'
 import { ASSISTANT_TASK_PORT } from '../src/protocol/messages.mjs'
@@ -30,7 +31,7 @@ import { extractTabsContextForExtensionPage } from '../src/background/tab-contex
 import { extractPdfFromUrl } from '../src/services/pdf-reader.mjs'
 import { createNativePasteActivation } from '../src/background/native-paste-activation.mjs'
 import { createGatewayBridgeSession } from '../scripts/lib/gateway-bridge-session.mjs'
-import { PayloadTooLargeError, readBody } from '../scripts/lib/gateway-http-utils.mjs'
+import { PayloadTooLargeError, readBody, sendJson } from '../scripts/lib/gateway-http-utils.mjs'
 import { OperationLedger } from '../scripts/lib/operation-ledger.mjs'
 import { createEngineStore } from '../src/engines/store.mjs'
 import { ENGINE_BRIDGE_PROTOCOL } from '../src/engines/contract.mjs'
@@ -349,6 +350,141 @@ describe('1. L1 API modern reasoning models & legacy hidden key cleanup', () => 
       expect(src).not.toMatch(/lodash-es/)
     }
   })
+
+  it('keeps choice.text as answer content, emits done:false on Responses partial errors, avoids duplicate custom-api done, and cleans up Azure SSE errors/[DONE]', async () => {
+    // 1. custom-api-utils: choice.text must NOT be swallowed as reasoning
+    expect(extractCustomApiChunkText({ choices: [{ text: 'Plain completion' }] })).toEqual({
+      recognized: true,
+      hasContent: true,
+      content: 'Plain completion',
+      reasoning: '',
+      replace: false,
+    })
+    expect(
+      extractCustomApiChunkText({
+        choices: [{ delta: { reasoning: { text: 'step A' }, content: 'final' } }],
+      }),
+    ).toEqual({
+      recognized: true,
+      hasContent: true,
+      content: 'final',
+      reasoning: 'step A',
+      replace: false,
+    })
+
+    // 2. Responses API partial error emits done:false (never done:true) before rethrowing
+    hoisted.config = {
+      maxConversationContextLength: 10,
+      maxResponseTokenLength: 4096,
+      temperature: 0.5,
+      l1Providers: [
+        {
+          id: 'az',
+          format: 'azure',
+          baseUrl: 'https://my-azure.openai.azure.com',
+          apiKey: 'az-key',
+        },
+      ],
+    }
+    const incompleteResp = () =>
+      Response.json({
+        status: 'incomplete',
+        output_text: 'Partial reasoning output',
+        incomplete_details: { reason: 'max_output_tokens' },
+      })
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(incompleteResp())
+        .mockResolvedValueOnce(incompleteResp())
+        .mockResolvedValueOnce(
+          sseResponse([
+            { choices: [{ delta: { content: 'once' }, finish_reason: 'stop' }] },
+            '[DONE]',
+          ]),
+        )
+        .mockResolvedValueOnce(
+          sseResponse([{ choices: [{ delta: { content: 'azure done' } }] }, '[DONE]']),
+        )
+        .mockResolvedValueOnce(
+          sseResponse([
+            { choices: [{ delta: { content: 'before err' } }] },
+            { error: { message: 'azure boom' } },
+          ]),
+        ),
+    )
+
+    const openaiPort = createFakePort()
+    await expect(
+      generateAnswersWithChatgptApiCompat(
+        'https://api.openai.com/v1/responses',
+        openaiPort,
+        'Q',
+        { modelName: 'openai/gpt-5', conversationRecords: [] },
+        'sk-test',
+      ),
+    ).rejects.toThrow(/did not complete/i)
+    expect(openaiPort.posts).toContainEqual({
+      answer: 'Partial reasoning output',
+      done: false,
+      session: null,
+    })
+    expect(openaiPort.posts.some((p) => p.done === true)).toBe(false)
+
+    const customRespPort = createFakePort()
+    await expect(
+      generateAnswersWithCustomApi(
+        customRespPort,
+        'Q',
+        { modelName: 'openai/gpt-5', conversationRecords: [] },
+        'https://api.openai.com/v1/responses',
+        'sk-test',
+        'gpt-5',
+      ),
+    ).rejects.toThrow(/did not complete/i)
+    expect(customRespPort.posts).toContainEqual({
+      answer: 'Partial reasoning output',
+      done: false,
+      session: null,
+    })
+    expect(customRespPort.posts.some((p) => p.done === true)).toBe(false)
+
+    // 3. custom-api does NOT emit a duplicate done:true packet after finish()
+    const customStreamPort = createFakePort()
+    await generateAnswersWithCustomApi(
+      customStreamPort,
+      'Q',
+      { modelName: 'custom/m', conversationRecords: [] },
+      'https://api.example.com/v1',
+      'sk-test',
+      'm',
+    )
+    expect(customStreamPort.posts.filter((p) => p.done === true)).toHaveLength(1)
+
+    // 4. azure-openai-api handles [DONE] cleanly and removes port listeners on data.error
+    const azureDonePort = createFakePort()
+    await generateAnswersWithAzureOpenaiApi(azureDonePort, 'Q', {
+      modelName: 'az/gpt-4o',
+      conversationRecords: [],
+    })
+    expect(azureDonePort.posts.find((p) => p.done)).toMatchObject({
+      outcome: 'completed',
+      finalContent: 'azure done',
+    })
+
+    const azureErrPort = createFakePort()
+    const removeMsgSpy = vi.spyOn(azureErrPort.onMessage, 'removeListener')
+    const removeDiscSpy = vi.spyOn(azureErrPort.onDisconnect, 'removeListener')
+    await expect(
+      generateAnswersWithAzureOpenaiApi(azureErrPort, 'Q', {
+        modelName: 'az/gpt-4o',
+        conversationRecords: [],
+      }),
+    ).rejects.toThrow('azure boom')
+    expect(removeMsgSpy).toHaveBeenCalledTimes(1)
+    expect(removeDiscSpy).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('2. Background Assistant Task Service hardening', () => {
@@ -433,9 +569,12 @@ describe('2. Background Assistant Task Service hardening', () => {
       browser: baseBrowser(storage),
       store,
     })
-    const sender = { id: 'ext-id', tab: { id: 1, url: 'https://example.com' } }
-    await service.startTask({ taskId: 'dup-1', prompt: 'First' }, sender)
-    await expect(service.startTask({ taskId: 'dup-1', prompt: 'Second' }, sender)).rejects.toThrow(
+    const extSender = {
+      id: 'ext-id',
+      url: 'chrome-extension://ext-id/IndependentPanel.html',
+    }
+    await service.startTask({ taskId: 'dup-1', prompt: 'First' }, extSender)
+    await expect(service.startTask({ taskId: 'dup-1', prompt: 'Second' }, extSender)).rejects.toThrow(
       /already/i,
     )
     expect(executeApi).toHaveBeenCalledTimes(1)
@@ -444,6 +583,73 @@ describe('2. Background Assistant Task Service hardening', () => {
     await vi.waitFor(async () => {
       expect((await store.get('dup-1'))?.status).toBe('completed')
     })
+  })
+
+  it('ignores caller-supplied taskId for content scripts, enforces port tabId ownership on watch/mark_read, and caps persisted prompt length', async () => {
+    hoisted.config = { modelName: 'chatgptweb/gpt-6-thinking', chatgptWebEnabled: true }
+    const storage = makeMemoryStorage()
+    const store = createAssistantTaskStore(storage)
+    let capturedSessionQuestion = ''
+    let finishTab1
+    const executeApi = vi.fn(
+      (session, port) =>
+        new Promise((resolve) => {
+          capturedSessionQuestion = session.question
+          finishTab1 = () => {
+            port.postMessage({
+              answer: 'Tab 1 secret answer',
+              finalContent: 'Tab 1 secret answer',
+              done: true,
+              outcome: 'completed',
+            })
+            resolve()
+          }
+        }),
+    )
+    const service = createAssistantTaskService({
+      executeApi,
+      browser: baseBrowser(storage),
+      store,
+    })
+
+    const tab1Sender = { id: 'ext-id', tab: { id: 101, url: 'https://tab1.example' }, url: 'https://tab1.example' }
+    const tab2Sender = { id: 'ext-id', tab: { id: 202, url: 'https://tab2.example' }, url: 'https://tab2.example' }
+    const hugePrompt = 'P'.repeat(12000)
+
+    const receipt = await service.startTask(
+      { taskId: 'caller-chosen-id', prompt: hugePrompt },
+      tab1Sender,
+    )
+    expect(receipt.taskId).not.toBe('caller-chosen-id')
+    expect(capturedSessionQuestion).toBe(hugePrompt)
+    const persisted = await store.get(receipt.taskId)
+    expect(persisted.prompt.length).toBeLessThanOrEqual(4000)
+    expect(persisted.tabId).toBe(101)
+
+    // Cross-tab content port CANNOT watch or mark_read tab 101's task
+    const tab2Port = createFakePort(tab2Sender)
+    service.handleTaskPort(tab2Port)
+    tab2Port.emitMessage({ type: 'watch', taskId: receipt.taskId })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(tab2Port.posts).toEqual([])
+
+    finishTab1()
+    await vi.waitFor(async () => expect((await store.get(receipt.taskId))?.status).toBe('completed'))
+    expect((await store.get(receipt.taskId))?.unread).toBe(true)
+    expect(tab2Port.posts).toEqual([])
+
+    tab2Port.emitMessage({ type: 'mark_read', taskId: receipt.taskId })
+    await new Promise((r) => setTimeout(r, 20))
+    expect((await store.get(receipt.taskId))?.unread).toBe(true)
+
+    // Owning tab port CAN watch and mark_read its own task
+    const tab1Port = createFakePort(tab1Sender)
+    service.handleTaskPort(tab1Port)
+    tab1Port.emitMessage({ type: 'watch', taskId: receipt.taskId })
+    await vi.waitFor(() =>
+      expect(tab1Port.posts.some((m) => m.type === 'task_update' && m.task?.taskId === receipt.taskId)).toBe(true),
+    )
+    await vi.waitFor(async () => expect((await store.get(receipt.taskId))?.unread).toBe(false))
   })
 
   it('marks executeApi resolution without done:true as incomplete (never completed/finalContent)', async () => {
@@ -594,6 +800,9 @@ describe('3. Unbounded arrayBuffer() & SSRF boundary fixes', () => {
       'http://127.0.0.1:8080/a.png',
       'http://127.1/a.png',
       'http://10.0.0.5/a.png',
+      'http://100.64.0.1/a.png',
+      'http://100.127.255.254/a.png',
+      'http://[::ffff:100.64.0.1]/a.png',
       'http://172.16.0.1/a.png',
       'http://172.31.255.254/a.png',
       'http://192.168.1.10/a.png',
@@ -633,6 +842,61 @@ describe('3. Unbounded arrayBuffer() & SSRF boundary fixes', () => {
       )
       expect(redirectRes.ok).toBe(false)
       expect(redirectCancelled).toBe(true)
+
+      // Manual 302 redirect to loopback/metadata is rejected BEFORE issuing second fetch
+      for (const target of [
+        'http://127.0.0.1:18080/status',
+        'http://169.254.169.254/latest/meta-data/',
+        'http://100.64.0.5/internal.png',
+      ]) {
+        const hopFetch = vi.fn(async () => ({
+          ok: false,
+          status: 302,
+          headers: new Headers({ location: target }),
+          body: { cancel: vi.fn().mockResolvedValue(undefined) },
+        }))
+        const blockedHop = await fetchImageAttachmentByUrl(
+          'https://public.example.com/start.png',
+          contentSender,
+          { fetchImpl: hopFetch },
+        )
+        expect(blockedHop.ok).toBe(false)
+        expect(hopFetch).toHaveBeenCalledTimes(1)
+        expect(hopFetch.mock.calls[0][1].redirect).toBe('manual')
+      }
+
+      // Cross-origin valid 302 redirect follows manually and omits credentials on cross-origin hop
+      const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+      const crossOriginFetch = vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 302,
+          headers: new Headers({ location: 'https://cdn.other.example/img.png' }),
+          body: { cancel: vi.fn().mockResolvedValue(undefined) },
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          url: 'https://cdn.other.example/img.png',
+          headers: new Headers({ 'content-type': 'image/png' }),
+          arrayBuffer: async () => pngBytes.buffer,
+        })
+      const okCrossHop = await fetchImageAttachmentByUrl(
+        'https://origin-a.example/photo.png',
+        contentSender,
+        { fetchImpl: crossOriginFetch },
+      )
+      expect(okCrossHop.ok).toBe(true)
+      expect(crossOriginFetch).toHaveBeenCalledTimes(2)
+      expect(crossOriginFetch.mock.calls[0][1]).toMatchObject({
+        credentials: 'include',
+        redirect: 'manual',
+      })
+      expect(crossOriginFetch.mock.calls[1][1]).toMatchObject({
+        credentials: 'omit',
+        redirect: 'manual',
+      })
     } finally {
       Browser.runtime.id = prevId
       Browser.runtime.getURL = prevGetUrl
@@ -788,6 +1052,65 @@ describe('3. Unbounded arrayBuffer() & SSRF boundary fixes', () => {
       })
       expect(tabOut.tabs[0].ok).toBe(false)
       expect(probeCancelled).toBe(true)
+
+      // 4b) tab-context-service: HTTP 200 ignoring Range with Content-Length: 5000000 and 32 KiB %PDF-1.7 chunk detects PDF and cancels immediately
+      let pdf200Cancelled = false
+      let pdf200Aborted = false
+      let pdf200Pulls = 0
+      const pdf200Chunk = new Uint8Array(32 * 1024)
+      pdf200Chunk.set([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37]) // %PDF-1.7
+      const pdf200Fetch = vi.fn(async (_url, init) => {
+        if (init.method === 'HEAD') {
+          return { ok: false, status: 405, headers: new Headers() }
+        }
+        init.signal?.addEventListener('abort', () => {
+          pdf200Aborted = true
+        })
+        return {
+          ok: true,
+          status: 200,
+          url: 'https://example.com/papers/report-no-ext',
+          headers: new Headers({
+            'content-type': 'application/octet-stream',
+            'content-length': '5000000',
+          }),
+          body: new ReadableStream(
+            {
+              pull(controller) {
+                pdf200Pulls += 1
+                controller.enqueue(pdf200Chunk)
+              },
+              cancel() {
+                pdf200Cancelled = true
+              },
+            },
+            { highWaterMark: 0 },
+          ),
+        }
+      })
+      const pdf200Out = await extractTabsContextForExtensionPage({ tabIds: [9] }, extSender, {
+        tabsApi: {
+          get: async () => ({
+            id: 9,
+            title: 'No-Range PDF',
+            url: 'https://example.com/papers/report-no-ext',
+          }),
+          sendMessage: async () => {
+            throw new Error('no content script')
+          },
+        },
+        scriptingApi: {},
+        fetchImpl: pdf200Fetch,
+      })
+      expect(pdf200Out.tabs[0]).toMatchObject({
+        ok: true,
+        kind: 'pdf',
+        needsPdfExtraction: true,
+        pdfUrl: 'https://example.com/papers/report-no-ext',
+      })
+      expect(pdf200Cancelled).toBe(true)
+      expect(pdf200Aborted).toBe(true)
+      expect(pdf200Pulls).toBe(1)
     } finally {
       Browser.runtime.id = prevId
       Browser.runtime.getURL = prevGetUrl
@@ -911,6 +1234,17 @@ describe('5. Local Gateway WS/HTTP/Ledger & Engine Store reliability', () => {
         })
       })
 
+      // Malformed/incomplete pending bridge_config must close the pending socket without disturbing active ws1
+      const badPending = new WebSocket(`ws://127.0.0.1:${port}/bridge`)
+      sockets.push(badPending)
+      await new Promise((resolve) => badPending.once('open', resolve))
+      const badClosed = new Promise((resolve) => badPending.once('close', resolve))
+      badPending.send(JSON.stringify({ type: 'bridge_config', requestTimeoutSeconds: 180 }))
+      await badClosed
+      expect(bridge.isBridgeReady()).toBe(true)
+      expect(bridge.bridgeRuntimeConfig.engineProtocol).toBe(ENGINE_BRIDGE_PROTOCOL)
+      expect(bridge.bridgeRuntimeConfig.installationId).toBe('inst-1')
+
       // Connect ws2 WITHOUT sending bridge_config yet: protocol must NOT be nulled out
       const ws2 = new WebSocket(`ws://127.0.0.1:${port}/bridge`)
       sockets.push(ws2)
@@ -945,26 +1279,78 @@ describe('5. Local Gateway WS/HTTP/Ledger & Engine Store reliability', () => {
     }
   })
 
-  it('destroys request and throws PayloadTooLargeError (statusCode 413) when readBody exceeds limit', async () => {
+  it('pauses request without destroying TCP socket and delivers real HTTP 413 JSON over TCP for fixed and chunked bodies', async () => {
     const req = new EventEmitter()
     req.headers = {}
     req.destroy = vi.fn()
+    req.pause = vi.fn()
     const reading = readBody(req, { maxBytes: 16 })
     req.emit('data', Buffer.from('1234567890'))
     req.emit('data', Buffer.from('1234567890'))
     await expect(reading).rejects.toSatisfy(
       (err) => err instanceof PayloadTooLargeError && err.statusCode === 413 && err.status === 413,
     )
-    expect(req.destroy).toHaveBeenCalledTimes(1)
+    expect(req.pause).toHaveBeenCalledTimes(1)
+    expect(req.destroy).not.toHaveBeenCalled()
 
-    // Also rejects upfront when Content-Length > maxBytes
+    // Also rejects upfront when Content-Length > maxBytes without destroying the socket
     const reqCl = new EventEmitter()
     reqCl.headers = { 'content-length': String(49 * 1024 * 1024) }
     reqCl.destroy = vi.fn()
+    reqCl.pause = vi.fn()
     await expect(readBody(reqCl)).rejects.toSatisfy(
       (err) => err instanceof PayloadTooLargeError && err.statusCode === 413,
     )
-    expect(reqCl.destroy).toHaveBeenCalledTimes(1)
+    expect(reqCl.pause).toHaveBeenCalledTimes(1)
+    expect(reqCl.destroy).not.toHaveBeenCalled()
+
+    // Real HTTP/TCP integration test: both fixed Content-Length and chunked streaming return real 413 JSON
+    const server = http.createServer(async (incoming, res) => {
+      try {
+        const body = await readBody(incoming, { maxBytes: 64 })
+        sendJson(res, 200, { ok: true, length: body.length })
+      } catch (error) {
+        const status = error?.statusCode === 413 || error?.status === 413 ? 413 : 500
+        sendJson(res, status, {
+          error: { message: error.message, code: error.code || 'ERROR', dispatched: false },
+        })
+      }
+    })
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const { port } = server.address()
+    try {
+      // 1) Fixed Content-Length oversized POST
+      const fixedResp = await fetch(`http://127.0.0.1:${port}/upload`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data: 'A'.repeat(256) }),
+      })
+      expect(fixedResp.status).toBe(413)
+      expect(fixedResp.headers.get('connection')?.toLowerCase()).toBe('close')
+      const fixedJson = await fixedResp.json()
+      expect(fixedJson.error).toMatchObject({ code: 'PAYLOAD_TOO_LARGE', dispatched: false })
+
+      // 2) Chunked streaming oversized POST (no Content-Length header)
+      const chunkedStream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('B'.repeat(40)))
+          controller.enqueue(new TextEncoder().encode('C'.repeat(40)))
+          controller.close()
+        },
+      })
+      const chunkedResp = await fetch(`http://127.0.0.1:${port}/stream`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: chunkedStream,
+        duplex: 'half',
+      })
+      expect(chunkedResp.status).toBe(413)
+      expect(chunkedResp.headers.get('connection')?.toLowerCase()).toBe('close')
+      const chunkedJson = await chunkedResp.json()
+      expect(chunkedJson.error).toMatchObject({ code: 'PAYLOAD_TOO_LARGE', dispatched: false })
+    } finally {
+      await new Promise((resolve) => server.close(resolve))
+    }
   })
 
   it('FIFO-evicts oldest resolved runs in EngineStore at capacity while strictly protecting unresolved runs', async () => {

@@ -21,7 +21,7 @@ import { sanitizeOptionalHttpUrl } from '../browser-assistant/personal-exits.mjs
 
 /**
  * Build a portable configuration export object.
- * Strips runtime state, host-local credentials, and (by default) API keys in l1Providers.
+ * Strips runtime state, host-local credentials, and (by default) API keys and webhook URLs.
  */
 export function exportConfigPayload(config = {}, { domains = 'all', includeSecrets = false } = {}) {
   const domainKeys = getKeysForDomains(domains || 'all')
@@ -35,6 +35,10 @@ export function exportConfigPayload(config = {}, { domains = 'all', includeSecre
         : value.map((provider) =>
             provider && typeof provider === 'object' ? { ...provider, apiKey: '' } : provider,
           )
+      continue
+    }
+    if (!includeSecrets && (key === 'outboundWebhookUrl' || key === 'sourceInboxWebhookUrl')) {
+      exportable[key] = ''
       continue
     }
     exportable[key] = value
@@ -116,9 +120,6 @@ export function sanitizeImportedConfig(imported, existingConfig = null) {
   if ('mutedSites' in filtered) {
     filtered.mutedSites = normalizeDomainList(filtered.mutedSites)
   }
-  if ('redactionEnabledSites' in filtered) {
-    filtered.redactionEnabledSites = normalizeDomainList(filtered.redactionEnabledSites)
-  }
   if ('outboundRedactionMode' in filtered) {
     filtered.outboundRedactionMode = normalizeOutboundRedactionMode(filtered.outboundRedactionMode)
   }
@@ -143,10 +144,18 @@ export function sanitizeImportedConfig(imported, existingConfig = null) {
     filtered.themeMode = defaultConfig.themeMode
   }
   if ('outboundWebhookUrl' in filtered) {
-    filtered.outboundWebhookUrl = sanitizeOptionalHttpUrl(filtered.outboundWebhookUrl)
+    const raw = filtered.outboundWebhookUrl
+    const sanitized = sanitizeOptionalHttpUrl(raw)
+    const existing = sanitizeOptionalHttpUrl(existingConfig?.outboundWebhookUrl)
+    filtered.outboundWebhookUrl =
+      !sanitized && typeof raw === 'string' && raw.trim() === '' && existing ? existing : sanitized
   }
   if ('sourceInboxWebhookUrl' in filtered) {
-    filtered.sourceInboxWebhookUrl = sanitizeOptionalHttpUrl(filtered.sourceInboxWebhookUrl)
+    const raw = filtered.sourceInboxWebhookUrl
+    const sanitized = sanitizeOptionalHttpUrl(raw)
+    const existing = sanitizeOptionalHttpUrl(existingConfig?.sourceInboxWebhookUrl)
+    filtered.sourceInboxWebhookUrl =
+      !sanitized && typeof raw === 'string' && raw.trim() === '' && existing ? existing : sanitized
   }
   if ('l1Providers' in filtered) {
     const normalized = normalizeL1Providers(filtered.l1Providers)

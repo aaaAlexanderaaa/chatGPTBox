@@ -12,6 +12,7 @@ import { PASTE_LIMITS, validatePasteGlossary, validatePasteRules } from '../reda
 export const PERSONAL_SYNC_PACK_FORMAT = 'chatgptbox.personal-sync-pack'
 export const PERSONAL_SYNC_PACK_VERSION = 1
 export const MAX_SYNC_PACK_FUNCTIONS = 100
+export const MAX_MERGED_FUNCTIONS = 200
 
 const FUNCTION_ID_RE = /^[a-zA-Z0-9][\w.-]{0,79}$/
 const RESERVED_FUNCTION_ID_RE = /^(?:preset|builtin|legacy)\./i
@@ -443,10 +444,16 @@ export function mergePersonalSyncPack(pack, currentConfig = {}) {
 
   let functionsAdded = 0
   let functionsUpdated = 0
-  const incomingFunctions = dedupeByKeyLastWins(
-    validated.functions.filter((fn) => !RESERVED_FUNCTION_ID_RE.test(fn.id)),
-    (fn) => fn.id,
-  )
+  let functionsSkipped = 0
+  const nonReservedFunctions = []
+  for (const fn of validated.functions) {
+    if (RESERVED_FUNCTION_ID_RE.test(fn.id)) {
+      functionsSkipped += 1
+    } else {
+      nonReservedFunctions.push(fn)
+    }
+  }
+  const incomingFunctions = dedupeByKeyLastWins(nonReservedFunctions, (fn) => fn.id)
   for (const fn of incomingFunctions) {
     const existingIdx = fnIndexById.get(fn.id)
     if (existingIdx !== undefined) {
@@ -459,6 +466,9 @@ export function mergePersonalSyncPack(pack, currentConfig = {}) {
       mergedFunctions.push(fn)
       functionsAdded += 1
     }
+  }
+  if (mergedFunctions.length > MAX_MERGED_FUNCTIONS) {
+    throw new Error(`Merged functions exceed the ${MAX_MERGED_FUNCTIONS} function limit.`)
   }
 
   // 2. Merge chatgptNativePasteTerms (upsert by normalized pattern + label/kind)
@@ -535,6 +545,7 @@ export function mergePersonalSyncPack(pack, currentConfig = {}) {
     stats: {
       functionsAdded,
       functionsUpdated,
+      functionsSkipped,
       termsAdded,
       termsUpdated,
       glossaryAdded,
@@ -567,12 +578,55 @@ export function exportPersonalSyncPack(config = {}) {
   const rawTerms = Array.isArray(safeConfig.chatgptNativePasteTerms)
     ? safeConfig.chatgptNativePasteTerms
     : []
-  const redactionTerms = rawTerms.length > 0 ? validatePasteRules(rawTerms) : []
+  const candidateTerms = []
+  const seenTermKeys = new Set()
+  for (const item of rawTerms) {
+    if (candidateTerms.length >= PASTE_LIMITS.rules) break
+    try {
+      const [normalized] = validatePasteRules([item])
+      if (!normalized) continue
+      const key = pasteTermUpsertKey(normalized)
+      if (key && seenTermKeys.has(key)) continue
+      if (key) seenTermKeys.add(key)
+      candidateTerms.push(normalized)
+    } catch {
+      // Skip malformed legacy rule instead of blocking export
+    }
+  }
+  let redactionTerms = []
+  if (candidateTerms.length > 0) {
+    try {
+      redactionTerms = validatePasteRules(candidateTerms)
+    } catch {
+      // Fallback: greedily keep rules within cumulative RE2 program budget
+      for (const rule of candidateTerms) {
+        try {
+          redactionTerms = validatePasteRules([...redactionTerms, rule])
+        } catch {
+          // Skip rule that exceeds cumulative RE2 budget
+        }
+      }
+    }
+  }
 
   const rawGlossary = Array.isArray(safeConfig.chatgptNativePasteGlossary)
     ? safeConfig.chatgptNativePasteGlossary
     : []
-  const redactionGlossary = rawGlossary.length > 0 ? validatePasteGlossary(rawGlossary) : []
+  const redactionGlossary = []
+  const seenGlossaryKeys = new Set()
+  for (const item of rawGlossary) {
+    if (redactionGlossary.length >= PASTE_LIMITS.glossary) break
+    try {
+      const [normalized] = validatePasteGlossary([item])
+      if (!normalized) continue
+      const key = pasteGlossaryUpsertKey(normalized)
+      if (key && seenGlossaryKeys.has(key)) continue
+      if (key) seenGlossaryKeys.add(key)
+      redactionGlossary.push(normalized)
+    } catch {
+      // Skip malformed legacy glossary entry instead of blocking export
+    }
+  }
 
   return {
     format: PERSONAL_SYNC_PACK_FORMAT,

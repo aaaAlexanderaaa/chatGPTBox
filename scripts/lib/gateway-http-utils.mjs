@@ -34,7 +34,7 @@ export function readBody(req, { maxBytes = MAX_REQUEST_BODY_BYTES } = {}) {
   return new Promise((resolve, reject) => {
     const contentLength = Number(req.headers?.['content-length'])
     if (Number.isFinite(contentLength) && contentLength > maxBytes) {
-      if (typeof req.destroy === 'function') req.destroy()
+      if (typeof req.pause === 'function') req.pause()
       reject(new PayloadTooLargeError())
       return
     }
@@ -57,7 +57,7 @@ export function readBody(req, { maxBytes = MAX_REQUEST_BODY_BYTES } = {}) {
       if (settled) return
       size += chunk.length
       if (size > maxBytes) {
-        if (typeof req.destroy === 'function') req.destroy()
+        if (typeof req.pause === 'function') req.pause()
         fail(new PayloadTooLargeError())
         return
       }
@@ -102,8 +102,13 @@ export async function readBodyObject(req, options) {
   return { raw: rawBody }
 }
 
-export function sendJson(res, status, data) {
-  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+export function sendJson(res, status, data, extraHeaders = {}) {
+  res.writeHead(status, {
+    'Content-Type': 'application/json',
+    'Cache-Control': 'no-store',
+    ...(status === 413 ? { Connection: 'close' } : {}),
+    ...extraHeaders,
+  })
   res.end(JSON.stringify(data))
 }
 

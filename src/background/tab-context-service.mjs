@@ -42,21 +42,12 @@ export async function listOpenTabsForExtensionPage(
 }
 
 export const MAX_PDF_PROBE_BYTES = 1024
+const PDF_MAGIC_LENGTH = 5
 
 async function readBoundedProbeBytes(response, maxBytes, controller) {
-  const rawLength = response.headers?.get?.('content-length')
-  if (rawLength != null && rawLength !== '') {
-    const declared = Number(rawLength)
-    if (Number.isFinite(declared) && declared > maxBytes) {
-      await response.body?.cancel?.().catch(() => {})
-      controller?.abort()
-      return null
-    }
-  }
-
   if (response.body && typeof response.body.getReader === 'function') {
     const reader = response.body.getReader()
-    const chunks = []
+    const head = new Uint8Array(PDF_MAGIC_LENGTH)
     let total = 0
     try {
       for (let step = await reader.read(); !step.done; step = await reader.read()) {
@@ -67,14 +58,12 @@ async function readBoundedProbeBytes(response, maxBytes, controller) {
             : value instanceof ArrayBuffer
             ? new Uint8Array(value)
             : new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
-        total += chunk.byteLength
-        if (total > maxBytes) {
-          await reader.cancel().catch(() => {})
-          controller?.abort()
-          return null
-        }
-        chunks.push(chunk)
-        if (total >= 5) {
+        if (chunk.byteLength === 0) continue
+        const needed = PDF_MAGIC_LENGTH - total
+        const slice = chunk.subarray(0, needed)
+        head.set(slice, total)
+        total += slice.byteLength
+        if (total >= PDF_MAGIC_LENGTH) {
           await reader.cancel().catch(() => {})
           controller?.abort()
           break
@@ -83,13 +72,17 @@ async function readBoundedProbeBytes(response, maxBytes, controller) {
     } finally {
       reader.releaseLock?.()
     }
-    const merged = new Uint8Array(total)
-    let offset = 0
-    for (const chunk of chunks) {
-      merged.set(chunk, offset)
-      offset += chunk.byteLength
+    return total > 0 ? head.subarray(0, total) : null
+  }
+
+  const rawLength = response.headers?.get?.('content-length')
+  if (rawLength != null && rawLength !== '') {
+    const declared = Number(rawLength)
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      await response.body?.cancel?.().catch(() => {})
+      controller?.abort()
+      return null
     }
-    return merged
   }
 
   if (typeof response.arrayBuffer === 'function') {

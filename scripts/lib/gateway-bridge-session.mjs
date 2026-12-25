@@ -415,6 +415,19 @@ export function createGatewayBridgeSession({
           if (ws === pendingBridgeWs) {
             if (msg.type === 'bridge_config') {
               pendingBridgeWs = null
+              const hasCompleteConfig = Boolean(
+                msg.engineProtocol &&
+                  typeof msg.installationId === 'string' &&
+                  msg.installationId.trim(),
+              )
+              if (!hasCompleteConfig) {
+                logError('Rejected incomplete pending WebSocket bridge_config; keeping active bridge')
+                stopHeartbeat(ws)
+                if (ws.readyState === 0 || ws.readyState === 1) {
+                  ws.close(1008, 'Incomplete bridge_config')
+                }
+                return
+              }
               adoptBridge(ws, connOrigin, msg)
             }
             return

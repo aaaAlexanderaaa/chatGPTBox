@@ -5,6 +5,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
+  MAX_MERGED_FUNCTIONS,
   PERSONAL_SYNC_PACK_FORMAT,
   PERSONAL_SYNC_PACK_VERSION,
   exportPersonalSyncPack,
@@ -249,6 +250,7 @@ describe('Upstream Personal Sync Pack (personal-sync-pack.mjs)', () => {
     expect(first.stats).toEqual({
       functionsAdded: 1,
       functionsUpdated: 0,
+      functionsSkipped: 2,
       termsAdded: 1,
       termsUpdated: 0,
       glossaryAdded: 1,
@@ -271,6 +273,7 @@ describe('Upstream Personal Sync Pack (personal-sync-pack.mjs)', () => {
     expect(second.stats).toEqual({
       functionsAdded: 0,
       functionsUpdated: 0,
+      functionsSkipped: 2,
       termsAdded: 0,
       termsUpdated: 0,
       glossaryAdded: 0,
@@ -299,6 +302,7 @@ describe('Upstream Personal Sync Pack (personal-sync-pack.mjs)', () => {
     expect(third.stats).toEqual({
       functionsAdded: 0,
       functionsUpdated: 1,
+      functionsSkipped: 0,
       termsAdded: 0,
       termsUpdated: 1,
       glossaryAdded: 0,
@@ -324,6 +328,64 @@ describe('Upstream Personal Sync Pack (personal-sync-pack.mjs)', () => {
     expect('l1Providers' in exported).toBe(false)
     expect('chatgptNativePasteEnabled' in exported).toBe(false)
     expect(() => validatePersonalSyncPack(exported)).not.toThrow()
+  })
+
+  it('skips corrupt redaction rules/glossary during export and caps merged functions at MAX_MERGED_FUNCTIONS', () => {
+    const resilientExport = exportPersonalSyncPack({
+      browserAssistantFunctions: [
+        { id: 'bad' },
+        {
+          id: 'personal.ok',
+          name: 'Valid Skill',
+          prompt: 'Summarize',
+          scope: 'page',
+          output: 'chat',
+        },
+      ],
+      chatgptNativePasteTerms: [
+        { pattern: '(unclosed-regex', flags: '', replacement: '[BROKEN]' },
+        null,
+        { pattern: 'CASE-\\d+', flags: 'i', replacement: '[CASE]', name: 'Valid Rule' },
+      ],
+      chatgptNativePasteGlossary: [
+        { term: '', replacement: '[EMPTY]' },
+        { term: 'Multi\nLine', replacement: '[BAD]' },
+        { term: 'Contoso', replacement: '[Org A]' },
+      ],
+    })
+    expect(resilientExport.functions).toHaveLength(1)
+    expect(resilientExport.redactionTerms).toEqual([
+      { pattern: 'CASE-\\d+', flags: 'i', replacement: '[CASE]', name: 'Valid Rule' },
+    ])
+    expect(resilientExport.redactionGlossary).toEqual([{ term: 'Contoso', replacement: '[Org A]' }])
+    expect(() => validatePersonalSyncPack(resilientExport)).not.toThrow()
+
+    // Enforces MAX_MERGED_FUNCTIONS cap on merge
+    const existingMany = Array.from({ length: MAX_MERGED_FUNCTIONS }, (_, idx) => ({
+      id: `custom.fn-${idx}`,
+      name: `Fn ${idx}`,
+      prompt: 'Analyze',
+      scope: 'page',
+      output: 'chat',
+      engine: '',
+      enabled: true,
+    }))
+    const overflowPack = {
+      format: PERSONAL_SYNC_PACK_FORMAT,
+      version: PERSONAL_SYNC_PACK_VERSION,
+      functions: [
+        {
+          id: 'personal.overflow',
+          name: 'Overflow',
+          prompt: 'Exceeds cap',
+          scope: 'page',
+          output: 'chat',
+        },
+      ],
+    }
+    expect(() =>
+      mergePersonalSyncPack(overflowPack, { browserAssistantFunctions: existingMany }),
+    ).toThrow(new RegExp(String(MAX_MERGED_FUNCTIONS)))
   })
 
   it('compiles skills directories and redaction JSON via buildPersonalSyncPackFromFiles and CLI', () => {
@@ -617,16 +679,51 @@ describe('Config import/export & settings search for exit endpoints + locale par
     expect(dangerous.outboundWebhookUrl).toBe('')
     expect(dangerous.sourceInboxWebhookUrl).toBe('')
 
-    const exported = exportConfigPayload(
+    const exportedStripped = exportConfigPayload(
       {
         ...defaultConfig,
-        outboundWebhookUrl: 'https://hooks.example.com/card',
-        sourceInboxWebhookUrl: 'https://hooks.example.com/inbox',
+        outboundWebhookUrl: 'https://hooks.example.com/card?token=secret-1',
+        sourceInboxWebhookUrl: 'https://hooks.example.com/inbox?token=secret-2',
       },
       { domains: ['data'] },
     )
-    expect(exported.outboundWebhookUrl).toBe('https://hooks.example.com/card')
-    expect(exported.sourceInboxWebhookUrl).toBe('https://hooks.example.com/inbox')
+    expect(exportedStripped.outboundWebhookUrl).toBe('')
+    expect(exportedStripped.sourceInboxWebhookUrl).toBe('')
+
+    const exportedWithSecrets = exportConfigPayload(
+      {
+        ...defaultConfig,
+        outboundWebhookUrl: 'https://hooks.example.com/card?token=secret-1',
+        sourceInboxWebhookUrl: 'https://hooks.example.com/inbox?token=secret-2',
+      },
+      { domains: ['data'], includeSecrets: true },
+    )
+    expect(exportedWithSecrets.outboundWebhookUrl).toBe('https://hooks.example.com/card?token=secret-1')
+    expect(exportedWithSecrets.sourceInboxWebhookUrl).toBe(
+      'https://hooks.example.com/inbox?token=secret-2',
+    )
+
+    // Importing a stripped export preserves local configured webhook URLs
+    const roundTripped = sanitizeImportedConfig(exportedStripped, {
+      outboundWebhookUrl: 'https://hooks.example.com/local-card',
+      sourceInboxWebhookUrl: 'https://hooks.example.com/local-inbox',
+    })
+    expect(roundTripped.outboundWebhookUrl).toBe('https://hooks.example.com/local-card')
+    expect(roundTripped.sourceInboxWebhookUrl).toBe('https://hooks.example.com/local-inbox')
+
+    // Importing a dangerous scheme never restores local URL or keeps unsafe value
+    const dangerousWithExisting = sanitizeImportedConfig(
+      {
+        outboundWebhookUrl: 'javascript:alert(1)',
+        sourceInboxWebhookUrl: 'file:///etc/passwd',
+      },
+      {
+        outboundWebhookUrl: 'https://hooks.example.com/local-card',
+        sourceInboxWebhookUrl: 'https://hooks.example.com/local-inbox',
+      },
+    )
+    expect(dangerousWithExisting.outboundWebhookUrl).toBe('')
+    expect(dangerousWithExisting.sourceInboxWebhookUrl).toBe('')
 
     const syncItem = SETTINGS_SEARCH_ITEMS.find((item) => item.id === 'personal-sync-pack')
     const exitItem = SETTINGS_SEARCH_ITEMS.find((item) => item.id === 'personal-exit-endpoints')

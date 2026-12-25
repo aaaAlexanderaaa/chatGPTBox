@@ -186,4 +186,130 @@ describe('sender trust boundary', () => {
       Browser.tabs = originalTabs
     }
   })
+
+  it('scopes InputDraftSave/InputDraftClear to sender origin and ignores explicit tabId/windowId on OpenSidePanel from content scripts', async () => {
+    const saveDraft = vi.fn(async (data) => ({ ok: true, saved: true, data }))
+    const clearDraft = vi.fn(async (data) => ({ ok: true, data }))
+    const router = createMessageRouter({
+      inputDraftService: { saveDraft, clearDraft },
+    })
+
+    const contentSender = {
+      id: Browser.runtime.id,
+      url: 'https://example.com/editor',
+      tab: { id: 42, windowId: 7, url: 'https://example.com/editor' },
+    }
+    const extSender = {
+      id: Browser.runtime.id,
+      url: Browser.runtime.getURL('popup.html'),
+    }
+
+    // Cross-origin key, prefix-spoofed key, and mismatched url are rejected
+    await expect(
+      router(
+        {
+          type: RuntimeMessage.InputDraftSave,
+          data: {
+            key: 'https://bank.example/form::textarea::memo',
+            text: 'long draft content exceeding thirty chars',
+            url: 'https://example.com/editor',
+          },
+        },
+        contentSender,
+      ),
+    ).rejects.toThrow(/origin/i)
+    await expect(
+      router(
+        {
+          type: RuntimeMessage.InputDraftSave,
+          data: {
+            key: 'https://example.com.evil.test/form::textarea::memo',
+            text: 'long draft content exceeding thirty chars',
+            url: 'https://example.com/editor',
+          },
+        },
+        contentSender,
+      ),
+    ).rejects.toThrow(/origin/i)
+    await expect(
+      router(
+        {
+          type: RuntimeMessage.InputDraftSave,
+          data: {
+            key: 'https://example.com/editor::textarea::memo',
+            text: 'long draft content exceeding thirty chars',
+            url: 'https://other.example/spoof',
+          },
+        },
+        contentSender,
+      ),
+    ).rejects.toThrow(/origin/i)
+    await expect(
+      router(
+        {
+          type: RuntimeMessage.InputDraftClear,
+          data: { key: 'https://bank.example/form::textarea::memo' },
+        },
+        contentSender,
+      ),
+    ).rejects.toThrow(/origin/i)
+    expect(saveDraft).not.toHaveBeenCalled()
+    expect(clearDraft).not.toHaveBeenCalled()
+
+    // Same-origin save (with derived fallback url) and clear succeed
+    await router(
+      {
+        type: RuntimeMessage.InputDraftSave,
+        data: {
+          key: 'https://example.com/editor::textarea::memo',
+          text: 'long draft content exceeding thirty chars',
+        },
+      },
+      contentSender,
+    )
+    expect(saveDraft).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: 'https://example.com/editor::textarea::memo',
+        url: 'https://example.com/editor',
+      }),
+    )
+    await router(
+      {
+        type: RuntimeMessage.InputDraftClear,
+        data: { key: 'https://example.com/editor::textarea::memo' },
+      },
+      contentSender,
+    )
+    expect(clearDraft).toHaveBeenCalledTimes(1)
+
+    // OpenSidePanel ignores explicit tabId/windowId from content scripts, honors them for extension pages
+    const prevChrome = globalThis.chrome
+    const setOptions = vi.fn(async () => {})
+    const open = vi.fn(async () => {})
+    globalThis.chrome = { sidePanel: { setOptions, open } }
+    try {
+      await router(
+        {
+          type: RuntimeMessage.OpenSidePanel,
+          data: { tabId: 999, windowId: 888 },
+        },
+        contentSender,
+      )
+      expect(setOptions).toHaveBeenLastCalledWith(expect.objectContaining({ tabId: 42 }))
+      expect(open).toHaveBeenLastCalledWith({ windowId: 7, tabId: 42 })
+
+      await router(
+        {
+          type: RuntimeMessage.OpenSidePanel,
+          data: { tabId: 999, windowId: 888 },
+        },
+        extSender,
+      )
+      expect(setOptions).toHaveBeenLastCalledWith(expect.objectContaining({ tabId: 999 }))
+      expect(open).toHaveBeenLastCalledWith({ windowId: 888, tabId: 999 })
+    } finally {
+      if (prevChrome === undefined) delete globalThis.chrome
+      else globalThis.chrome = prevChrome
+    }
+  })
 })

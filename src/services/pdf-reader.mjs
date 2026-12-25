@@ -182,11 +182,101 @@ function createPdfNoTextResult() {
   }
 }
 
-function makeSandboxUnavailableError(message) {
+const CMAP_FILENAME_RE = /^[A-Za-z0-9._-]+\.bcmap$/
+const sandboxSourceCache = new WeakMap()
+
+function isValidCMapFilename(filename) {
+  return typeof filename === 'string' && CMAP_FILENAME_RE.test(filename) && !filename.includes('..')
+}
+
+function makeSandboxUnavailableError(message, code = 'PDF_SANDBOX_UNAVAILABLE') {
   const err = new Error(message)
-  err.code = 'PDF_SANDBOX_UNAVAILABLE'
+  err.code = code
   err.sandboxUnavailable = true
   return err
+}
+
+function isSandboxBootstrapFallbackCode(code) {
+  return code === 'PDF_SANDBOX_UNAVAILABLE' || code === 'PDF_SANDBOX_BOOTSTRAP_ERROR'
+}
+
+export async function loadSandboxPdfJsSources({
+  pdfJsUrl = null,
+  workerSrc = null,
+  fetchAssetImpl = globalThis.fetch,
+} = {}) {
+  if (typeof fetchAssetImpl !== 'function') {
+    throw makeSandboxUnavailableError(
+      'Fetch API is unavailable to load bundled PDF runtime sources.',
+      'PDF_SANDBOX_BOOTSTRAP_ERROR',
+    )
+  }
+
+  const resolvedPdfJsUrl =
+    pdfJsUrl ||
+    (typeof Browser?.runtime?.getURL === 'function'
+      ? Browser.runtime.getURL('pdfjs/pdf.min.mjs')
+      : '')
+  const resolvedWorkerSrc =
+    workerSrc ||
+    (typeof Browser?.runtime?.getURL === 'function'
+      ? Browser.runtime.getURL('pdfjs/pdf.worker.min.mjs')
+      : '')
+
+  if (!resolvedPdfJsUrl || !resolvedWorkerSrc) {
+    throw makeSandboxUnavailableError(
+      'Bundled PDF runtime asset URLs are unavailable.',
+      'PDF_SANDBOX_BOOTSTRAP_ERROR',
+    )
+  }
+
+  let cacheForFetcher = sandboxSourceCache.get(fetchAssetImpl)
+  if (!cacheForFetcher) {
+    cacheForFetcher = new Map()
+    sandboxSourceCache.set(fetchAssetImpl, cacheForFetcher)
+  }
+
+  const cacheKey = `${resolvedPdfJsUrl}\0${resolvedWorkerSrc}`
+  if (cacheForFetcher.has(cacheKey)) {
+    return cacheForFetcher.get(cacheKey)
+  }
+
+  const fetchSourceText = async (url, label) => {
+    const response = await fetchAssetImpl(url)
+    if (!response?.ok) {
+      throw makeSandboxUnavailableError(
+        `Could not load bundled ${label} asset (HTTP ${response?.status ?? 'error'}).`,
+        'PDF_SANDBOX_BOOTSTRAP_ERROR',
+      )
+    }
+    const text = await response.text()
+    if (typeof text !== 'string' || !text.trim()) {
+      throw makeSandboxUnavailableError(
+        `Bundled ${label} asset was empty.`,
+        'PDF_SANDBOX_BOOTSTRAP_ERROR',
+      )
+    }
+    return text
+  }
+
+  const promise = Promise.all([
+    fetchSourceText(resolvedPdfJsUrl, 'pdfjs'),
+    fetchSourceText(resolvedWorkerSrc, 'pdfjs worker'),
+  ])
+    .then(([pdfJsSource, workerSource]) => ({ pdfJsSource, workerSource }))
+    .catch((error) => {
+      cacheForFetcher.delete(cacheKey)
+      if (error?.sandboxUnavailable || isSandboxBootstrapFallbackCode(error?.code)) {
+        throw error
+      }
+      throw makeSandboxUnavailableError(
+        error?.message || 'Failed to pre-fetch bundled PDF runtime sources.',
+        'PDF_SANDBOX_BOOTSTRAP_ERROR',
+      )
+    })
+
+  cacheForFetcher.set(cacheKey, promise)
+  return promise
 }
 
 export async function extractPdfViaSandbox(
@@ -199,6 +289,7 @@ export async function extractPdfViaSandbox(
     pdfJsUrl = null,
     workerSrc = null,
     sandboxUrl = null,
+    fetchAssetImpl = globalThis.fetch,
     doc = globalThis.document,
     win = globalThis.window,
   } = {},
@@ -225,26 +316,27 @@ export async function extractPdfViaSandbox(
     throw makeSandboxUnavailableError('PDF sandbox iframe environment is unavailable.')
   }
 
+  const { pdfJsSource, workerSource } = await loadSandboxPdfJsSources({
+    pdfJsUrl,
+    workerSrc,
+    fetchAssetImpl,
+  })
+
   const requestId =
     typeof crypto?.randomUUID === 'function'
       ? crypto.randomUUID()
       : `pdf-${Date.now()}-${Math.random().toString(36).slice(2)}`
 
-  const resolvedPdfJsUrl =
-    pdfJsUrl ||
-    (typeof Browser?.runtime?.getURL === 'function'
-      ? Browser.runtime.getURL('pdfjs/pdf.min.mjs')
-      : './pdfjs/pdf.min.mjs')
-  const resolvedWorkerSrc =
-    workerSrc ||
-    (typeof Browser?.runtime?.getURL === 'function'
-      ? Browser.runtime.getURL('pdfjs/pdf.worker.min.mjs')
-      : './pdfjs/pdf.worker.min.mjs')
-  const resolvedCMapUrl =
+  const rawCMapBaseUrl =
     cMapUrl ||
     (typeof Browser?.runtime?.getURL === 'function'
       ? Browser.runtime.getURL('pdfjs/cmaps/')
-      : './pdfjs/cmaps/')
+      : '')
+  const resolvedCMapBaseUrl = rawCMapBaseUrl
+    ? rawCMapBaseUrl.endsWith('/')
+      ? rawCMapBaseUrl
+      : `${rawCMapBaseUrl}/`
+    : ''
 
   const effectiveTimeoutMs =
     Number.isFinite(timeoutMs) && timeoutMs > 0
@@ -295,6 +387,67 @@ export async function extractPdfViaSandbox(
       reject(error)
     }
 
+    const postToSandbox = (payload, transferables = null) => {
+      const contentWin = iframe.contentWindow
+      if (!contentWin || typeof contentWin.postMessage !== 'function') return false
+      if (Array.isArray(transferables) && transferables.length > 0) {
+        try {
+          contentWin.postMessage(payload, '*', transferables)
+          return true
+        } catch {
+          // Fall back to structured clone if transfer list is unsupported by test harness
+        }
+      }
+      contentWin.postMessage(payload, '*')
+      return true
+    }
+
+    const handleCMapRequest = async (data) => {
+      const cmapRequestId = typeof data.cmapRequestId === 'string' ? data.cmapRequestId : ''
+      const filename = typeof data.filename === 'string' ? data.filename : ''
+      const postCMapReply = (payload, transferables = null) => {
+        if (settled) return
+        try {
+          postToSandbox(
+            {
+              channel: PDF_SANDBOX_CHANNEL,
+              type: 'fetch-cmap-reply',
+              requestId,
+              cmapRequestId,
+              ...payload,
+            },
+            transferables,
+          )
+        } catch {
+          // Ignore if sandbox iframe closed while fetching CMap
+        }
+      }
+
+      if (!isValidCMapFilename(filename)) {
+        postCMapReply({ ok: false, error: 'Invalid CMap filename.' })
+        return
+      }
+      if (!resolvedCMapBaseUrl || typeof fetchAssetImpl !== 'function') {
+        postCMapReply({ ok: false, error: 'CMap asset fetcher is unavailable.' })
+        return
+      }
+      try {
+        const assetUrl = `${resolvedCMapBaseUrl}${filename}`
+        const response = await fetchAssetImpl(assetUrl)
+        if (!response?.ok) {
+          postCMapReply({
+            ok: false,
+            error: `Could not fetch CMap ${filename} (HTTP ${response?.status ?? 'error'}).`,
+          })
+          return
+        }
+        const buffer = await response.arrayBuffer()
+        postCMapReply({ ok: true, data: buffer }, buffer instanceof ArrayBuffer ? [buffer] : null)
+      } catch (error) {
+        postCMapReply({ ok: false, error: error?.message || `Failed to load CMap ${filename}.` })
+      }
+    }
+
     const sendRequest = () => {
       if (requestSent || settled) return
       const contentWin = iframe.contentWindow
@@ -310,20 +463,15 @@ export async function extractPdfViaSandbox(
         data: transferBuffer,
         maxPages,
         maxChars,
-        pdfJsUrl: resolvedPdfJsUrl,
-        workerSrc: resolvedWorkerSrc,
-        cMapUrl: resolvedCMapUrl,
+        pdfJsSource,
+        workerSource,
       }
       try {
-        contentWin.postMessage(payload, '*', [transferBuffer])
-      } catch {
-        try {
-          contentWin.postMessage(payload, '*')
-        } catch (error) {
-          finishReject(
-            makeSandboxUnavailableError(error?.message || 'Could not post PDF data to sandbox.'),
-          )
-        }
+        postToSandbox(payload, [transferBuffer])
+      } catch (error) {
+        finishReject(
+          makeSandboxUnavailableError(error?.message || 'Could not post PDF data to sandbox.'),
+        )
       }
     }
 
@@ -337,6 +485,10 @@ export async function extractPdfViaSandbox(
         return
       }
       if (data.requestId !== requestId) return
+      if (data.type === 'fetch-cmap') {
+        void handleCMapRequest(data)
+        return
+      }
       if (data.ok === true) {
         finishResolve({
           ok: true,
@@ -425,6 +577,7 @@ export async function extractPdfFromBytes(
     sandboxRunner = null,
     useSandbox = true,
     sandboxTimeoutMs = DEFAULT_PDF_SANDBOX_TIMEOUT_MS,
+    fetchAssetImpl = globalThis.fetch,
     doc = globalThis.document,
     win = globalThis.window,
   } = {},
@@ -492,25 +645,29 @@ export async function extractPdfFromBytes(
         maxChars,
         timeoutMs: sandboxTimeoutMs,
         cMapUrl,
+        fetchAssetImpl,
         doc,
         win,
       })
       if (!sandboxResult?.ok) {
-        return {
-          ok: false,
-          code: sandboxResult?.code || 'PDF_PARSE_ERROR',
-          message: sandboxResult?.message || 'Failed to parse PDF document.',
+        if (!isSandboxBootstrapFallbackCode(sandboxResult?.code)) {
+          return {
+            ok: false,
+            code: sandboxResult?.code || 'PDF_PARSE_ERROR',
+            message: sandboxResult?.message || 'Failed to parse PDF document.',
+          }
         }
+      } else {
+        return finalizeExtractedPages(sandboxResult.pages || [], {
+          title,
+          url,
+          totalPages: sandboxResult.totalPages,
+          maxChars,
+        })
       }
-      return finalizeExtractedPages(sandboxResult.pages || [], {
-        title,
-        url,
-        totalPages: sandboxResult.totalPages,
-        maxChars,
-      })
     } catch (error) {
-      // Only fall back to direct pdfjs loading when iframe creation/mounting itself is unavailable
-      if (!error?.sandboxUnavailable) {
+      // Only fall back to direct pdfjs loading when sandbox iframe/bootstrap itself is unavailable
+      if (!error?.sandboxUnavailable && !isSandboxBootstrapFallbackCode(error?.code)) {
         return {
           ok: false,
           code: error?.code || 'PDF_PARSE_ERROR',
@@ -580,6 +737,7 @@ export async function extractPdfFromUrl(
     maxPages = DEFAULT_PDF_MAX_PAGES,
     maxBytes = DEFAULT_PDF_MAX_BYTES,
     fetchImpl = fetch,
+    fetchAssetImpl = globalThis.fetch,
     loadPdfJs,
     sandboxRunner = null,
     useSandbox = true,
@@ -630,6 +788,7 @@ export async function extractPdfFromUrl(
       maxChars,
       maxPages,
       maxBytes: effectiveMaxBytes,
+      fetchAssetImpl,
       loadPdfJs,
       sandboxRunner,
       useSandbox,
