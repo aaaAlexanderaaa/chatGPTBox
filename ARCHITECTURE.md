@@ -2,32 +2,35 @@
 doc_type: architecture
 status: current
 authority: normative
-last_reconciled: 2026-12-11
+last_reconciled: 2026-12-25
 ---
 
 # ChatGPTBox architecture
 
 ## System and runtime
 
-ChatGPTBox is a Preact browser extension with Chromium Manifest V3 and Firefox
-Manifest V2 builds. It provides page functions, floating conversations, a quick
-popup, full settings, an independent panel, and a DeepSeek Harness client.
-It has no hosted project backend or project database. Optional local Node.js
-processes expose HTTP API and MCP interfaces; external providers and the user's
-local harness remain separate systems.
+ChatGPTBox is a **personal-first, source-public** Preact browser extension
+targeting **Chromium Manifest V3**. It provides all-site page functions,
+floating conversations, a quick popup, full settings, a page-aware Side Panel,
+an independent panel, and local paste/outbound redaction. Active AI connections
+are **ChatGPT Web**, **Gemini Web**, and custom L1 API/Ollama providers; active
+UI locales are `en`, `zh-hans`, and `zh-hant` (all bundled inline). Firefox MV2,
+`-without-katex-and-tiktoken`, DeepSeek Harness (`src/modules/`), Grok Web, and
+10 non-core locales are retired to git history. It has no hosted project backend
+or project database. Optional local Node.js processes expose HTTP API and MCP
+interfaces; external providers remain separate systems.
 
 | Boundary | Source owner | Responsibility |
 | --- | --- | --- |
-| Page entry and context | [Content shell](src/content-script/shell.mjs), [Shell overlays](src/content-script/shell-overlays.mjs), [Shadow host](src/content-script/shadow-host.mjs), [Content UI](src/content-script/index.jsx), [UI injector](src/background/content-ui-injector.mjs), [browser assistant](src/browser-assistant/) | Lightweight `<all_urls>` trigger shell (`content-script.js`, `< 80 KiB`, zero host CSS) that renders the Shadow DOM selection micro-capsule, global Command Bar, and opt-in draft guard directly, then loads `shared.js`/`content-script-ui.js` on demand via `EnsureContentUi` with all page overlays mounted inside Shadow DOM (`CONTENT_UI_CSS_FILES = []`) |
-| Origin-scoped site entries | [ChatGPT proxy entry](src/content-script/chatgpt-proxy-entry.mjs), [ChatGPT native UI](src/native-chatgpt/site-entry.mjs), [Grok proxy entry](src/content-script/grok-proxy-entry.mjs) | `chatgpt-proxy.js` injects dynamically only into dedicated `?chatgptbox_proxy=1` proxy tabs; `native-chatgpt-ui.js` loads on `https://chatgpt.com/*` with minimal native-only dependencies; `grok-proxy.js` loads on `https://grok.com/*` |
-| Shared conversation UI | [Components](src/components/), [ConversationCard](src/components/ConversationCard/index.jsx), [conversation runtime](src/hooks/useConversationRuntime.mjs), [layered content styles](src/content-script/styles-new.css), [chart bundle](src/components/MarkdownRender/genui-charts-entry.mjs) | Conversation presentation (`CardHeader`, `ModelPicker`, `DshDecisionCard`), layered CSS (`src/content-script/styles/*.css`), extension-page chart rendering (`genui-charts.js`), and `CONVERSATION_CHAT_PORT` messaging |
+| Page entry and context | [Content shell](src/content-script/shell.mjs), [Shell overlays](src/content-script/shell-overlays.mjs), [Shadow host](src/content-script/shadow-host.mjs), [Content UI](src/content-script/index.jsx), [UI injector](src/background/content-ui-injector.mjs), [browser assistant](src/browser-assistant/) | Lightweight `<all_urls>` trigger shell (`content-script.js`, `< 80 KiB`, zero host CSS) that renders the Shadow DOM selection micro-capsule, global Command Bar, and opt-in draft guard directly, then loads `shared.js`/`content-script-ui.js` on demand via `EnsureContentUi`. Generic browser assistant overlays mount 100% inside Shadow DOM (`CONTENT_UI_CSS_FILES = []`), while ChatGPT's native enhancement dock and the cross-site paste status toast still mount in host DOM by design |
+| Origin-scoped site entries | [ChatGPT proxy entry](src/content-script/chatgpt-proxy-entry.mjs), [ChatGPT native UI](src/native-chatgpt/site-entry.mjs) | `chatgpt-proxy.js` injects dynamically only into dedicated `?chatgptbox_proxy=1` proxy tabs; `native-chatgpt-ui.js` loads on `https://chatgpt.com/*` with minimal native-only dependencies |
+| Shared conversation UI | [Components](src/components/), [ConversationCard](src/components/ConversationCard/index.jsx), [conversation runtime](src/hooks/useConversationRuntime.mjs), [layered content styles](src/content-script/styles-new.css), [chart bundle](src/components/MarkdownRender/genui-charts-entry.mjs) | Conversation presentation (`CardHeader`, `ModelPicker`), layered CSS (`src/content-script/styles/*.css`), lazy on-demand extension-page chart rendering (`genui-charts.js`), and `CONVERSATION_CHAT_PORT` messaging |
 | Browser background | [Background entry](src/background/index.mjs), [message router](src/background/message-router.mjs), [sender trust](src/background/sender-trust.mjs), [assistant task service](src/background/assistant-task-service.mjs), [capture service](src/background/capture-service.mjs), [tab context service](src/background/tab-context-service.mjs), [dynamic script activator](src/background/dynamic-script-activator.mjs), [providers](src/background/providers/registry.mjs) | Lifecycle wiring, single-router runtime messages (admin, task-list, and URL-history messages restricted to extension pages), persistent background assistant task execution with `ASSISTANT_TASK_PORT`, visible-region & CORS-safe image capture, explicit multi-tab extraction, acyclic provider routing, MV3 opt-in early paste-script registration, and web-engine background services |
 | Provider transport | [Services](src/services/README.md) | API request adaptation and web-provider protocol/state handling |
-| Configuration | [Config storage](src/config/storage.mjs), [config schema](src/config/schema.mjs), [import/export](src/config/import-export.mjs), [engine resolution](src/config/engine-selection.mjs), [ChatGPT Web models](src/config/chatgpt-web-models.mjs), [Grok Web models](src/config/grok-web.mjs) | Defaults, single-write migrations, single-owner site/domain/runtime key schema, secret-stripped selective export and local-key-preserving import, safe reset, engine selection, and web model catalogs |
+| Configuration | [Config storage](src/config/storage.mjs), [config schema](src/config/schema.mjs), [import/export](src/config/import-export.mjs), [engine resolution](src/config/engine-selection.mjs), [ChatGPT Web models](src/config/chatgpt-web-models.mjs) | Defaults, single-write migrations, single-owner site/domain/runtime key schema, secret-stripped selective export and local-key-preserving import, safe reset, engine selection, and web model catalogs |
 | Browser functions | [Function catalog](src/browser-assistant/catalog.mjs), [functions](src/browser-assistant/functions.mjs) | Shared function identity, presets, legacy-tool projection, validation, portable import/export |
-| Optional engine modules | [Module registry](src/modules/index.mjs), [public module API](src/modules/api.mjs) | DeepSeek Harness module boundary (ChatGPT Web and Grok Web settings live directly under `src/popup/components/`) |
-| Settings and popup | [Settings center](src/options/SettingsCenter.jsx), [search index](src/options/settings-search-index.mjs), [options pages](src/options/pages/), [popup](src/popup/) | Grouped 4-section / 8-page settings center with global search (`⌘K`), `@modified` filter, dynamic enabled-engine sub-items, progressive disclosure drawers, and quick popup controls |
-| Local API gateway | [Server](scripts/api-server.mjs), [gateway modules](scripts/lib/gateway-completions.mjs), [bridge page](src/pages/ApiServer/App.jsx) | Authenticated local HTTP clients connected to the extension over WebSocket, decomposed into focused `scripts/lib/gateway-*.mjs` modules (HTTP utils, bridge session, write operations, completions, ChatGPT routes, Grok routes) |
+| Settings and popup | [Settings center](src/options/SettingsCenter.jsx), [search index](src/options/settings-search-index.mjs), [options pages](src/options/pages/), [popup](src/popup/) | Grouped 4-section / 8-page settings center with global search (`⌘K`), `@modified` filter, dynamic enabled-engine sub-items (`ChatGPT Web`, `Gemini Web`), progressive disclosure drawers, and quick popup controls |
+| Local API gateway | [Server](scripts/api-server.mjs), [gateway modules](scripts/lib/gateway-completions.mjs), [bridge page](src/pages/ApiServer/App.jsx) | Authenticated local HTTP clients connected to the extension over WebSocket, decomposed into focused `scripts/lib/gateway-*.mjs` modules (HTTP utils, bridge session, write operations, completions, ChatGPT routes) |
 | Local MCP server | [Server](scripts/mcp-server.mjs) | Authenticated MCP (`ask_chatgpt`, `ask_gemini`, `ask_engine`, `get_engine_run`), using the local API gateway |
 | Drafts client | [Sources](scripts/drafts/), [shared settings](scripts/drafts/settings.shared.txt), [generator](scripts/sync-drafts-engines.mjs), [local updater](scripts/update-drafts.mjs), [guide/packages](docs/drafts/README.md) | Common actions and shared preferences, readable notes with trailing document state, fixed provider bindings and isolated legacy adapters; optional small launchers load versioned code from Drafts' script library |
 
@@ -103,12 +106,6 @@ untouched; native history supplies a future verified reopening. An explicit
 independent request may rebind an owned blank writer after a fresh
 account/idle/no-draft/zero-turn inspection.
 
-For DeepSeek Harness, the full-page UI talks to the module's background gateway.
-RPCs call the configured loopback harness `/api` endpoints. The two downstream
-event streams run from a harness-origin content script and return through the
-module's carrier-tab bridge. The harness owns tool execution and authoritative
-sessions; the extension owns its client presentation and user responses.
-
 ## Unified engine runtime
 
 The [engine contract](docs/engine-contract.md) owns generation, explicit append,
@@ -119,7 +116,7 @@ history and run semantics. [contract](src/engines/contract.mjs),
 resource effects and terminal reduction; the serialized
 [store](src/engines/store.mjs) owns durable claims, bindings and leases.
 [Native adapters](src/engines/adapters.mjs) invoke native web transports
-directly (`chatgpt-proxy-service`, `grok-proxy-service`, `gemini-web-service`)
+directly (`chatgpt-proxy-service`, `gemini-web-service`)
 over the structured [execution sink](src/engines/execution-sink.mjs)
 (`ExecutionChannel`) rather than adapting back through extension Port mocks.
 
@@ -153,13 +150,15 @@ for what was actually tested, installed and observed.
 
 ## Dependency and state boundaries
 
-The core reaches optional modules through the top-level aggregation files:
-`src/modules/api.mjs`, `index.mjs`, `background-services.mjs`, and
-`settings-cards.mjs`. Module implementations receive dependencies through
-injection and the published API; they do not import arbitrary core internals.
-The concrete restrictions live in [ESLint](.eslintrc.json) and the
-[module boundary test](tests/module-boundary.test.mjs). Changing this boundary
-requires updating this owner and both guards together.
+Core module and bundle boundaries are enforced mechanically by
+[ESLint](.eslintrc.json) and the AST-based
+[module boundary test](tests/module-boundary.test.mjs): lower shared layers never
+import feature/UI layers, provider routing remains acyclic, `re2js` and
+`pdfjs-dist` stay isolated out of `shared.js`, `background.js`, and
+`content-script.js`, Chromium `web_accessible_resources` use
+`use_dynamic_url: true`, and retired engine/module paths (`src/modules/`, DSH,
+Grok Web) cannot be re-imported. Changing these boundaries requires updating
+this owner and both guards together.
 
 Shared runtime messages are defined in [the protocol](src/protocol/messages.mjs).
 Update senders and receivers through that owner. Provider-specific request,
@@ -168,8 +167,8 @@ interface contract, rather than being independently inferred by UI surfaces.
 
 Persisted settings and migrations belong to config storage. The browser function
 catalog projects existing selection tools alongside saved functions; this is
-not the removed assistant/ZIP-skill/HTTP-MCP runtime. DeepSeek Harness skills
-belong to that external engine. ChatGPT Web history/cache and acknowledged turn
+separate from the retired extension-internal agent runtime. ChatGPT Web
+history/cache and acknowledged turn
 recovery have separate state owners under `src/services/clients/chatgpt-web/`;
 see [cache lifecycle](docs/cache-lifecycle.md) and
 [gateway recovery](docs/api-server.md#at-most-once-writes-and-bounded-recovery).
@@ -192,9 +191,6 @@ The YouTube reader likewise supplies one asynchronous subtitle snapshot to both
 paths. Page functions wait visibly for acquisition and freeze that snapshot;
 subtitle failures cannot fall back to page chrome. Timestamp locations and DOM
 ranges are distinct source actions, and saved functions contain neither snapshot.
-
-The DSH client preserves the native request `rpcId` into the user-message fold
-and turn association; same-text prompts are not identities.
 
 The conversation Port carries display `answer`, optional `finalContent`, terminal
 `outcome` (`completed`, `stopped`, `incomplete`, `failed`), and `done` (input may
@@ -223,11 +219,7 @@ removing durable history. API request context can omit that target; only a
 successful producer replaces it through `pushRecord`. Failed, incomplete,
 stopped or unadmitted retries retain the original completed record. A new
 ordinary question or connection choice clears the old replacement intent.
-Result consumers use final content only after successful completion. DSH owns
-its progress projection separately from its final text and cancellation request.
-Its `dshStatus` notice may accompany a terminal result; consumers must process
-both fields. After submission, its explicit Stop agent session action requests
-session-wide cancellation. Closing the surface only detaches observation.
+Result consumers use final content only after successful completion.
 
 Local conversation records remain separate from remote continuation fields.
 Cross-provider switches advance a stored binding generation and clear remote
@@ -248,14 +240,17 @@ durable once storage acknowledges the write.
 
 ## Build and verification boundaries
 
-[Webpack build entrypoints](build.mjs) produce Chromium, Firefox, and reduced
-bundles. [Package scripts](package.json) and [CI](.github/workflows/pr-tests.yml)
-declare the supported development runtime. Safari packaging and the former
-extension-internal agent runtime are retired; old documents referring to them
-remain in `docs/history/`.
+[Webpack build entrypoints](build.mjs) produce a single Chromium MV3 build
+(`build/chromium/` and `build/chromium.zip`). [Package scripts](package.json)
+and [CI](.github/workflows/pr-tests.yml) declare the supported development
+runtime. Firefox MV2, `-without-katex-and-tiktoken` reduced archives, Safari
+packaging, the former extension-internal agent runtime, DeepSeek Harness
+(`src/modules/`), Grok Web, and 10 non-core UI locales are retired to git
+history; old documents referring to them remain in `docs/history/` or frozen
+records.
 
 Structural guards and unit tests verify code boundaries; live provider
-compatibility, DSH Web parity, and UI quality require direct verification
+compatibility and UI quality require direct verification
 under the [development contract](docs/contracts/development.md#verify-promises-and-effects).
 Product scope lives in [product contracts](docs/product/contracts.md).
 
@@ -293,7 +288,7 @@ with an unsupported status.
 | Input capture and effects | Existing browser-assistant snapshots, preview, replacement and undo; [shared editable text](src/utils/editable-text.mjs) preserves paragraphs/BRs. The separate [paste target](src/native-chatgpt/paste-target.mjs) also protects the native insertion caret |
 | Site interpretation | [Editor adapter](src/native-chatgpt/editor.mjs): exact HTTPS host, top document, and SPA-aware activation for main `/`, `/c/...`, or ChatGPT Projects `/g/g-p-.../project` & `/g/g-p-.../c/...` URLs; filters hidden/disabled/dialog fallback inputs before requiring a unique visible main editor. Custom GPTs (`/g/g-...` without `g-p-`), authentication and proxy pages stay excluded; selectors do not enter shared provider transport |
 | Settings and persistence | `Privacy & Redaction` owns the local paste check toggle, built-in detector packs, glossary/YAML/regex workbench, live test sandbox, and rich-text/scan-limit policy; `Sites & Enhancements` owns Rewrite Draft, Default Model Lock, site adapters, and extractors; `Functions` owns reusable instructions and `Engines & API` connections. [Native config](src/config/native-chatgpt.mjs) stays dependency-free for the early entry |
-| Model/agent execution | Existing runtime, provider services and external harness. The enhancement creates no new tool loop, conversation database or engine; external invocation continues through existing authenticated API/MCP interfaces |
+| Model/agent execution | Existing runtime and provider services. The enhancement creates no new tool loop, conversation database or engine; external invocation continues through existing authenticated API/MCP interfaces |
 
 Rules use the existing storage key and support legacy literal-policy reads;
 reading does not rewrite storage. Saving validates and atomically publishes the
@@ -314,7 +309,7 @@ This boundary does not sandbox other privileged software.
 Protection covers a trusted, cancelable intercepted paste, not independent
 website clipboard reads, typing, existing drafts, attachments, drag/drop, voice,
 script input or API/MCP material. No clipboard/content-settings permission is
-added. Firefox has no early paste entry or paste toggle. Image-only paste carries
+added. Only desktop Chromium MV3 is targeted (Firefox MV2 is retired). Image-only paste carries
 an unchecked notice; mixed file/text is rejected.
 
 One source document owns one pending operation; a second paste is blocked without
@@ -374,9 +369,9 @@ The browser assistant overhaul keeps every injected page surface isolated from h
 
 | Capability | Source owner | Boundary & isolation rule |
 | --- | --- | --- |
-| Zero-host-CSS Shadow DOM overlays | [Shadow host](src/content-script/shadow-host.mjs), [Shadow mount](src/content-script/shadow-mount.mjs), [Shadow styles](src/content-script/shadow-styles.mjs), [InlineBubble](src/browser-assistant/InlineBubble.jsx), [Markdown](src/components/MarkdownRender/markdown.jsx) | `CONTENT_UI_CSS_FILES` is empty; all injected overlays (micro-capsule, Command Bar, inline bubble, assistant dialog, floating chat, search cards, jump-back notice, element picker, region capture, marginalia popover) mount inside Shadow DOM with keyboard/IME event fencing. In full builds, `build.mjs` extracts pre-inlined `data:font/woff2` KaTeX `@font-face` blocks into `katex-fonts.css`, linked once per page via `ensureKatexHostFonts()` with zero `/node_modules/` URLs |
-| Background assistant tasks & handoff | [Task service](src/background/assistant-task-service.mjs), [Task client](src/services/assistant-tasks.mjs), [Action badge](src/background/action-badge.mjs) | Bubble runs execute in background over virtual provider Ports (`assistantTasks` in `Browser.storage.local`, attachments stripped before persist), surviving popup/bubble close and restarting orphaned active tasks as `incomplete`. Non-extension-page `ASSISTANT_TASK_PORT` connections receive updates only for explicitly watched `taskId`s; task list, task delete, and URL session lookup require an extension page sender. Action badge priority stays `DSH waiting > active/unread tasks > idle` |
-| Lazy locales & offline PDF assets | [Locale sync](src/_locales/language-sync.mjs), [PDF reader](src/services/pdf-reader.mjs), [Build script](build.mjs) | `en`, `zh-hans`, and `zh-hant` stay inline; 10 other locales load on demand from `locales/*.json` via `changeLanguageSafely`. Offline PDF parsing dynamically imports `pdfjs/pdf.min.mjs`, `pdfjs/pdf.worker.min.mjs`, and trimmed CJK `pdfjs/cmaps/` only inside Side Panel / IndependentPanel (`0` bytes in `shared.js`, `background.js`, and `content-script.js`) |
+| Zero-host-CSS Shadow DOM overlays (and host-DOM exceptions) | [Shadow host](src/content-script/shadow-host.mjs), [Shadow mount](src/content-script/shadow-mount.mjs), [Shadow styles](src/content-script/shadow-styles.mjs), [InlineBubble](src/browser-assistant/InlineBubble.jsx), [Markdown](src/components/MarkdownRender/markdown.jsx) | `CONTENT_UI_CSS_FILES` is empty; all generic browser assistant overlays (micro-capsule, Command Bar, inline bubble, assistant dialog, floating chat, search cards, jump-back notice, element picker, region capture, marginalia popover) mount 100% inside Shadow DOM with keyboard/IME event fencing. Two native-page UI pieces still mount in host DOM by design: ChatGPT's native enhancement dock ([enhancement-dock.mjs](src/native-chatgpt/enhancement-dock.mjs), styled via `native-dock.css` on `chatgpt.com`) and the cross-site paste status toast ([paste-controller.mjs](src/native-chatgpt/paste-controller.mjs), which renders only non-sensitive status/cancel chrome while originals remain in source memory and `PasteReview`). `build.mjs` extracts pre-inlined `data:font/woff2` KaTeX `@font-face` blocks into `katex-fonts.css`, linked once per page via `ensureKatexHostFonts()` with zero `/node_modules/` URLs |
+| Background assistant tasks & handoff | [Task service](src/background/assistant-task-service.mjs), [Task client](src/services/assistant-tasks.mjs), [Action badge](src/background/action-badge.mjs) | Bubble runs execute in background over virtual provider Ports (`assistantTasks` in `Browser.storage.local`, attachments stripped before persist), surviving popup/bubble close and restarting orphaned active tasks as `incomplete`. Non-extension-page `ASSISTANT_TASK_PORT` connections receive updates only for explicitly watched `taskId`s; task list, task delete, and URL session lookup require an extension page sender. Action badge priority stays `active/unread tasks > idle` |
+| Inline core locales & offline PDF assets | [Locale sync](src/_locales/language-sync.mjs), [PDF reader](src/services/pdf-reader.mjs), [Build script](build.mjs) | Supported UI locales (`en`, `zh-hans`, `zh-hant`) are all bundled inline (10 non-core locales, `locales/*.json`, and `countries-list` are retired). Offline PDF parsing dynamically imports `pdfjs/pdf.min.mjs`, `pdfjs/pdf.worker.min.mjs`, and trimmed CJK `pdfjs/cmaps/` only inside Side Panel / IndependentPanel (`0` bytes in `shared.js`, `background.js`, and `content-script.js`) |
 | Structured context & multimodal input | [Markdown extractor](src/browser-assistant/markdown-extract.mjs), [Element picker](src/content-script/element-picker.mjs), [Region capture](src/content-script/region-capture.mjs), [Capture service](src/background/capture-service.mjs), [Tab context](src/background/tab-context-service.mjs), [API shared](src/services/apis/shared.mjs) | Readability + Turndown extracts structured Markdown while preserving frozen `blocks` for annotation switching; element picker & region capture (with black-box masking and exact Base64 byte sizing up to 8 MB) supply multimodal image attachments (`<= 4`) to OpenAI, Anthropic, Azure, Custom, and ChatGPT Web (explicitly rejecting unsupported engines). Multi-tab synthesis extracts only user-checked tabs (2–5) and reports skipped/restricted tabs |
-| All-site paste & outbound redaction | [Paste activation](src/background/native-paste-activation.mjs), [Outbound redaction](src/services/outbound-redaction.mjs), [Ephemeral restore](src/redaction/ephemeral-restore.mjs) | User-configured `redactionEnabledSites` stays in `ACTIVATION_ONLY_KEYS` (excluded from portable import/export, cleared on safe reset) and registers MV3 `document_start` paste checks fail-closed. `evaluateOutboundRedaction` guards InlineBubble, BrowserAssistant, Side Panel, and Popup sends (`off` / `warn` / `redact` / `local_only` with local Ollama fallback). Optional placeholder restoration lives strictly in extension-page RAM (`ephemeral-restore.mjs`), excludes secrets, and clears on session switch/close |
-| Diff writing & opt-in draft guard | [Diff view](src/browser-assistant/diff-view.mjs), [Input draft guard](src/content-script/input-draft-guard.mjs) | Editable-input rewrites show word/CJK-char inline diffs with clean-text toggle, live streaming preview, and stale-input overwrite checks. Webpage long-draft protection (`inputDraftGuardEnabled`) defaults to `false` (opt-in), stores only in extension `Browser.storage.local` (30-entry / 7-day cap), and excludes passwords, payment fields, `chatgpt.com`, `redactionEnabledSites`, and obvious secrets |
+| All-site paste & outbound redaction | [Paste activation](src/background/native-paste-activation.mjs), [Outbound redaction](src/services/outbound-redaction.mjs), [Ephemeral restore](src/redaction/ephemeral-restore.mjs) | User-configured `redactionEnabledSites` stays in `ACTIVATION_ONLY_KEYS` (excluded from portable import/export, cleared on safe reset) and registers MV3 `document_start` paste checks fail-closed. `evaluateOutboundRedaction` guards InlineBubble, BrowserAssistant, floating ConversationCard windows, Side Panel, and Popup sends (`off` / `warn` / `redact` / `local_only` with local Ollama fallback). Optional placeholder restoration lives strictly in extension-page RAM (`ephemeral-restore.mjs`), excludes secrets, and clears on session switch/close |
+| Diff writing & opt-in draft guard | [Diff view](src/browser-assistant/diff-view.mjs), [Input draft guard](src/content-script/input-draft-guard.mjs) | Editable-input rewrites show word/CJK-char inline diffs with clean-text toggle, live streaming preview, and stale-input overwrite checks. Webpage long-draft protection (`inputDraftGuardEnabled`) defaults to `false` (strict opt-in; capture-phase listeners attach only when enabled), stores only in extension `Browser.storage.local` (30-entry / 7-day cap), and excludes passwords, payment fields, `chatgpt.com`, `redactionEnabledSites`, and obvious secrets |

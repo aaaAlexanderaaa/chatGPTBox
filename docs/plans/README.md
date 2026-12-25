@@ -2,7 +2,7 @@
 doc_type: guide
 status: current
 authority: guidance
-last_reconciled: 2026-12-11
+last_reconciled: 2026-12-25
 ---
 
 # Execution records
@@ -24,12 +24,12 @@ IDs, and task instructions apply only to their original work.
 | [Review workflow fixes](2026-11-11-review-fixes.md) | Completed: source, documentation and controlled workflow fixes |
 | [Core workflows and confirmed defects](2026-11-08-core-workflows.md) | Completed: core flows and confirmed defects repaired |
 | [Client widgets and Drafts](2026-11-06-genui-client-widgets.md) | Completed: native charts/static widgets and offline Drafts Preview |
-| [ChatGPT native input](2026-10-30-chatgpt-native-input.md) | Active: ChatGPT website rewrite and local paste review (native Cmd+Z verified; IME/BFCache pending) |
+| [ChatGPT native input](2026-10-30-chatgpt-native-input.md) | Completed: ChatGPT website rewrite and local paste review delivered; known ProseMirror extension-Undo, OS IME, and live BFCache limits retained in [product contracts](../product/contracts.md#原生编辑框改写与粘贴的已知边界) |
 | [Documentation reconciliation](2026-10-22-documentation-discipline.md) | Completed: initial documentation discipline alignment |
 | [Browser assistant first delivery](2026-10-21-browser-assistant.md) | Completed: initial page functions and browser assistant UI |
 | [Engines and providers](2026-09-17-engines-providers.md) | Historical implementation record; live rules live in product contracts |
-| [Grok integration](2026-08-17-grok-web.md) | Historical execution recipe |
-| [DeepSeek Harness full client](2026-08-18-dsh-full-client.md) | Historical execution recipe |
+| [Grok integration](2026-08-17-grok-web.md) | Historical execution recipe (Grok Web retired to git history) |
+| [DeepSeek Harness full client](2026-08-18-dsh-full-client.md) | Historical execution recipe (DeepSeek Harness retired to git history) |
 | [August platform roadmap](../product/roadmap.md) | Historical sequencing record |
 | [June architecture plan](../architecture-improvement-plan.md) | Historical architecture plan |
 
