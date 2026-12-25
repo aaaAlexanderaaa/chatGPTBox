@@ -49,6 +49,7 @@ import {
   buildResearchContextPacket,
   buildSourceCandidateEntry,
   canonicalizeUrl,
+  isHttpUrl,
   postJsonToConfiguredEndpoint,
   sanitizeOptionalHttpUrl,
 } from '../../browser-assistant/personal-exits.mjs'
@@ -100,6 +101,7 @@ export function PageContextBar({
   const [tasks, setTasks] = useState([])
   const [showAllTasks, setShowAllTasks] = useState(false)
   const fileInputRef = useRef(null)
+  const exitsToggleRef = useRef(null)
   const onTaskSessionSyncedRef = useRef(onTaskSessionSynced)
   onTaskSessionSyncedRef.current = onTaskSessionSynced
 
@@ -137,6 +139,25 @@ export function PageContextBar({
       unsub()
     }
   }, [])
+
+  // Reset source candidate note/tags whenever the active tab URL changes
+  useEffect(() => {
+    setCandidateNote('')
+    setCandidateTags('')
+  }, [activeTab?.url])
+
+  // Close the Export / Send popover on Escape
+  useEffect(() => {
+    if (!exitsOpen) return undefined
+    const onKeyDown = (event) => {
+      if (event.key !== 'Escape' || event.isComposing) return
+      event.preventDefault()
+      setExitsOpen(false)
+      exitsToggleRef.current?.focus?.()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [exitsOpen])
 
   // Query URL-matched history whenever active tab URL changes
   useEffect(() => {
@@ -354,9 +375,23 @@ export function PageContextBar({
   const currentSourceUrl = attachedContext?.sourceUrl || session?.sourceUrl || activeTab?.url || ''
   const currentSourceTitle =
     attachedContext?.sourceTitle || session?.sourceTitle || activeTab?.title || session?.sessionName || ''
+  const hasValidCandidateUrl = isHttpUrl(currentSourceUrl)
   const hasExportableContent = Boolean(
     currentSourceUrl || attachedContext?.markdown || session?.conversationRecords?.length > 0,
   )
+
+  const openExitEndpointsSettings = () => {
+    const url = Browser.runtime.getURL(
+      'options.html?tab=data&settings_only=true#personal-exit-endpoints',
+    )
+    if (typeof Browser.tabs?.create === 'function') {
+      void Browser.tabs.create({ url }).catch(() => {
+        window.open?.(url, '_blank', 'noopener')
+      })
+    } else {
+      window.open?.(url, '_blank', 'noopener')
+    }
+  }
 
   const showExitFeedback = (kind, message) => {
     setExitToast({ kind, message })
@@ -475,7 +510,7 @@ export function PageContextBar({
       if (res.ok) {
         showExitFeedback('ok', t('Sent reading card to webhook.'))
       } else {
-        showExitFeedback('error', res.error || t('Could not send to endpoint.'))
+        showExitFeedback('error', t(res.error || 'Webhook request failed.'))
       }
     } finally {
       setExitBusy('')
@@ -491,13 +526,15 @@ export function PageContextBar({
     })
 
   const handleCopySourceCandidate = async () => {
-    if (!currentSourceUrl && !currentSourceTitle) {
-      showExitFeedback('error', t('No active page URL or conversation to export.'))
+    if (!hasValidCandidateUrl) {
+      showExitFeedback('error', t('Open an http(s) webpage to capture a source candidate.'))
       return
     }
     try {
       const entry = buildCurrentCandidate()
       await copyTextWhenReady(() => entry.toml)
+      setCandidateNote('')
+      setCandidateTags('')
       showExitFeedback('ok', t('Source candidate TOML copied to clipboard.'))
     } catch (error) {
       showExitFeedback('error', t(error?.message || 'Could not copy to clipboard. Please try again.'))
@@ -506,8 +543,8 @@ export function PageContextBar({
 
   const handleSendSourceCandidate = async () => {
     if (!sourceInboxWebhookUrl) return
-    if (!currentSourceUrl && !currentSourceTitle) {
-      showExitFeedback('error', t('No active page URL or conversation to export.'))
+    if (!hasValidCandidateUrl) {
+      showExitFeedback('error', t('Open an http(s) webpage to capture a source candidate.'))
       return
     }
     setExitBusy('source-candidate')
@@ -519,9 +556,11 @@ export function PageContextBar({
         toml: entry.toml,
       })
       if (res.ok) {
+        setCandidateNote('')
+        setCandidateTags('')
         showExitFeedback('ok', t('Sent source candidate to inbox.'))
       } else {
-        showExitFeedback('error', res.error || t('Could not send to endpoint.'))
+        showExitFeedback('error', t(res.error || 'Webhook request failed.'))
       }
     } finally {
       setExitBusy('')
@@ -565,6 +604,7 @@ export function PageContextBar({
 
         <button
           type="button"
+          aria-expanded={tabsOpen}
           onClick={() => void openMultiTabPicker()}
           className={cn(
             'inline-flex items-center gap-1 px-2 py-1 rounded-full border border-border bg-secondary/70 hover:bg-secondary text-foreground transition-colors',
@@ -600,6 +640,7 @@ export function PageContextBar({
         {urlSessions.length > 0 && (
           <button
             type="button"
+            aria-expanded={historyOpen}
             onClick={() => {
               setHistoryOpen((prev) => !prev)
               setTabsOpen(false)
@@ -613,6 +654,7 @@ export function PageContextBar({
         )}
 
         <button
+          ref={exitsToggleRef}
           type="button"
           aria-expanded={exitsOpen}
           aria-label={t('Export / Send')}
@@ -636,6 +678,7 @@ export function PageContextBar({
         {restoreCount > 0 && (
           <button
             type="button"
+            aria-pressed={restoreDisplayEnabled}
             onClick={onToggleRestoreDisplay}
             className={cn(
               'inline-flex items-center gap-1 px-2 py-1 rounded-full border transition-colors ml-auto',
@@ -763,12 +806,12 @@ export function PageContextBar({
           </div>
 
           {/* Exit 1: Research Context Packet */}
-          <div className="space-y-1">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-medium text-foreground">{t('Research Packet')}</span>
-              <span className="text-[10px] text-muted-foreground truncate">
+          <div className="space-y-1.5">
+            <div className="space-y-0.5">
+              <div className="font-medium text-foreground">{t('Research Packet')}</div>
+              <p className="text-[11px] text-muted-foreground leading-snug">
                 {t('Markdown with source frontmatter, attached context, and Q&A')}
-              </span>
+              </p>
             </div>
             <div className="flex flex-wrap gap-1.5">
               <button
@@ -791,12 +834,12 @@ export function PageContextBar({
           </div>
 
           {/* Exit 2: Drafts Reading Card */}
-          <div className="pt-2 border-t border-border/60 space-y-1">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-medium text-foreground">{t('Drafts Reading Card')}</span>
-              <span className="text-[10px] text-muted-foreground truncate">
+          <div className="pt-2 border-t border-border/60 space-y-1.5">
+            <div className="space-y-0.5">
+              <div className="font-medium text-foreground">{t('Drafts Reading Card')}</div>
+              <p className="text-[11px] text-muted-foreground leading-snug">
                 {t('Clean reading note with canonical link and key takeaways')}
-              </span>
+              </p>
             </div>
             <div className="flex flex-wrap gap-1.5">
               <button
@@ -837,35 +880,43 @@ export function PageContextBar({
 
           {/* Exit 3: Source Candidate */}
           <div className="pt-2 border-t border-border/60 space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-medium text-foreground">{t('Source Candidate')}</span>
-              <span className="text-[10px] text-muted-foreground truncate">
+            <div className="space-y-0.5">
+              <div className="font-medium text-foreground">{t('Source Candidate')}</div>
+              <p className="text-[11px] text-muted-foreground leading-snug">
                 {t('Canonical link entry for your source inbox')}
-              </span>
+              </p>
             </div>
+            {!hasValidCandidateUrl && (
+              <p className="text-[11px] text-muted-foreground">
+                {t('Open an http(s) webpage to capture a source candidate.')}
+              </p>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
               <input
                 type="text"
                 value={candidateNote}
+                disabled={!hasValidCandidateUrl}
                 onInput={(e) => setCandidateNote(e.currentTarget.value)}
                 aria-label={t('Source candidate note')}
                 placeholder={t('Optional note or rationale…')}
-                className="px-2 py-1 text-[11px] rounded border border-border bg-input text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/30"
+                className="px-2 py-1 text-[11px] rounded border border-border bg-input text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/30 disabled:opacity-50"
               />
               <input
                 type="text"
                 value={candidateTags}
+                disabled={!hasValidCandidateUrl}
                 onInput={(e) => setCandidateTags(e.currentTarget.value)}
                 aria-label={t('Source candidate tags')}
                 placeholder={t('Tags (comma-separated)')}
-                className="px-2 py-1 text-[11px] rounded border border-border bg-input text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/30"
+                className="px-2 py-1 text-[11px] rounded border border-border bg-input text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/30 disabled:opacity-50"
               />
             </div>
             <div className="flex flex-wrap gap-1.5">
               <button
                 type="button"
+                disabled={!hasValidCandidateUrl}
                 onClick={() => void handleCopySourceCandidate()}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-border bg-secondary/70 hover:bg-secondary text-foreground transition-colors"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-border bg-secondary/70 hover:bg-secondary text-foreground transition-colors disabled:opacity-50"
               >
                 <BookmarkPlus className="w-3 h-3" />
                 <span>{t('Copy TOML')}</span>
@@ -873,7 +924,7 @@ export function PageContextBar({
               {sourceInboxWebhookUrl && (
                 <button
                   type="button"
-                  disabled={exitBusy === 'source-candidate'}
+                  disabled={!hasValidCandidateUrl || exitBusy === 'source-candidate'}
                   onClick={() => void handleSendSourceCandidate()}
                   className="inline-flex items-center gap-1 px-2 py-1 rounded border border-primary/40 bg-primary/10 hover:bg-primary/15 text-primary font-medium transition-colors disabled:opacity-50"
                 >
@@ -889,6 +940,19 @@ export function PageContextBar({
               )}
             </div>
           </div>
+
+          {!outboundWebhookUrl && !sourceInboxWebhookUrl && (
+            <div className="pt-2 border-t border-border/60">
+              <button
+                type="button"
+                onClick={openExitEndpointsSettings}
+                className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-primary hover:underline transition-colors text-left"
+              >
+                <ExternalLink className="w-3 h-3 shrink-0" />
+                <span>{t('Configure exit webhooks in Data, History & Diagnostics')}</span>
+              </button>
+            </div>
+          )}
 
           {exitToast && (
             <div

@@ -108,13 +108,26 @@ export function canonicalizeUrl(rawUrl) {
 }
 
 /**
+ * Return true when rawUrl is a valid http:// or https:// URL with a hostname.
+ */
+export function isHttpUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false
+  try {
+    const parsed = new URL(rawUrl.trim())
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.hostname)
+  } catch {
+    return false
+  }
+}
+
+/**
  * Validate an optional outbound HTTP(S) endpoint URL.
  * Returns '' when blank, normalized http(s) URL string when valid, or throws.
  */
 export function normalizeOptionalHttpUrl(raw) {
   if (raw === undefined || raw === null) return ''
   if (typeof raw !== 'string') {
-    throw new Error('Endpoint URL must be a valid http:// or https:// URL.')
+    throw new Error('Webhook URL must use http:// or https://.')
   }
   const trimmed = raw.trim()
   if (!trimmed) return ''
@@ -122,10 +135,10 @@ export function normalizeOptionalHttpUrl(raw) {
   try {
     parsed = new URL(trimmed)
   } catch {
-    throw new Error('Enter a valid http:// or https:// URL.')
+    throw new Error('Webhook URL must use http:// or https://.')
   }
   if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.hostname) {
-    throw new Error('Endpoint URL must start with http:// or https://.')
+    throw new Error('Webhook URL must use http:// or https://.')
   }
   return parsed.toString()
 }
@@ -354,13 +367,13 @@ export async function postJsonToConfiguredEndpoint(
   try {
     targetUrl = normalizeOptionalHttpUrl(url)
   } catch (error) {
-    return { ok: false, status: 0, error: error?.message || 'Invalid endpoint URL.' }
+    return { ok: false, status: 0, error: error?.message || 'Webhook URL must use http:// or https://.' }
   }
   if (!targetUrl) {
-    return { ok: false, status: 0, error: 'Endpoint URL is not configured.' }
+    return { ok: false, status: 0, error: 'Webhook URL must use http:// or https://.' }
   }
   if (typeof fetchImpl !== 'function') {
-    return { ok: false, status: 0, error: 'Fetch API is unavailable.' }
+    return { ok: false, status: 0, error: 'Webhook request failed.' }
   }
 
   const controller = typeof AbortController === 'function' ? new AbortController() : null
@@ -392,7 +405,7 @@ export async function postJsonToConfiguredEndpoint(
     return {
       ok: false,
       status,
-      error: detail || `Endpoint returned HTTP ${status || 'error'}.`,
+      error: detail || 'Webhook request failed.',
     }
   } catch (error) {
     if (error?.name === 'AbortError') {
@@ -401,7 +414,7 @@ export async function postJsonToConfiguredEndpoint(
     return {
       ok: false,
       status: 0,
-      error: error?.message || 'Could not reach configured endpoint.',
+      error: error?.message || 'Webhook request failed.',
     }
   } finally {
     if (timer !== null) clearTimeout(timer)

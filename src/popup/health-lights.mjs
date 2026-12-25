@@ -4,8 +4,10 @@
 // 3. Privacy Guard (outboundRedactionMode + current-site paste redaction status)
 
 import { getSelectionString, resolveEngine } from '../config/engine-selection.mjs'
+import { resolveLocalFallbackEngine } from '../config/local-fallback.mjs'
 import { resolveDualTrackEngine } from '../services/assistant-tasks.mjs'
 import { isChatgptWebHealthStale } from '../services/clients/chatgpt-web/degradation-telemetry.mjs'
+import { isChatgptAccessTokenExpired } from '../utils/chatgpt-auth-token.mjs'
 
 export const OUTBOUND_MODE_LABELS = Object.freeze({
   off: 'Off',
@@ -31,6 +33,7 @@ function hasMissingL1ApiKey(selection, config) {
 export function computePopupHealthLights({
   config = {},
   bridgeTabOpen = false,
+  chatgptRuntimePaused = false,
   geminiRuntimePaused = false,
   chatgptWebHealth = null,
   isRedactionSite = false,
@@ -88,13 +91,14 @@ export function computePopupHealthLights({
         : `${fastShort} / ${deepShort}`
       : fastShort || deepShort || 'Unconfigured'
 
-  const chatgptPaused =
-    config?.chatgptWebEnabled !== false && config?.chatgptWebAccountPaused === true
-  const geminiPaused =
-    config?.geminiWebEnabled === true &&
-    (config?.geminiWebAccountPaused === true || Boolean(geminiRuntimePaused))
+  const chatgptPaused = config?.chatgptWebEnabled !== false && Boolean(chatgptRuntimePaused)
+  const geminiPaused = config?.geminiWebEnabled === true && Boolean(geminiRuntimePaused)
   const activeSelections = [...new Set([fastSelection, deepSelection].filter(Boolean))]
   const missingKeySelection = activeSelections.find((sel) => hasMissingL1ApiKey(sel, config)) || ''
+  const chatgptSelectedNeedsAuth =
+    config?.chatgptWebEnabled !== false &&
+    activeSelections.some((sel) => sel.startsWith('chatgptweb/')) &&
+    (!String(config?.accessToken || '').trim() || isChatgptAccessTokenExpired(config.accessToken))
   const geminiSelectedNotReady =
     config?.geminiWebEnabled === true &&
     config?.geminiWebReady !== true &&
@@ -158,6 +162,18 @@ export function computePopupHealthLights({
       action: 'settings',
       targetPage: 'engines',
     }
+  } else if (chatgptSelectedNeedsAuth) {
+    engines = {
+      id: 'engines',
+      title: 'Engines',
+      status: 'warn',
+      badge: 'Sign in to ChatGPT',
+      detail: trackSummary,
+      fastSelection,
+      deepSelection,
+      action: 'settings',
+      targetPage: 'chatgptweb',
+    }
   } else if (geminiSelectedNotReady) {
     engines = {
       id: 'engines',
@@ -171,30 +187,42 @@ export function computePopupHealthLights({
       targetPage: 'geminiweb',
     }
   } else if (freshChatgptWebHealth?.modelMismatch) {
+    const requestedModel = freshChatgptWebHealth.requestedModel || 'model'
+    const actualModel = freshChatgptWebHealth.actualModel || 'unknown'
     engines = {
       id: 'engines',
       title: 'Engines',
       status: 'warn',
       badge: 'Model downgraded',
       detail: trackSummary,
-      degradationDetail: `Requested ${freshChatgptWebHealth.requestedModel || 'model'}, got ${
-        freshChatgptWebHealth.actualModel || 'unknown'
-      }`,
+      degradationInfo: {
+        kind: 'model_mismatch',
+        requestedModel,
+        actualModel,
+      },
+      degradationDetail: `Requested ${requestedModel}, got ${actualModel}`,
       fastSelection,
       deepSelection,
       action: 'settings',
       targetPage: 'chatgptweb',
     }
   } else if (chatgptPowDegraded) {
+    const powDifficulty = freshChatgptWebHealth.powDifficulty || ''
+    const powSeverity = freshChatgptWebHealth.powSeverity
     engines = {
       id: 'engines',
       title: 'Engines',
       status: 'warn',
       badge: 'High PoW friction',
       detail: trackSummary,
-      degradationDetail: freshChatgptWebHealth.powDifficulty
-        ? `Sentinel PoW difficulty ${freshChatgptWebHealth.powDifficulty} (${freshChatgptWebHealth.powSeverity})`
-        : `Sentinel PoW friction (${freshChatgptWebHealth.powSeverity})`,
+      degradationInfo: {
+        kind: 'pow_friction',
+        powDifficulty,
+        powSeverity,
+      },
+      degradationDetail: powDifficulty
+        ? `Sentinel PoW difficulty ${powDifficulty} (${powSeverity})`
+        : `Sentinel PoW friction (${powSeverity})`,
       fastSelection,
       deepSelection,
       action: 'settings',
@@ -217,7 +245,7 @@ export function computePopupHealthLights({
   // 3. Privacy Guard
   const rawMode = config?.outboundRedactionMode || 'off'
   const modeLabel = OUTBOUND_MODE_LABELS[rawMode] || OUTBOUND_MODE_LABELS.off
-  const localMissing = rawMode === 'local_only' && !String(config?.localFallbackEngine || '').trim()
+  const localMissing = rawMode === 'local_only' && !resolveLocalFallbackEngine(config)
 
   let privacy
   if (localMissing) {

@@ -8,6 +8,36 @@ import { CHATGPT_WEB_HEALTH_TELEMETRY_KEY } from '../../services/clients/chatgpt
 import { computePopupHealthLights } from '../health-lights.mjs'
 
 const GEMINI_WEB_RUNTIME_KEY = 'geminiWebRuntimeV1'
+const CHATGPT_WEB_CONVERSATION_META_KEY = 'chatgptWebConversationMeta'
+
+function translateWithVars(t, key, vars) {
+  const translated = t(key, vars)
+  if (typeof translated !== 'string') return ''
+  return translated.replace(/\{\{(\w+)\}\}/g, (match, name) =>
+    Object.hasOwn(vars, name) && vars[name] !== undefined ? String(vars[name]) : match,
+  )
+}
+
+function formatDegradationDetail(light, t) {
+  const info = light?.degradationInfo
+  if (info?.kind === 'model_mismatch') {
+    return translateWithVars(t, 'Requested {{requested}}, got {{actual}}', {
+      requested: info.requestedModel || 'model',
+      actual: info.actualModel || 'unknown',
+    })
+  }
+  if (info?.kind === 'pow_friction') {
+    const severityLabel = info.powSeverity === 'severe' ? t('Severe') : t('Elevated')
+    if (info.powDifficulty) {
+      return translateWithVars(t, 'Sentinel PoW difficulty {{difficulty}} ({{severity}})', {
+        difficulty: info.powDifficulty,
+        severity: severityLabel,
+      })
+    }
+    return `${t('High Sentinel PoW friction')} (${severityLabel})`
+  }
+  return light?.degradationDetail || ''
+}
 
 function dotStyleForStatus(status) {
   if (status === 'ok') return { backgroundColor: 'var(--status-ok, #18794e)' }
@@ -42,6 +72,7 @@ export function HealthLightsStrip({
 }) {
   const { t } = useTranslation()
   const [bridgeTabOpen, setBridgeTabOpen] = useState(false)
+  const [chatgptRuntimePaused, setChatgptRuntimePaused] = useState(false)
   const [geminiRuntimePaused, setGeminiRuntimePaused] = useState(false)
   const [chatgptWebHealth, setChatgptWebHealth] = useState(null)
 
@@ -93,17 +124,23 @@ export function HealthLightsStrip({
     let active = true
     if (config?.chatgptWebEnabled !== false && typeof Browser.storage?.local?.get === 'function') {
       void Browser.storage.local
-        .get(CHATGPT_WEB_HEALTH_TELEMETRY_KEY)
+        .get([CHATGPT_WEB_HEALTH_TELEMETRY_KEY, CHATGPT_WEB_CONVERSATION_META_KEY])
         .then((raw) => {
           if (!active) return
           const value = raw?.[CHATGPT_WEB_HEALTH_TELEMETRY_KEY]
+          const meta = raw?.[CHATGPT_WEB_CONVERSATION_META_KEY]
           setChatgptWebHealth(value && typeof value === 'object' ? value : null)
+          setChatgptRuntimePaused(meta?.safetyLock?.reason === 'rate_limited')
         })
         .catch(() => {
-          if (active) setChatgptWebHealth(null)
+          if (active) {
+            setChatgptWebHealth(null)
+            setChatgptRuntimePaused(false)
+          }
         })
     } else {
       setChatgptWebHealth(null)
+      setChatgptRuntimePaused(false)
     }
     return () => {
       active = false
@@ -115,12 +152,21 @@ export function HealthLightsStrip({
       computePopupHealthLights({
         config,
         bridgeTabOpen,
+        chatgptRuntimePaused,
         geminiRuntimePaused,
         chatgptWebHealth,
         isRedactionSite,
         host,
       }),
-    [config, bridgeTabOpen, geminiRuntimePaused, chatgptWebHealth, isRedactionSite, host],
+    [
+      config,
+      bridgeTabOpen,
+      chatgptRuntimePaused,
+      geminiRuntimePaused,
+      chatgptWebHealth,
+      isRedactionSite,
+      host,
+    ],
   )
 
   const handleLightClick = (light) => {
@@ -145,15 +191,22 @@ export function HealthLightsStrip({
     >
       {lights.map((light) => {
         const isAlert = light.status === 'warn' || light.status === 'danger'
+        const badgeLabel = isAlert
+          ? t(light.badge)
+          : light.id === 'engines'
+          ? light.badge
+          : t(light.badge)
+        const degradationText = formatDegradationDetail(light, t)
         const baseTooltip =
           light.id === 'engines' && (light.fastSelection || light.deepSelection)
             ? `${t('Fast')}: ${light.fastSelection || '—'} · ${t('Deep')}: ${
                 light.deepSelection || '—'
               }`
-            : t(light.badge)
-        const tooltip = light.degradationDetail
-          ? `${baseTooltip} — ${light.degradationDetail}`
-          : baseTooltip
+            : badgeLabel
+        const tooltip = degradationText ? `${baseTooltip} — ${degradationText}` : baseTooltip
+        const ariaLabel = degradationText
+          ? `${t(light.title)}: ${badgeLabel}. ${degradationText}`
+          : `${t(light.title)}: ${badgeLabel}`
         return (
           <button
             key={light.id}
@@ -161,6 +214,7 @@ export function HealthLightsStrip({
             data-health-light={light.id}
             data-health-status={light.status}
             title={tooltip}
+            aria-label={ariaLabel}
             onClick={() => handleLightClick(light)}
             className="w-full flex items-center justify-between gap-2 px-3 py-1.5 text-left hover:bg-secondary/60 transition-colors"
           >
@@ -178,12 +232,10 @@ export function HealthLightsStrip({
                   className="inline-flex items-center px-2 py-0.5 rounded-full border text-[11px] font-medium truncate"
                   style={pillStyleForStatus(light.status)}
                 >
-                  {t(light.badge)}
+                  {badgeLabel}
                 </span>
               ) : (
-                <span className="text-[11px] text-muted-foreground truncate">
-                  {light.id === 'engines' ? light.badge : t(light.badge)}
-                </span>
+                <span className="text-[11px] text-muted-foreground truncate">{badgeLabel}</span>
               )}
               <ChevronRight className="w-3.5 h-3.5 text-muted-foreground/70 shrink-0" />
             </span>

@@ -100,6 +100,14 @@ export function isSelectionUiEnabled(config, opts) {
   return false
 }
 
+export function resolveShellLang(config, navigatorLanguage) {
+  const pref =
+    config && typeof config.preferredLanguage === 'string' && config.preferredLanguage !== 'auto'
+      ? config.preferredLanguage
+      : ''
+  return pref || (config && config.userLanguage) || navigatorLanguage || 'en'
+}
+
 export function buildLightweightFunctionList(config, hostname, lang) {
   return listLightweightFunctions(config, {
     lang,
@@ -226,9 +234,7 @@ export function installContentScriptShell(options) {
   }
 
   const resolveLang = (config) =>
-    (config && (config.preferredLanguage || config.userLanguage)) ||
-    (win.navigator && win.navigator.language) ||
-    'zh'
+    resolveShellLang(config, win.navigator && win.navigator.language)
 
   const muteCurrentSite = () => {
     const host = normalizeDomainHost(win.location.hostname)

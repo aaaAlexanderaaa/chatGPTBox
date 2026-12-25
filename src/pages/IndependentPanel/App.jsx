@@ -525,7 +525,7 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
       {isNarrow && !collapsed && (
         <button
           type="button"
-          aria-label="Close sidebar"
+          aria-label={t('Close sidebar')}
           className="fixed inset-0 z-40 bg-black/40"
           onClick={() => setCollapsed(true)}
         />
@@ -581,7 +581,7 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
               <button
                 type="button"
                 onClick={() => setSessionSearch('')}
-                aria-label="Clear search"
+                aria-label={t('Clear search')}
                 className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
               >
                 <X className="w-4 h-4" />

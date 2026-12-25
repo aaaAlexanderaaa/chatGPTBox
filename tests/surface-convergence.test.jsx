@@ -19,11 +19,25 @@ import {
   resolvePresetLocale,
 } from '../src/browser-assistant/preset-metadata.mjs'
 import { listFunctions } from '../src/browser-assistant/catalog.mjs'
-import { buildLightweightFunctionList } from '../src/content-script/shell.mjs'
+import {
+  buildLightweightFunctionList,
+  resolveShellLang,
+} from '../src/content-script/shell.mjs'
 import { mountCommandBarShell } from '../src/content-script/shell-overlays.mjs'
 import { config as menuConfig } from '../src/content-script/menu-tools/index.mjs'
 import { computePopupHealthLights } from '../src/popup/health-lights.mjs'
 import { HealthLightsStrip } from '../src/popup/components/HealthLightsStrip.jsx'
+import { GeneralTab } from '../src/popup/components/GeneralTab.jsx'
+import { EnginesTab } from '../src/popup/components/EnginesTab.jsx'
+import { DataDiagnosticsPage } from '../src/options/pages/DataDiagnosticsPage.jsx'
+import SettingsCenter from '../src/options/SettingsCenter.jsx'
+import {
+  SETTINGS_SEARCH_ITEMS,
+  parseSectionFromLocation,
+} from '../src/options/settings-search-index.mjs'
+import { PageContextBar } from '../src/pages/IndependentPanel/PageContextBar.jsx'
+import { isHttpUrl, postJsonToConfiguredEndpoint } from '../src/browser-assistant/personal-exits.mjs'
+import { resolveLocalFallbackEngine } from '../src/config/local-fallback.mjs'
 import Popup from '../src/popup/PopupNew.jsx'
 import { BrowserAssistant } from '../src/browser-assistant/Assistant.jsx'
 import { captureContext, captureInput } from '../src/browser-assistant/context.mjs'
@@ -290,6 +304,7 @@ describe('Surface 3 Popup Control & Ambient Health-Light Hub', () => {
     themeMode: 'light',
     preferredLanguage: 'en',
     selectionTriggerMode: 'minimal',
+    accessToken: 'tok-active',
     modelName: 'chatgptweb/gpt-6-thinking',
     fastEngineSelection: 'openai/gpt-4o-mini',
     deepEngineSelection: 'chatgptweb/gpt-6-thinking',
@@ -336,11 +351,43 @@ describe('Surface 3 Popup Control & Ambient Health-Light Hub', () => {
     })
     expect(bOpen).toMatchObject({ status: 'ok', badge: 'Bridge open', action: 'open-bridge' })
 
-    // Auth pause -> danger; missing L1 API key -> warn
-    const [, ePaused] = computePopupHealthLights({
-      config: { ...baseConfig, chatgptWebAccountPaused: true },
+    // Runtime auth pause -> danger (ghost config keys ignored); missing/expired ChatGPT token -> warn
+    const [, eGhostIgnored] = computePopupHealthLights({
+      config: { ...baseConfig, chatgptWebAccountPaused: true, geminiWebAccountPaused: true },
     })
-    expect(ePaused).toMatchObject({ status: 'danger', targetPage: 'chatgptweb' })
+    expect(eGhostIgnored.status).toBe('ok')
+
+    const [, ePaused] = computePopupHealthLights({
+      config: baseConfig,
+      chatgptRuntimePaused: true,
+    })
+    expect(ePaused).toMatchObject({
+      status: 'danger',
+      badge: 'ChatGPT paused',
+      targetPage: 'chatgptweb',
+    })
+
+    const [, eNoToken] = computePopupHealthLights({
+      config: { ...baseConfig, accessToken: '' },
+    })
+    expect(eNoToken).toMatchObject({
+      status: 'warn',
+      badge: 'Sign in to ChatGPT',
+      targetPage: 'chatgptweb',
+    })
+
+    const expiredPayload = btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) - 600 }))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '')
+    const [, eExpiredToken] = computePopupHealthLights({
+      config: { ...baseConfig, accessToken: `hdr.${expiredPayload}.sig` },
+    })
+    expect(eExpiredToken).toMatchObject({
+      status: 'warn',
+      badge: 'Sign in to ChatGPT',
+      targetPage: 'chatgptweb',
+    })
 
     const [, eGemPaused] = computePopupHealthLights({
       config: { ...baseConfig, geminiWebEnabled: true },
@@ -364,7 +411,7 @@ describe('Surface 3 Popup Control & Ambient Health-Light Hub', () => {
     })
     expect(eNoKey).toMatchObject({ status: 'warn', badge: 'API key missing', targetPage: 'engines' })
 
-    // Privacy modes & site paste
+    // Privacy modes & single-source local fallback resolution
     const [, , pRedact] = computePopupHealthLights({
       config: { ...baseConfig, outboundRedactionMode: 'redact' },
       isRedactionSite: true,
@@ -375,6 +422,36 @@ describe('Surface 3 Popup Control & Ambient Health-Light Hub', () => {
       config: { ...baseConfig, outboundRedactionMode: 'local_only', localFallbackEngine: '' },
     })
     expect(pLocalUnset).toMatchObject({ status: 'warn', badge: 'Local model unset' })
+
+    // Auto-detected enabled local Ollama shows ok even when localFallbackEngine is empty
+    const ollamaConfig = {
+      ...baseConfig,
+      outboundRedactionMode: 'local_only',
+      localFallbackEngine: '',
+      l1Providers: [
+        ...baseConfig.l1Providers,
+        {
+          id: 'ollama',
+          name: 'Ollama',
+          format: 'ollama',
+          baseUrl: 'http://127.0.0.1:11434',
+          models: [{ id: 'qwen2.5:14b', enabled: true }],
+        },
+      ],
+    }
+    expect(resolveLocalFallbackEngine(ollamaConfig)).toBe('ollama/qwen2.5:14b')
+    const [, , pLocalAutoOk] = computePopupHealthLights({ config: ollamaConfig })
+    expect(pLocalAutoOk).toMatchObject({ status: 'ok', badge: 'Local Ollama' })
+
+    // Non-local / deleted explicit fallback without local Ollama accurately warns
+    const [, , pLocalHostedWarn] = computePopupHealthLights({
+      config: {
+        ...baseConfig,
+        outboundRedactionMode: 'local_only',
+        localFallbackEngine: 'openai/gpt-4o-mini',
+      },
+    })
+    expect(pLocalHostedWarn).toMatchObject({ status: 'warn', badge: 'Local model unset' })
   })
 
   it('renders single-screen Popup Hub without Chat/Settings tab switch and wires Health Light actions', async () => {
@@ -509,5 +586,371 @@ describe('Surface 3 Popup Control & Ambient Health-Light Hub', () => {
       engineLight.click()
     })
     expect(onOpenSettings).toHaveBeenCalledWith('geminiweb')
+  })
+
+  it('reads ChatGPT rate_limited safetyLock and exposes localized aria-label/title for PoW degradation in HealthLightsStrip', async () => {
+    vi.spyOn(Browser.storage.local, 'get').mockResolvedValue({
+      chatgptWebConversationMeta: { safetyLock: { reason: 'rate_limited' } },
+    })
+
+    await act(async () => {
+      render(
+        <HealthLightsStrip
+          config={baseConfig}
+          host="example.com"
+          isRedactionSite={false}
+          onOpenSettings={() => {}}
+        />,
+        root,
+      )
+    })
+    await act(tick)
+    await act(tick)
+
+    const pausedLight = root.querySelector('[data-health-light="engines"]')
+    expect(pausedLight.getAttribute('data-health-status')).toBe('danger')
+    expect(pausedLight.textContent).toContain('ChatGPT paused')
+
+    act(() => render(null, root))
+
+    vi.spyOn(Browser.storage.local, 'get').mockResolvedValue({
+      chatgptWebHealthTelemetryV1: {
+        observedAt: Date.now(),
+        requestedModel: 'gpt-6-thinking',
+        actualModel: 'gpt-6-thinking',
+        modelMismatch: false,
+        powDifficulty: '000032',
+        powSeverity: 'severe',
+      },
+    })
+
+    await act(async () => {
+      render(
+        <HealthLightsStrip
+          config={baseConfig}
+          host="example.com"
+          isRedactionSite={false}
+          onOpenSettings={() => {}}
+        />,
+        root,
+      )
+    })
+    await act(tick)
+    await act(tick)
+
+    const powLight = root.querySelector('[data-health-light="engines"]')
+    expect(powLight.getAttribute('data-health-status')).toBe('warn')
+    expect(powLight.getAttribute('aria-label')).toContain('000032')
+    expect(powLight.getAttribute('aria-label')).toContain('Severe')
+    expect(powLight.getAttribute('aria-label')).not.toContain('(severe)')
+  })
+})
+
+describe('R1 Surface & UX polish (Command Bar, Settings, Side Panel Exits)', () => {
+  it('skips preferredLanguage "auto" in resolveShellLang and renders full zh-Hant copy + safe empty-input navigation in Command Bar', () => {
+    expect(resolveShellLang({ preferredLanguage: 'auto', userLanguage: '' }, 'en-US')).toBe('en-US')
+    expect(resolveShellLang({ preferredLanguage: 'auto', userLanguage: 'zh' }, 'en-US')).toBe('zh')
+    expect(resolveShellLang({ preferredLanguage: 'auto', userLanguage: '' }, '')).toBe('en')
+    expect(resolveShellLang({ preferredLanguage: 'zhHant', userLanguage: 'en' }, 'en-US')).toBe(
+      'zhHant',
+    )
+
+    const submissions = []
+    const bar = mountCommandBarShell({
+      doc: document,
+      context: { input: null, selection: '', url: 'https://example.com' },
+      lang: 'zh-TW',
+      functions: [
+        { id: 'preset.page-overview', name: '網頁速覽', scope: 'page', output: 'chat' },
+        { id: 'builtin.summary', name: '總結', scope: 'page', output: 'chat' },
+      ],
+      onSubmit: (payload) => submissions.push(payload),
+    })
+
+    // Authentic zh-Hant copy (not zh-Hans fallback)
+    const textarea = bar.shadow.querySelector('textarea')
+    expect(textarea.placeholder).toContain('直接提問')
+    expect(bar.shadow.querySelector('.cb-footer').textContent).toContain('控制項')
+    expect(bar.shadow.querySelector('.cb-chip.is-active').title).toContain('點擊或按 Alt+S')
+
+    // Empty input must NOT pre-select item 0 or trigger on accidental Enter
+    expect(bar.shadow.querySelectorAll('.cb-item.is-selected')).toHaveLength(0)
+    textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    expect(submissions).toHaveLength(0)
+
+    // ArrowDown highlights first item and Enter runs it
+    textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    const selected = bar.shadow.querySelectorAll('.cb-item.is-selected')
+    expect(selected).toHaveLength(1)
+    expect(selected[0].textContent).toContain('網頁速覽')
+    textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    expect(submissions).toHaveLength(1)
+    expect(submissions[0].functionId).toBe('preset.page-overview')
+  })
+
+  it('cleans GeneralTab, EnginesTab, settings-search-index, and supports @modified in SettingsCenter', async () => {
+    const prevManifest = Browser.runtime.getManifest
+    const prevCreate = Browser.tabs.create
+    const prevStorageOnChanged = Browser.storage.local.onChanged
+    Browser.runtime.getManifest = () => ({ version: '6.0.0', manifest_version: 3 })
+    Browser.tabs.create = vi.fn(async () => ({ id: 1 }))
+    Browser.storage.local.onChanged = { addListener: vi.fn(), removeListener: vi.fn() }
+    vi.spyOn(Browser.storage.local, 'get').mockResolvedValue({ themeMode: 'dark' })
+
+    try {
+      // GeneralTab: no Trigger Mode row, single Side Panel option
+      await act(async () => {
+        render(
+          <GeneralTab
+            config={{ preferredLanguage: 'auto', clickIconAction: 'popup' }}
+            updateConfig={vi.fn()}
+          />,
+          root,
+        )
+      })
+      expect(root.textContent).not.toContain('Trigger Mode')
+      const clickOptions = [...root.querySelectorAll('option')].map((o) => o.value)
+      expect(clickOptions).toContain('sidepanel')
+      expect(clickOptions).not.toContain('openSidePanel')
+
+      // EnginesTab: Web Engines wording (no "Web & Agent Engines")
+      act(() => render(null, root))
+      await act(async () => {
+        render(
+          <EnginesTab
+            config={{
+              modelName: 'chatgptweb/gpt-6-thinking',
+              chatgptWebEnabled: true,
+              chatgptWebEnabledModels: ['gpt-6-thinking'],
+              l1Providers: [],
+            }}
+            updateConfig={vi.fn()}
+            expandedSection="api-generation"
+            openNonce={1}
+          />,
+          root,
+        )
+      })
+      expect(root.textContent).toContain('Web Engines')
+      expect(root.textContent).not.toContain('Web & Agent Engines')
+      expect(root.textContent).not.toContain('web or agent engine')
+
+      // settings-search-index: dead trigger-mode removed, Wave 3 sectionIds wired, hash section parsed
+      expect(SETTINGS_SEARCH_ITEMS.find((item) => item.id === 'trigger-mode')).toBeUndefined()
+      expect(SETTINGS_SEARCH_ITEMS.find((item) => item.id === 'personal-sync-pack')?.sectionId).toBe(
+        'personal-sync-pack',
+      )
+      expect(
+        SETTINGS_SEARCH_ITEMS.find((item) => item.id === 'personal-exit-endpoints')?.sectionId,
+      ).toBe('personal-exit-endpoints')
+      expect(parseSectionFromLocation('?tab=data&settings_only=true', '#personal-exit-endpoints')).toBe(
+        'personal-exit-endpoints',
+      )
+
+      // SettingsCenter: typing @modified filters modified settings
+      act(() => render(null, root))
+      window.history.replaceState(null, '', '/options.html?tab=general')
+      await act(async () => {
+        render(<SettingsCenter />, root)
+      })
+      await act(tick)
+      const searchInput = root.querySelector('input[aria-label="Search settings…"]')
+      expect(searchInput).not.toBeNull()
+      await act(async () => {
+        searchInput.value = '@modified'
+        searchInput.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      await act(tick)
+      expect(root.textContent).toContain('Theme')
+      expect(root.textContent).not.toContain('No matching settings')
+    } finally {
+      act(() => render(null, root))
+      Browser.runtime.getManifest = prevManifest
+      Browser.tabs.create = prevCreate
+      Browser.storage.local.onChanged = prevStorageOnChanged
+    }
+  })
+
+  it('guards Sync Pack on configReadState, renames Side Panel label, and reports paste-guard reset errors in DataDiagnosticsPage', async () => {
+    const prevManifest = Browser.runtime.getManifest
+    Browser.runtime.getManifest = () => ({ version: '6.0.0', manifest_version: 3 })
+    vi.spyOn(Browser.storage.local, 'get').mockResolvedValue({ sessions: [] })
+    vi.spyOn(Browser.storage.local, 'set').mockResolvedValue(undefined)
+    vi.spyOn(Browser.runtime, 'sendMessage').mockImplementation(async (msg) => {
+      if (msg?.type === RuntimeMessage.SetNativePasteEnabled) {
+        throw new Error('scripting failed')
+      }
+      return { ok: true }
+    })
+
+    try {
+      await act(async () => {
+        render(
+          <DataDiagnosticsPage
+            config={{ chatgptNativePasteEnabled: true, redactionEnabledSites: ['claude.ai'] }}
+            updateConfig={vi.fn()}
+            configReadState="loading"
+          />,
+          root,
+        )
+      })
+      await act(tick)
+
+      expect(root.textContent).toContain('Local Conversations (Side Panel)')
+      expect(root.textContent).not.toContain('Local Conversations (Independent Panel)')
+
+      const importBtn = [...root.querySelectorAll('button')].find((b) =>
+        b.textContent?.includes('Import Sync Pack'),
+      )
+      const exportBtn = [...root.querySelectorAll('button')].find((b) =>
+        b.textContent?.includes('Export Sync Pack'),
+      )
+      expect(importBtn.disabled).toBe(true)
+      expect(exportBtn.disabled).toBe(true)
+
+      // Trigger Safe Reset when SetNativePasteEnabled fails -> shows explicit warning notice
+      const resetTrigger = [...root.querySelectorAll('button')].find((b) =>
+        b.textContent?.includes('Reset to Defaults'),
+      )
+      await act(async () => {
+        resetTrigger.click()
+      })
+      const confirmBtn = [...root.querySelectorAll('button')].find(
+        (b) => b.textContent?.trim() === 'Confirm',
+      )
+      await act(async () => {
+        confirmBtn.click()
+      })
+      await act(tick)
+      expect(root.textContent).toContain('Could not deactivate site paste guard during reset.')
+    } finally {
+      Browser.runtime.getManifest = prevManifest
+    }
+  })
+
+  it('enforces http(s) filter, note/tag reset, Escape close, ARIA states, and webhook setup link in PageContextBar', async () => {
+    const prevCreate = Browser.tabs.create
+    const createTabSpy = vi.fn(async () => ({ id: 88 }))
+    Browser.tabs.create = createTabSpy
+    vi.spyOn(Browser.runtime, 'connect').mockReturnValue({
+      postMessage: vi.fn(),
+      disconnect: vi.fn(),
+      onMessage: { addListener: vi.fn(), removeListener: vi.fn() },
+      onDisconnect: { addListener: vi.fn(), removeListener: vi.fn() },
+    })
+    vi.spyOn(Browser.runtime, 'sendMessage').mockResolvedValue([])
+
+    expect(isHttpUrl('https://example.com/a')).toBe(true)
+    expect(isHttpUrl('chrome://extensions')).toBe(false)
+    expect(isHttpUrl('about:blank')).toBe(false)
+    expect(isHttpUrl('edge://settings')).toBe(false)
+    expect(isHttpUrl('chrome-extension://abc/options.html')).toBe(false)
+
+    const badWebhook = await postJsonToConfiguredEndpoint('ftp://bad.example/hook', {})
+    expect(badWebhook.error).toBe('Webhook URL must use http:// or https://.')
+
+    try {
+      // 1. Non-http(s) tab disables Source Candidate and shows hint + webhook footer link
+      await act(async () => {
+        render(
+          <PageContextBar
+            activeTab={{ id: 1, url: 'chrome://extensions', title: 'Extensions' }}
+            attachedContext={null}
+            config={{ outboundWebhookUrl: '', sourceInboxWebhookUrl: '' }}
+            onAttachContext={() => {}}
+            onClearContext={() => {}}
+            restoreCount={2}
+            restoreDisplayEnabled={true}
+            onToggleRestoreDisplay={() => {}}
+          />,
+          root,
+        )
+      })
+      await act(tick)
+
+      const tabsBtn = [...root.querySelectorAll('button')].find((b) =>
+        b.textContent?.includes('+ Tabs'),
+      )
+      expect(tabsBtn.getAttribute('aria-expanded')).toBe('false')
+      const restoreBtn = [...root.querySelectorAll('button')].find((b) =>
+        b.textContent?.includes('Showing local originals'),
+      )
+      expect(restoreBtn.getAttribute('aria-pressed')).toBe('true')
+
+      const exitsToggle = root.querySelector('[data-exits-toggle="true"]')
+      await act(async () => {
+        exitsToggle.click()
+      })
+      expect(root.querySelector('[data-exits-popover="true"]')).not.toBeNull()
+      expect(root.textContent).toContain('Open an http(s) webpage to capture a source candidate.')
+      const copyTomlBtn = [...root.querySelectorAll('button')].find((b) =>
+        b.textContent?.includes('Copy TOML'),
+      )
+      expect(copyTomlBtn.disabled).toBe(true)
+
+      // Webhook setup footer link opens Data, History & Diagnostics exit endpoints
+      const configWebhooksBtn = [...root.querySelectorAll('button')].find((b) =>
+        b.textContent?.includes('Configure exit webhooks in Data, History & Diagnostics'),
+      )
+      expect(configWebhooksBtn).toBeTruthy()
+      await act(async () => {
+        configWebhooksBtn.click()
+      })
+      expect(createTabSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: expect.stringContaining('options.html?tab=data&settings_only=true#personal-exit-endpoints'),
+        }),
+      )
+
+      // Escape closes Export / Send popover
+      await act(async () => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      })
+      expect(root.querySelector('[data-exits-popover="true"]')).toBeNull()
+
+      // 2. Switching activeTab URL resets candidateNote & candidateTags
+      await act(async () => {
+        render(
+          <PageContextBar
+            activeTab={{ id: 2, url: 'https://example.com/a', title: 'Article A' }}
+            attachedContext={null}
+            config={{}}
+            onAttachContext={() => {}}
+            onClearContext={() => {}}
+          />,
+          root,
+        )
+      })
+      await act(async () => {
+        root.querySelector('[data-exits-toggle="true"]').click()
+      })
+      const noteInput = root.querySelector('input[aria-label="Source candidate note"]')
+      const tagsInput = root.querySelector('input[aria-label="Source candidate tags"]')
+      await act(async () => {
+        noteInput.value = 'Strong benchmark'
+        noteInput.dispatchEvent(new Event('input', { bubbles: true }))
+        tagsInput.value = 'evals'
+        tagsInput.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      expect(noteInput.value).toBe('Strong benchmark')
+
+      await act(async () => {
+        render(
+          <PageContextBar
+            activeTab={{ id: 3, url: 'https://example.com/b', title: 'Article B' }}
+            attachedContext={null}
+            config={{}}
+            onAttachContext={() => {}}
+            onClearContext={() => {}}
+          />,
+          root,
+        )
+      })
+      await act(tick)
+      expect(root.querySelector('input[aria-label="Source candidate note"]').value).toBe('')
+      expect(root.querySelector('input[aria-label="Source candidate tags"]').value).toBe('')
+    } finally {
+      Browser.tabs.create = prevCreate
+    }
   })
 })

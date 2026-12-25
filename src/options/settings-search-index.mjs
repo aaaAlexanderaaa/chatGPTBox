@@ -131,9 +131,12 @@ export function parseRouteFromLocation(searchStr = '', hashStr = '') {
   return 'general'
 }
 
-export function parseSectionFromLocation(searchStr = '') {
+export function parseSectionFromLocation(searchStr = '', hashStr = '') {
   const params = new URLSearchParams(searchStr)
-  return params.get('section') || ''
+  const fromSearch = params.get('section') || ''
+  if (fromSearch) return fromSearch
+  const cleanedHash = String(hashStr || '').replace(/^#/, '').trim()
+  return cleanedHash && cleanedHash !== 'api-server-bridge' ? cleanedHash : ''
 }
 
 export function buildUrlForPage(pageId) {
@@ -148,7 +151,6 @@ export function buildUrlForPage(pageId) {
 
 export const SETTINGS_SEARCH_ITEMS = [
   // General & Shortcuts
-  { id: 'trigger-mode', page: 'general', label: 'Trigger Mode', keywords: 'trigger manual auto question mark', configKey: 'triggerMode' },
   { id: 'language', page: 'general', label: 'Preferred Language', keywords: 'language locale zh en ui', configKey: 'preferredLanguage' },
   { id: 'click-icon', page: 'general', label: 'When Icon Clicked', keywords: 'toolbar popup side panel click action', configKey: 'clickIconAction' },
   { id: 'selection-trigger', page: 'general', label: 'Text Selection Trigger', keywords: 'selection capsule minimal modifier off', configKey: 'selectionTriggerMode' },
@@ -207,8 +209,8 @@ export const SETTINGS_SEARCH_ITEMS = [
 
   // Data, History & Diagnostics
   { id: 'config-transfer', page: 'data', label: 'Export & Import Configuration', keywords: 'backup json export import secrets api key' },
-  { id: 'personal-sync-pack', page: 'data', label: 'Personal Sync Pack', keywords: 'personal sync pack skills markdown redaction glossary bundle import export cli' },
-  { id: 'personal-exit-endpoints', page: 'data', label: 'Personal Exit Endpoints', keywords: 'personal exit endpoints webhook outbound reading card drafts source inbox url', configKey: 'outboundWebhookUrl' },
+  { id: 'personal-sync-pack', page: 'data', sectionId: 'personal-sync-pack', label: 'Personal Sync Pack', keywords: 'personal sync pack skills markdown redaction glossary bundle import export cli' },
+  { id: 'personal-exit-endpoints', page: 'data', sectionId: 'personal-exit-endpoints', label: 'Personal Exit Endpoints', keywords: 'personal exit endpoints webhook outbound reading card drafts source inbox url', configKey: 'outboundWebhookUrl' },
   { id: 'local-sessions', page: 'data', label: 'Local Conversations Backup', keywords: 'independent panel local chats export import' },
   { id: 'history-library', page: 'data', sectionId: 'chatgpt-history-library', label: 'ChatGPT Web History Library & Sync', keywords: 'history sync hydrate backup ndjson', configKey: 'chatgptWebHistorySyncEnabled' },
   { id: 'diagnostics', page: 'data', sectionId: 'developer-diagnostics', label: 'Developer Diagnostics & Protocol Checks', keywords: 'debug logs protocol probe fingerprints', configKey: 'debugChatgptWebRequests' },

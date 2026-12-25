@@ -755,7 +755,7 @@ export function EnginesTab({
       <Divider />
 
       <SettingSection
-        title={t('Web & Agent Engines')}
+        title={t('Web Engines')}
         description={t('Enabled engines also appear under Engines in the left navigation')}
       >
         <div className="space-y-2">
@@ -786,7 +786,7 @@ export function EnginesTab({
         {!l1Active && (
           <p className="text-xs text-muted-foreground bg-secondary/50 border border-border rounded-lg px-3 py-2">
             {t(
-              'The current default engine is a web or agent engine. Web engines ignore Max Response Tokens, Context Length, and Temperature.',
+              'The current default engine is a web engine. Web engines ignore Max Response Tokens, Context Length, and Temperature.',
             )}
           </p>
         )}
