@@ -207,6 +207,8 @@ export const SETTINGS_SEARCH_ITEMS = [
 
   // Data, History & Diagnostics
   { id: 'config-transfer', page: 'data', label: 'Export & Import Configuration', keywords: 'backup json export import secrets api key' },
+  { id: 'personal-sync-pack', page: 'data', label: 'Personal Sync Pack', keywords: 'personal sync pack skills markdown redaction glossary bundle import export cli' },
+  { id: 'personal-exit-endpoints', page: 'data', label: 'Personal Exit Endpoints', keywords: 'personal exit endpoints webhook outbound reading card drafts source inbox url', configKey: 'outboundWebhookUrl' },
   { id: 'local-sessions', page: 'data', label: 'Local Conversations Backup', keywords: 'independent panel local chats export import' },
   { id: 'history-library', page: 'data', sectionId: 'chatgpt-history-library', label: 'ChatGPT Web History Library & Sync', keywords: 'history sync hydrate backup ndjson', configKey: 'chatgptWebHistorySyncEnabled' },
   { id: 'diagnostics', page: 'data', sectionId: 'developer-diagnostics', label: 'Developer Diagnostics & Protocol Checks', keywords: 'debug logs protocol probe fingerprints', configKey: 'debugChatgptWebRequests' },
@@ -218,6 +220,16 @@ export function isSearchItemModified(item, config) {
   if (item.configKey === 'engineExposure') {
     return Object.values(config.engineExposure || {}).some(
       (entry) => entry && entry.externalEnabled === true,
+    )
+  }
+  if (item.id === 'personal-exit-endpoints') {
+    return (
+      isConfigKeyModified('outboundWebhookUrl', config.outboundWebhookUrl, defaultConfig.outboundWebhookUrl) ||
+      isConfigKeyModified(
+        'sourceInboxWebhookUrl',
+        config.sourceInboxWebhookUrl,
+        defaultConfig.sourceInboxWebhookUrl,
+      )
     )
   }
   return isConfigKeyModified(item.configKey, config[item.configKey], defaultConfig[item.configKey])

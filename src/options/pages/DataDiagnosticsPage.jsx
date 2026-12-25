@@ -2,9 +2,14 @@ import PropTypes from 'prop-types'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import { useTranslation } from 'react-i18next'
 import Browser from 'webextension-polyfill'
-import { AlertTriangle, Download, RotateCcw, Upload } from 'lucide-react'
+import { AlertTriangle, Download, Package, RotateCcw, Send, Upload } from 'lucide-react'
 import { defaultConfig, setUserConfig } from '../../config/storage.mjs'
 import { exportConfigPayload, sanitizeImportedConfig } from '../../config/import-export.mjs'
+import {
+  exportPersonalSyncPack,
+  mergePersonalSyncPack,
+} from '../../config/personal-sync-pack.mjs'
+import { normalizeOptionalHttpUrl } from '../../browser-assistant/personal-exits.mjs'
 import { DOMAIN_CONFIG_KEYS, getResettableDefaults } from '../../config/schema.mjs'
 import { RuntimeMessage } from '../../protocol/messages.mjs'
 import { downloadJsonFile, pickJsonFile } from '../../popup/file-transfer.mjs'
@@ -22,6 +27,7 @@ import { HistoryBackupSection } from '../../popup/components/chatgpt-web/History
 import { DebugViewerSection } from '../../popup/components/chatgpt-web/DebugViewerSection.jsx'
 import { ProtocolProbeSection } from '../../popup/components/ProtocolProbeSection.jsx'
 import { Button } from '../../components/ui/Button.jsx'
+import { Input } from '../../components/ui/Input.jsx'
 
 const DOMAIN_OPTIONS = [
   { id: 'general', label: 'General' },
@@ -143,6 +149,20 @@ export function DataDiagnosticsPage({
   const [confirmingReset, setConfirmingReset] = useState(false)
   const [localSessionCount, setLocalSessionCount] = useState(null)
   const [sessionNotice, setSessionNotice] = useState('')
+  const [syncPackNotice, setSyncPackNotice] = useState('')
+  const [syncPackError, setSyncPackError] = useState('')
+  const [outboundWebhookDraft, setOutboundWebhookDraft] = useState(config.outboundWebhookUrl || '')
+  const [sourceInboxDraft, setSourceInboxDraft] = useState(config.sourceInboxWebhookUrl || '')
+  const [endpointNotice, setEndpointNotice] = useState('')
+  const [endpointError, setEndpointError] = useState('')
+
+  useEffect(() => {
+    setOutboundWebhookDraft(config.outboundWebhookUrl || '')
+  }, [config.outboundWebhookUrl])
+
+  useEffect(() => {
+    setSourceInboxDraft(config.sourceInboxWebhookUrl || '')
+  }, [config.sourceInboxWebhookUrl])
 
   const refreshLocalSessions = useCallback(async () => {
     try {
@@ -188,6 +208,76 @@ export function DataDiagnosticsPage({
         setImportError(t(err?.message || 'Failed to import config file.'))
       }
     })
+  }
+
+  const handleExportSyncPack = () => {
+    setSyncPackNotice('')
+    setSyncPackError('')
+    try {
+      const pack = exportPersonalSyncPack(config)
+      downloadJsonFile(
+        pack,
+        `chatgptbox-personal-sync-pack-${new Date().toISOString().slice(0, 10)}.json`,
+      )
+      setSyncPackNotice(
+        t(
+          'Exported sync pack ({{functions}} functions, {{terms}} regex rules, {{glossary}} glossary terms).',
+          {
+            functions: pack.functions.length,
+            terms: pack.redactionTerms.length,
+            glossary: pack.redactionGlossary.length,
+          },
+        ),
+      )
+    } catch (error) {
+      setSyncPackError(t(error?.message || 'Failed to export sync pack.'))
+    }
+  }
+
+  const handleImportSyncPack = () => {
+    void pickJsonFile().then(async (file) => {
+      if (!file) return
+      setSyncPackNotice('')
+      setSyncPackError('')
+      try {
+        const parsed = JSON.parse(await file.text())
+        const { patch, stats } = mergePersonalSyncPack(parsed, config)
+        await setUserConfig(patch)
+        setSyncPackNotice(
+          t(
+            'Synced pack: +{{functionsAdded}} / ~{{functionsUpdated}} functions, +{{termsAdded}} / ~{{termsUpdated}} regex rules, +{{glossaryAdded}} / ~{{glossaryUpdated}} glossary terms.',
+            stats,
+          ),
+        )
+      } catch (error) {
+        setSyncPackError(t(error?.message || 'Failed to import sync pack.'))
+      }
+    })
+  }
+
+  const handleSaveEndpoints = async (e) => {
+    e?.preventDefault?.()
+    setEndpointNotice('')
+    setEndpointError('')
+    try {
+      const outboundWebhookUrl = normalizeOptionalHttpUrl(outboundWebhookDraft)
+      const sourceInboxWebhookUrl = normalizeOptionalHttpUrl(sourceInboxDraft)
+      await updateConfig({ outboundWebhookUrl, sourceInboxWebhookUrl })
+      setOutboundWebhookDraft(outboundWebhookUrl)
+      setSourceInboxDraft(sourceInboxWebhookUrl)
+      setEndpointNotice(t('Exit endpoints saved.'))
+    } catch (error) {
+      setEndpointError(t(error?.message || 'Enter a valid http:// or https:// URL.'))
+    }
+  }
+
+  const handleClearEndpoints = async () => {
+    setEndpointNotice('')
+    setEndpointError('')
+    setOutboundWebhookDraft('')
+    setSourceInboxDraft('')
+    await updateConfig({ outboundWebhookUrl: '', sourceInboxWebhookUrl: '' })
+    setEndpointNotice(t('Exit endpoints cleared.'))
   }
 
   const handleExportLocalSessions = async () => {
@@ -320,6 +410,131 @@ export function DataDiagnosticsPage({
               className="text-xs text-destructive bg-destructive/10 border border-destructive/20 rounded-lg px-3 py-2"
             >
               {importError}
+            </p>
+          )}
+        </SettingSection>
+      </div>
+
+      {/* Personal Sync Pack (Portable Skills + Redaction Bundle) */}
+      <div id="personal-sync-pack" className="settings-card space-y-3">
+        <SettingSection
+          title={t('Personal Sync Pack')}
+          description={t(
+            'Import or export custom functions and redaction rules as a portable JSON bundle. API keys, tokens, and site activation flags are never included.',
+          )}
+        >
+          <div className="flex flex-wrap gap-3">
+            <Button
+              variant="secondary"
+              onClick={handleImportSyncPack}
+              className="flex-1 min-w-[160px]"
+            >
+              <Upload className="w-4 h-4" />
+              {t('Import Sync Pack')}
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={handleExportSyncPack}
+              className="flex-1 min-w-[160px]"
+            >
+              <Package className="w-4 h-4" />
+              {t('Export Sync Pack')}
+            </Button>
+          </div>
+          {syncPackNotice && (
+            <p role="status" className="text-xs text-muted-foreground">
+              {syncPackNotice}
+            </p>
+          )}
+          {syncPackError && (
+            <p
+              role="alert"
+              className="text-xs text-destructive bg-destructive/10 border border-destructive/20 rounded-lg px-3 py-2"
+            >
+              {syncPackError}
+            </p>
+          )}
+        </SettingSection>
+      </div>
+
+      {/* Personal Exit Endpoints (Opt-in Webhooks for Side Panel) */}
+      <div id="personal-exit-endpoints" className="settings-card space-y-3">
+        <SettingSection
+          title={t('Personal Exit Endpoints')}
+          description={t(
+            'Optional opt-in webhooks for Side Panel exits. Nothing is sent automatically; payloads are posted only when you click Send.',
+          )}
+        >
+          <form onSubmit={(e) => void handleSaveEndpoints(e)} className="space-y-3">
+            <div className="space-y-1">
+              <label
+                htmlFor="outbound-webhook-url"
+                className="block text-xs font-medium text-foreground"
+              >
+                {t('Reading Card Webhook URL')}
+              </label>
+              <Input
+                id="outbound-webhook-url"
+                type="url"
+                value={outboundWebhookDraft}
+                onInput={(e) => setOutboundWebhookDraft(e.currentTarget.value)}
+                placeholder="https://example.com/webhooks/reading-card"
+              />
+              <p className="text-[11px] text-muted-foreground">
+                {t('Optional http(s) endpoint for Side Panel reading cards (leave blank to disable).')}
+              </p>
+            </div>
+
+            <div className="space-y-1">
+              <label
+                htmlFor="source-inbox-webhook-url"
+                className="block text-xs font-medium text-foreground"
+              >
+                {t('Source Candidate Inbox URL')}
+              </label>
+              <Input
+                id="source-inbox-webhook-url"
+                type="url"
+                value={sourceInboxDraft}
+                onInput={(e) => setSourceInboxDraft(e.currentTarget.value)}
+                placeholder="https://example.com/webhooks/source-inbox"
+              />
+              <p className="text-[11px] text-muted-foreground">
+                {t('Optional http(s) endpoint for Side Panel source candidates (leave blank to disable).')}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" variant="secondary" size="sm">
+                <Send className="w-3.5 h-3.5" />
+                {t('Save Endpoints')}
+              </Button>
+              {(outboundWebhookDraft ||
+                sourceInboxDraft ||
+                config.outboundWebhookUrl ||
+                config.sourceInboxWebhookUrl) && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => void handleClearEndpoints()}
+                >
+                  {t('Clear Endpoints')}
+                </Button>
+              )}
+            </div>
+          </form>
+          {endpointNotice && (
+            <p role="status" className="text-xs text-muted-foreground">
+              {endpointNotice}
+            </p>
+          )}
+          {endpointError && (
+            <p
+              role="alert"
+              className="text-xs text-destructive bg-destructive/10 border border-destructive/20 rounded-lg px-3 py-2"
+            >
+              {endpointError}
             </p>
           )}
         </SettingSection>

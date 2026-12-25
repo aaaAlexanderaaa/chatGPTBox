@@ -156,6 +156,8 @@ export const defaultConfig = {
   disableWebModeHistory: true,
   debugChatgptWebRequests: false,
   protocolProbeEnabled: true,
+  outboundWebhookUrl: '',
+  sourceInboxWebhookUrl: '',
   hideContextMenu: false,
   cropText: true,
   siteRegex: 'match nothing',
@@ -225,6 +227,20 @@ export const defaultConfig = {
     'code',
     'ask',
   ],
+}
+
+function sanitizeStoredHttpUrl(value) {
+  if (typeof value !== 'string') return ''
+  const trimmed = value.trim()
+  if (!trimmed) return ''
+  try {
+    const parsed = new URL(trimmed)
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname
+      ? parsed.toString()
+      : ''
+  } catch {
+    return ''
+  }
 }
 
 function applyDefaults(target, source) {
@@ -362,6 +378,8 @@ export async function getUserConfig() {
     // Only treat an explicit boolean `true` as enabled.
     config.debugChatgptWebRequests = config.debugChatgptWebRequests === true
     config.protocolProbeEnabled = config.protocolProbeEnabled !== false
+    config.outboundWebhookUrl = sanitizeStoredHttpUrl(config.outboundWebhookUrl)
+    config.sourceInboxWebhookUrl = sanitizeStoredHttpUrl(config.sourceInboxWebhookUrl)
     config.apiServerEnabled = config.apiServerEnabled === true
     config.apiServerKeepHistory = config.apiServerKeepHistory === true
     if (!['enter', 'mod+enter'].includes(config.sendMessageShortcut)) {
