@@ -45,7 +45,7 @@ export const SETTINGS_NAV_GROUPS = [
         id: 'appearance',
         label: 'Appearance & Interaction',
         icon: Palette,
-        description: 'Theme, send shortcut, floating window dimensions, and reading comfort',
+        description: 'Theme, send shortcut, accent colors, and reading comfort',
       },
       {
         id: 'functions',
@@ -82,7 +82,7 @@ export const SETTINGS_NAV_GROUPS = [
         id: 'sites',
         label: 'Sites & Enhancements',
         icon: Globe,
-        description: 'ChatGPT site enhancements, built-in site rules, custom matching, and extraction',
+        description: 'ChatGPT site enhancements, muted sites, per-site engine overrides, and extraction',
       },
     ],
   },
@@ -159,11 +159,9 @@ export const SETTINGS_SEARCH_ITEMS = [
   // Appearance & Interaction
   { id: 'theme-mode', page: 'appearance', label: 'Theme', keywords: 'dark light auto appearance', configKey: 'themeMode' },
   { id: 'send-shortcut', page: 'appearance', label: 'Send message shortcut', keywords: 'enter cmd ctrl newline submit', configKey: 'sendMessageShortcut' },
-  { id: 'floating-sidebar', page: 'appearance', label: 'Always display floating window', keywords: 'sidebar floating window', configKey: 'alwaysFloatingSidebar' },
-  { id: 'pin-window', page: 'appearance', label: 'Always pin floating window', keywords: 'pin window sticky', configKey: 'alwaysPinWindow' },
   { id: 'esc-close', page: 'appearance', label: 'Allow ESC to close windows', keywords: 'escape close', configKey: 'allowEscToCloseAll' },
   { id: 'accent-code', page: 'appearance', sectionId: 'accent-code-theme', label: 'Accent & Code Themes', keywords: 'color accent prism highlight code font', configKey: 'accentColorLight' },
-  { id: 'window-dimensions', page: 'appearance', sectionId: 'window-layout-advanced', label: 'Floating Window Size & Scroll Margin', keywords: 'width height scroll margin insert top px', configKey: 'floatingWindowWidth' },
+  { id: 'scroll-margin', page: 'appearance', sectionId: 'window-layout-advanced', label: 'Auto-scroll lock threshold', keywords: 'scroll margin reading comfort px', configKey: 'answerScrollMargin' },
 
   // Functions
   { id: 'functions-picker', page: 'functions', label: 'Show function picker', keywords: 'selection toolbar menu functions', configKey: 'browserAssistantEnabled' },
@@ -196,9 +194,9 @@ export const SETTINGS_SEARCH_ITEMS = [
   // Sites & Enhancements
   { id: 'muted-sites', page: 'sites', label: 'Muted Websites', keywords: 'mute quiet disable selection capsule domains', configKey: 'mutedSites' },
   { id: 'chatgpt-rewrite', page: 'sites', label: 'ChatGPT Rewrite Draft & Model Lock', keywords: 'rewrite draft default model lock chatgpt.com', configKey: 'chatgptNativeModelLockEnabled' },
-  { id: 'site-rules', page: 'sites', label: 'Site Rules & Per-Site Engine Override', keywords: 'github youtube reddit google bing bilibili zhihu', configKey: 'activeSiteAdapters' },
-  { id: 'other-search', page: 'sites', sectionId: 'other-search-sites', label: 'Other Search Engines', keywords: 'yahoo startpage kagi yandex naver brave searx ecosia' },
-  { id: 'site-matching', page: 'sites', sectionId: 'site-matching', label: 'Custom Site Matching & Search Queries', keywords: 'siteRegex inputQuery prepend append', configKey: 'siteRegex' },
+  { id: 'site-rules', page: 'sites', label: 'Per-Site Engine Overrides', keywords: 'github youtube reddit bilibili zhihu domain override model', configKey: 'siteEngineOverrides' },
+  { id: 'site-preferences', page: 'sites', label: 'Custom Domain Overrides', keywords: 'domain override custom host engine sitePreferences', configKey: 'sitePreferences' },
+  { id: 'site-matching', page: 'sites', sectionId: 'site-matching', label: 'Custom Site Regex Matching', keywords: 'siteRegex useSiteRegexOnly domain regex', configKey: 'siteRegex' },
   { id: 'content-extraction', page: 'sites', sectionId: 'content-extraction', label: 'Content Extraction & Page Context Limit', keywords: 'extractor selector readability pageContextMaxChars', configKey: 'pageContextMaxChars' },
 
   // Local API & MCP

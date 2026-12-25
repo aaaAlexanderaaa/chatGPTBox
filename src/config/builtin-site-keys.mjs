@@ -1,5 +1,6 @@
-// Minimal built-in static site key list shared by the lightweight <all_urls>
-// content-script shell so it never pulls schema metadata into content-script.js.
+// Minimal built-in content/knowledge site key list used for per-site engine
+// overrides (siteEngineOverrides). Search-engine sidebar card adapters were
+// retired in v6 Three-Surface Convergence.
 
 export const BUILTIN_SITE_KEYS = Object.freeze([
   'github',
@@ -14,17 +15,4 @@ export const BUILTIN_SITE_KEYS = Object.freeze([
   'mp.weixin.qq',
   'quora',
   'followin',
-  'google',
-  'bing',
-  'duckduckgo',
-  'kagi',
-  'baidu',
-  'brave',
-  'yahoo',
-  'startpage',
-  'yandex',
-  'naver',
-  'searx',
-  'ecosia',
-  'presearch',
 ])

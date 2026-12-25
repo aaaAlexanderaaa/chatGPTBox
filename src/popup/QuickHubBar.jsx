@@ -1,6 +1,7 @@
-// Mouse-first Assistant Hub bar for the extension Toolbar Popup.
-// Gives zero-shortcut 1-click access to Side Panel, Command Bar, Region Screenshot,
-// Element Picker, current-site Mute, current-site Paste Redaction, and URL history.
+// Mouse-first Assistant Hub bar for Surface 3 (Toolbar Popup).
+// Gives zero-shortcut 1-click access to Side Panel (emphasized primary),
+// Command Bar, Region Screenshot, Element Picker, current-site Mute,
+// current-site Paste Redaction (with reload prompt), and URL history badge.
 
 import { useEffect, useState } from 'preact/hooks'
 import PropTypes from 'prop-types'
@@ -21,7 +22,7 @@ import { normalizeDomainHost, normalizeDomainList } from '../config/domain-utils
 import { queryUrlSessions } from '../services/assistant-tasks.mjs'
 import { cn } from '../utils/cn.mjs'
 
-export function QuickHubBar({ config, updateConfig }) {
+export function QuickHubBar({ config, updateConfig, onSiteStateChange }) {
   const { t } = useTranslation()
   const [activeTab, setActiveTab] = useState(null)
   const [historyCount, setHistoryCount] = useState(0)
@@ -39,6 +40,7 @@ export function QuickHubBar({ config, updateConfig }) {
 
   useEffect(() => {
     let cancelled = false
+    if (typeof Browser.tabs?.query !== 'function') return undefined
     void Browser.tabs
       .query({ active: true, currentWindow: true })
       .then((tabs) => {
@@ -76,8 +78,12 @@ export function QuickHubBar({ config, updateConfig }) {
         : Array.isArray(config?.redactionEnabledSites) && config.redactionEnabledSites.includes(host)),
   )
 
+  useEffect(() => {
+    onSiteStateChange?.({ host, isRedactionSite, isMuted, activeTab })
+  }, [host, isRedactionSite, isMuted, activeTab, onSiteStateChange])
+
   const openSidePanelNow = () => {
-    // Must stay inside the click gesture stack for Chrome's sidePanel.open()
+    // Must stay synchronously inside the click gesture stack for Chrome's sidePanel.open()
     // eslint-disable-next-line no-undef
     if (typeof chrome !== 'undefined' && chrome.sidePanel?.open && activeTab?.id && activeTab?.windowId) {
       // eslint-disable-next-line no-undef
@@ -156,75 +162,92 @@ export function QuickHubBar({ config, updateConfig }) {
   }
 
   return (
-    <div className="px-3 py-2 border-b border-border bg-card/40 space-y-2 shrink-0">
+    <div className="space-y-2 shrink-0">
       <div className="grid grid-cols-4 gap-1.5">
         <button
           type="button"
+          data-hub-action="side-panel"
           onClick={openSidePanelNow}
-          className="flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-lg border border-border bg-card hover:bg-secondary text-foreground transition-colors text-[11px] font-medium"
+          className="flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl border border-primary bg-primary text-primary-foreground hover:opacity-95 shadow-sm transition-opacity text-[11px] font-semibold"
           title={t('Open page-aware Side Panel')}
         >
-          <PanelRightOpen className="w-3.5 h-3.5 text-primary" />
+          <PanelRightOpen className="w-4 h-4" />
           <span className="truncate max-w-full">{t('Side Panel')}</span>
         </button>
         <button
           type="button"
+          data-hub-action="command-bar"
           onClick={() =>
             void sendToActiveTab({
               type: RuntimeMessage.CreateChat,
               data: { itemId: 'openCommandBar' },
             })
           }
-          className="flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-lg border border-border bg-card hover:bg-secondary text-foreground transition-colors text-[11px] font-medium"
+          className="flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl border border-border bg-card hover:bg-secondary text-foreground transition-colors text-[11px] font-medium"
           title={t('Open on-page Command Bar')}
         >
-          <Command className="w-3.5 h-3.5 text-primary" />
+          <Command className="w-4 h-4 text-primary" />
           <span className="truncate max-w-full">{t('Command Bar')}</span>
         </button>
         <button
           type="button"
+          data-hub-action="screenshot"
           onClick={() =>
             void sendToActiveTab({
               type: RuntimeMessage.TriggerRegionCapture,
               data: {},
             })
           }
-          className="flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-lg border border-border bg-card hover:bg-secondary text-foreground transition-colors text-[11px] font-medium"
+          className="flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl border border-border bg-card hover:bg-secondary text-foreground transition-colors text-[11px] font-medium"
           title={t('Capture screenshot region with optional masking')}
         >
-          <Camera className="w-3.5 h-3.5 text-primary" />
+          <Camera className="w-4 h-4 text-primary" />
           <span className="truncate max-w-full">{t('Screenshot')}</span>
         </button>
         <button
           type="button"
+          data-hub-action="pick-block"
           onClick={() =>
             void sendToActiveTab({
               type: RuntimeMessage.TriggerElementPicker,
               data: {},
             })
           }
-          className="flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-lg border border-border bg-card hover:bg-secondary text-foreground transition-colors text-[11px] font-medium"
+          className="flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl border border-border bg-card hover:bg-secondary text-foreground transition-colors text-[11px] font-medium"
           title={t('Pick a specific block on this page')}
         >
-          <MousePointerClick className="w-3.5 h-3.5 text-primary" />
+          <MousePointerClick className="w-4 h-4 text-primary" />
           <span className="truncate max-w-full">{t('Pick Block')}</span>
         </button>
       </div>
 
       {host && (
-        <div className="flex items-center flex-wrap gap-1.5 text-[11px]">
-          <span className="text-muted-foreground truncate max-w-[115px]" title={host}>
+        <div
+          className="flex items-center flex-wrap gap-1.5 px-2.5 py-1.5 rounded-xl border border-border bg-card text-[11px]"
+          data-current-site-strip={host}
+        >
+          <span className="font-mono text-muted-foreground truncate max-w-[118px]" title={host}>
             {host}
           </span>
           <button
             type="button"
             onClick={() => void toggleMuteSite()}
+            aria-pressed={isMuted}
             className={cn(
               'inline-flex items-center gap-1 px-2 py-0.5 rounded-full border transition-colors',
               isMuted
-                ? 'bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300'
+                ? 'font-medium'
                 : 'border-border bg-secondary/70 text-muted-foreground hover:text-foreground',
             )}
+            style={
+              isMuted
+                ? {
+                    color: 'var(--status-warn, #9a4a00)',
+                    backgroundColor: 'var(--status-warn-bg, #fff4d6)',
+                    borderColor: 'var(--status-warn-border, #e5b75a)',
+                  }
+                : undefined
+            }
           >
             <VolumeX className="w-3 h-3" />
             <span>{t(isMuted ? 'Muted' : 'Mute site')}</span>
@@ -233,14 +256,23 @@ export function QuickHubBar({ config, updateConfig }) {
             <button
               type="button"
               disabled={redactionSaving}
+              aria-pressed={isRedactionSite}
               onClick={() => void toggleRedactionSite()}
               className={cn(
                 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full border transition-colors',
                 isRedactionSite
-                  ? 'border-border bg-secondary/80 font-medium'
+                  ? 'font-medium'
                   : 'border-border bg-secondary/70 text-muted-foreground hover:text-foreground',
               )}
-              style={isRedactionSite ? { color: 'var(--status-ok, #18794e)' } : undefined}
+              style={
+                isRedactionSite
+                  ? {
+                      color: 'var(--status-ok, #18794e)',
+                      backgroundColor: 'var(--status-ok-bg, #e9f9ee)',
+                      borderColor: 'var(--status-ok-border, #a6e3bb)',
+                    }
+                  : undefined
+              }
             >
               <Shield className="w-3 h-3" />
               <span>{t(isRedactionSite ? 'Redaction on' : 'Site redaction')}</span>
@@ -252,7 +284,7 @@ export function QuickHubBar({ config, updateConfig }) {
               onClick={openSidePanelNow}
               aria-label={t('Page history ({{count}})', { count: historyCount })}
               title={t('Open previous conversations on this page')}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-border bg-secondary/70 text-primary hover:bg-secondary ml-auto"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-border bg-secondary/70 text-primary hover:bg-secondary ml-auto font-medium tabular-nums"
             >
               <History className="w-3 h-3" />
               <span>{historyCount}</span>
@@ -262,12 +294,20 @@ export function QuickHubBar({ config, updateConfig }) {
       )}
 
       {reloadTabNeeded && (
-        <div role="status" className="flex items-center justify-between gap-2 text-[11px] text-amber-700 dark:text-amber-300">
+        <div
+          role="status"
+          className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl border text-[11px]"
+          style={{
+            color: 'var(--status-warn, #9a4a00)',
+            backgroundColor: 'var(--status-warn-bg, #fff4d6)',
+            borderColor: 'var(--status-warn-border, #e5b75a)',
+          }}
+        >
           <span>{t('Reload this page for paste redaction changes to take effect.')}</span>
           <button
             type="button"
             onClick={() => void reloadCurrentTab()}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-primary text-primary-foreground font-medium shrink-0"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary text-primary-foreground font-medium shrink-0"
           >
             <RotateCw className="w-3 h-3" />
             {t('Reload')}
@@ -275,7 +315,11 @@ export function QuickHubBar({ config, updateConfig }) {
         </div>
       )}
 
-      {actionHint && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">{actionHint}</p>}
+      {actionHint && (
+        <p role="alert" className="text-[11px] px-1" style={{ color: 'var(--status-warn, #9a4a00)' }}>
+          {actionHint}
+        </p>
+      )}
     </div>
   )
 }
@@ -283,4 +327,5 @@ export function QuickHubBar({ config, updateConfig }) {
 QuickHubBar.propTypes = {
   config: PropTypes.object,
   updateConfig: PropTypes.func.isRequired,
+  onSiteStateChange: PropTypes.func,
 }

@@ -3,10 +3,13 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { BUILTIN_SITE_KEYS } from '../src/config/schema.mjs'
-import { config as siteAdapterConfig } from '../src/content-script/site-adapters/index.mjs'
+import { BUILTIN_SITE_KEYS, BUILTIN_SITES } from '../src/config/schema.mjs'
 import { listFunctions } from '../src/browser-assistant/catalog.mjs'
 import { FUNCTION_PRESETS } from '../src/browser-assistant/functions.mjs'
+import {
+  BUILTIN_PRESETS,
+  BUILTIN_SELECTION_TOOLS,
+} from '../src/browser-assistant/preset-metadata.mjs'
 import {
   ALL_BUILTIN_SELECTION_KEYS,
   SELECTION_TOOLBAR_PRESETS,
@@ -64,20 +67,22 @@ describe('production bundle sharing invariants', () => {
     expect(injector).toContain("['shared.js', 'content-script-ui.js']")
   })
 
-  it('keeps BUILTIN_SITE_KEYS synchronized with site-adapters config keys for the thin shell', () => {
-    expect([...BUILTIN_SITE_KEYS].sort()).toEqual(Object.keys(siteAdapterConfig).sort())
+  it('keeps BUILTIN_SITE_KEYS synchronized with BUILTIN_SITES metadata', () => {
+    expect([...BUILTIN_SITE_KEYS].sort()).toEqual(BUILTIN_SITES.map((s) => s.key).sort())
   })
 
-  it('keeps shell selection tool keys and presets synchronized with browser-assistant catalog', () => {
+  it('keeps shell selection tool keys and presets synchronized with preset-metadata and browser-assistant catalog', () => {
     const catalogBuiltinKeys = listFunctions({}, { includeDisabled: true })
       .filter((item) => item.legacyKey)
       .map((item) => item.legacyKey)
     expect([...ALL_BUILTIN_SELECTION_KEYS].sort()).toEqual(catalogBuiltinKeys.sort())
+    expect([...ALL_BUILTIN_SELECTION_KEYS]).toEqual(BUILTIN_SELECTION_TOOLS.map((item) => item.key))
 
     const expectedPresets = FUNCTION_PRESETS.filter((item) => item.id !== 'preset.selection').map(
       ({ id, scope }) => ({ id, scope }),
     )
     expect(SELECTION_TOOLBAR_PRESETS).toEqual(expectedPresets)
+    expect(BUILTIN_PRESETS.map(({ id, scope }) => ({ id, scope }))).toEqual(expectedPresets)
   })
 
   it('keeps native paste opt-in dynamically registered and never injects or registers model-lock early URL script', () => {

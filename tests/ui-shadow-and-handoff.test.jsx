@@ -7,6 +7,7 @@ import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import Browser from 'webextension-polyfill'
 import { resources } from '../src/_locales/resources.mjs'
+import { RuntimeMessage } from '../src/protocol/messages.mjs'
 
 vi.mock('../src/components/MarkdownRender/mykatex.min.css?raw', async () => {
   const fs = await import('node:fs')
@@ -19,49 +20,12 @@ vi.mock('../src/components/MarkdownRender/mykatex.min.css?raw', async () => {
   }
 })
 
-const mocks = vi.hoisted(() => ({
-  onUpdate: null,
-  createSession: vi.fn(async () => {}),
-  readInputDraft: vi.fn(async () => ''),
-  writeInputDraft: vi.fn(async () => {}),
-  removeInputDraft: vi.fn(async () => {}),
-}))
-
-vi.mock('../src/hooks/use-config.mjs', () => ({
-  useConfig: () => ({
-    modelName: 'chatgptweb/gpt-6-2-thinking',
-    apiMode: null,
-    customModelName: '',
-  }),
-}))
-
-vi.mock('../src/services/local-session.mjs', () => ({
-  createSession: mocks.createSession,
-}))
-
-vi.mock('../src/services/input-drafts.mjs', () => ({
-  readInputDraft: mocks.readInputDraft,
-  writeInputDraft: mocks.writeInputDraft,
-  removeInputDraft: mocks.removeInputDraft,
-}))
-
-vi.mock('../src/components/ConversationCard', () => ({
-  default: ({ onUpdate, session }) => {
-    mocks.onUpdate = (nextSession, items) => onUpdate?.({}, nextSession || session, items)
-    return <div data-testid="mock-conversation-card" />
-  },
-}))
-
 vi.mock('../src/browser-assistant/Assistant.jsx', () => ({
   BrowserAssistant: () => <div data-testid="mock-assistant" />,
 }))
 
 import { ModelPicker } from '../src/components/ConversationCard/ModelPicker.jsx'
-import {
-  CardHeader,
-  registerGuardedFloatingToolbar,
-} from '../src/components/ConversationCard/CardHeader.jsx'
-import { ChatPanel } from '../src/popup/ChatPanel.jsx'
+import { CardHeader } from '../src/components/ConversationCard/CardHeader.jsx'
 import { openBrowserAssistant } from '../src/browser-assistant/launch.jsx'
 import { katexShadowCss } from '../src/components/MarkdownRender/markdown.jsx'
 
@@ -70,11 +34,6 @@ beforeEach(async () => {
     .use(initReactI18next)
     .init({ resources, lng: 'en', fallbackLng: 'en', interpolation: { escapeValue: false } })
   document.body.innerHTML = ''
-  mocks.onUpdate = null
-  mocks.createSession.mockClear()
-  mocks.readInputDraft.mockReset().mockResolvedValue('')
-  mocks.writeInputDraft.mockClear()
-  mocks.removeInputDraft.mockClear()
 })
 
 afterEach(() => {
@@ -171,125 +130,35 @@ describe('Browser Assistant Shadow DOM KaTeX styles', () => {
   })
 })
 
-describe('CardHeader Float the Window outbound redaction guard', () => {
-  it('mounts the registered GuardedFloatingToolbar instead of unguarded FloatingToolbar', () => {
-    const received = []
-    const FakeGuarded = (props) => {
-      received.push(props)
-      return <div data-testid="guarded-floating-toolbar" />
-    }
-    registerGuardedFloatingToolbar(FakeGuarded)
-    const root = document.createElement('div')
-    document.body.append(root)
-    try {
-      act(() => {
-        render(
-          <CardHeader
-            config={{ themeMode: 'light', outboundRedactionMode: 'warn' }}
-            session={{ modelName: 'chatgptweb/gpt-6-thinking', conversationRecords: [] }}
-            apiModes={[]}
-            isReady={true}
-            pageMode={false}
-            onSelectModel={() => {}}
-            onClearConversation={() => {}}
-            onStoreToPanel={() => {}}
-            onJumpToBottom={() => {}}
-          />,
-          root,
-        )
-      })
-      const floatBtn = root.querySelector('button[aria-label="Float the Window"]')
-      expect(floatBtn).not.toBeNull()
-      act(() => floatBtn.click())
-      expect(received).toHaveLength(1)
-      expect(received[0].triggered).toBe(true)
-      expect(received[0].closeable).toBe(true)
-    } finally {
-      registerGuardedFloatingToolbar(null)
-    }
-  })
-})
-
-describe('Popup ChatPanel handoff during active requests', () => {
-  it('disables Continue in Panel while a first or follow-up response is streaming', async () => {
-    const root = document.createElement('div')
-    document.body.append(root)
+describe('CardHeader Side Panel handoff (FloatingToolbar retired)', () => {
+  it('retires Float the Window and offers Open in Side Panel when rendered outside page mode', () => {
     const sendMessageSpy = vi.spyOn(Browser.runtime, 'sendMessage').mockResolvedValue(undefined)
-
+    const root = document.createElement('div')
+    document.body.append(root)
     act(() => {
-      render(<ChatPanel />, root)
-    })
-
-    const getButton = () =>
-      [...root.querySelectorAll('button')].find((el) =>
-        el.textContent.includes('Continue in Panel'),
+      render(
+        <CardHeader
+          config={{ themeMode: 'light', outboundRedactionMode: 'warn' }}
+          session={{ modelName: 'chatgptweb/gpt-6-thinking', conversationRecords: [] }}
+          apiModes={[]}
+          isReady={true}
+          pageMode={false}
+          onSelectModel={() => {}}
+          onClearConversation={() => {}}
+          onStoreToPanel={() => {}}
+          onJumpToBottom={() => {}}
+        />,
+        root,
       )
+    })
 
-    expect(getButton().disabled).toBe(false)
-
-    // First question accepted: draft cleared, conversationRecords still empty, answer pending.
-    act(() => {
-      mocks.onUpdate({ modelName: 'chatgptweb/gpt-6-2-thinking', conversationRecords: [] }, [
-        { type: 'question', content: 'First question', done: true },
-        { type: 'answer', content: 'Streaming...', done: false },
-      ])
+    expect(root.querySelector('button[aria-label="Float the Window"]')).toBeNull()
+    const sidePanelBtn = root.querySelector('button[aria-label="Open in Side Panel"]')
+    expect(sidePanelBtn).not.toBeNull()
+    act(() => sidePanelBtn.click())
+    expect(sendMessageSpy).toHaveBeenCalledWith({
+      type: RuntimeMessage.OpenSidePanel,
+      data: {},
     })
-    expect(getButton().disabled).toBe(true)
-    expect(getButton().title).toBe(
-      'Wait for or stop the current response before continuing in Panel',
-    )
-    await act(async () => {
-      getButton().click()
-    })
-    expect(mocks.createSession).not.toHaveBeenCalled()
-    expect(sendMessageSpy).not.toHaveBeenCalled()
-
-    // Completed first turn re-enables handoff.
-    const completedSession = {
-      modelName: 'chatgptweb/gpt-6-2-thinking',
-      conversationRecords: [{ question: 'First question', answer: 'Done answer' }],
-    }
-    act(() => {
-      mocks.onUpdate(completedSession, [
-        { type: 'question', content: 'First question', done: true },
-        { type: 'answer', content: 'Done answer', done: true },
-      ])
-    })
-    expect(getButton().disabled).toBe(false)
-
-    // Follow-up streaming turn also disables handoff until settled.
-    act(() => {
-      mocks.onUpdate(completedSession, [
-        { type: 'question', content: 'First question', done: true },
-        { type: 'answer', content: 'Done answer', done: true },
-        { type: 'question', content: 'Second question', done: true },
-        { type: 'answer', content: 'Working...', done: false },
-      ])
-    })
-    expect(getButton().disabled).toBe(true)
-
-    // Once stopped/done, handoff saves session and opens IndependentPanel?from=store.
-    act(() => {
-      mocks.onUpdate(completedSession, [
-        { type: 'question', content: 'First question', done: true },
-        { type: 'answer', content: 'Done answer', done: true },
-      ])
-    })
-    await act(async () => {
-      getButton().click()
-      await new Promise((resolve) => setTimeout(resolve, 0))
-    })
-    expect(mocks.createSession).toHaveBeenCalledWith(
-      expect.objectContaining({
-        conversationRecords: completedSession.conversationRecords,
-      }),
-    )
-    expect(sendMessageSpy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          url: expect.stringContaining('IndependentPanel.html?from=store'),
-        }),
-      }),
-    )
   })
 })

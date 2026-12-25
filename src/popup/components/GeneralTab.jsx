@@ -31,7 +31,7 @@ export function GeneralTab({ config, updateConfig }) {
 
   const clickActionOptions = useMemo(
     () => [
-      { value: 'popup', label: t('Open Popup (Assistant Hub & Quick Chat)') },
+      { value: 'popup', label: t('Open Popup (Control Hub)') },
       ...(isChromium ? [{ value: 'sidepanel', label: t('Open Side Panel directly') }] : []),
       ...Object.entries(menuConfig).map(([value, v]) => ({ value, label: t(v.label) })),
     ],

@@ -1,6 +1,5 @@
 // On-demand outbound redaction guard hook & inline confirmation banner for
-// content-script UI surfaces (BrowserAssistant follow-ups, FloatingToolbar,
-// Region Screenshot, DecisionCard).
+// content-script UI surfaces (BrowserAssistant follow-ups).
 // Lives in src/browser-assistant/ (content-script-ui.js) — NEVER imported by
 // src/components/ (shared.js) so re2js stays strictly out of shared.js.
 
@@ -8,9 +7,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import PropTypes from 'prop-types'
 import { useTranslation } from 'react-i18next'
 import { ShieldAlert } from 'lucide-react'
-import FloatingToolbar from '../components/FloatingToolbar'
-import DecisionCard from '../components/DecisionCard'
-import { registerGuardedFloatingToolbar } from '../components/ConversationCard/CardHeader.jsx'
 import { getUserConfig } from '../config/storage.mjs'
 import { getSelectionString } from '../config/engine-selection.mjs'
 import { evaluateOutboundRedaction } from '../services/outbound-redaction.mjs'
@@ -222,20 +218,4 @@ export function useOutboundRedactionGuard({ hostname = '', skipInitial = false }
   ) : null
 
   return { beforeSend, pendingRedaction, resolveRedaction, banner }
-}
-
-export function GuardedFloatingToolbar(props) {
-  const { beforeSend, banner } = useOutboundRedactionGuard({
-    hostname: typeof location !== 'undefined' ? location.hostname : '',
-  })
-  return <FloatingToolbar {...props} beforeSend={beforeSend} topBanner={banner} />
-}
-
-registerGuardedFloatingToolbar(GuardedFloatingToolbar)
-
-export function GuardedDecisionCard(props) {
-  const { beforeSend, banner } = useOutboundRedactionGuard({
-    hostname: typeof location !== 'undefined' ? location.hostname : '',
-  })
-  return <DecisionCard {...props} beforeSend={beforeSend} topBanner={banner} />
 }
