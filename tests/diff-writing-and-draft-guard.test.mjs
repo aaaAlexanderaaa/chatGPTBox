@@ -319,4 +319,14 @@ describe('WP-5 input draft loss protection', () => {
     expect(storageListeners.size).toBe(0)
     dom.window.close()
   })
+
+  it('produces valid file:// draft keys instead of "null/..." for local file pages', () => {
+    const dom = new JSDOM(`<!doctype html><html><body><textarea id="draft"></textarea></body></html>`, {
+      url: 'file:///tmp/notes/report.html',
+    })
+    const ta = dom.window.document.getElementById('draft')
+    const key = computeInputDraftKey(ta, 'file:///tmp/notes/report.html?edit=1#sec')
+    expect(key).toBe('file:///tmp/notes/report.html::textarea::draft')
+    dom.window.close()
+  })
 })

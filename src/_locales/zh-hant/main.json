@@ -1528,5 +1528,6 @@
   "Web Engines": "網頁引擎",
   "Could not deactivate site paste guard during reset.": "重設期間無法停用網站貼上脫敏保護。",
   "The current default engine is a web engine. Web engines ignore Max Response Tokens, Context Length, and Temperature.": "目前預設引擎為網頁引擎；網頁引擎會忽略最大輸出 Token、上下文輪數與溫度參數。",
-  "{{count}} reserved functions skipped": "已略過 {{count}} 個保留功能"
+  "{{count}} reserved functions skipped": "已略過 {{count}} 個保留功能",
+  "Language, toolbar action, selection trigger, context menu, and browser shortcuts": "語言、圖示點擊動作、選字觸發、右鍵選單與瀏覽器快速鍵"
 }

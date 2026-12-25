@@ -39,7 +39,7 @@ export const SETTINGS_NAV_GROUPS = [
         id: 'general',
         label: 'General & Shortcuts',
         icon: SlidersHorizontal,
-        description: 'Trigger mode, language, toolbar action, context menu, and browser shortcuts',
+        description: 'Language, toolbar action, selection trigger, context menu, and browser shortcuts',
       },
       {
         id: 'appearance',

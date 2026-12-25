@@ -1549,5 +1549,6 @@
   "Deep track engine": "Deep track engine",
   "Used for full-page summaries, PDF reading, multi-tab synthesis, and Deep Thinking upgrade": "Used for full-page summaries, PDF reading, multi-tab synthesis, and Deep Thinking upgrade",
   "The current default engine is a web engine. Web engines ignore Max Response Tokens, Context Length, and Temperature.": "The current default engine is a web engine. Web engines ignore Max Response Tokens, Context Length, and Temperature.",
-  "{{count}} reserved functions skipped": "{{count}} reserved functions skipped"
+  "{{count}} reserved functions skipped": "{{count}} reserved functions skipped",
+  "Language, toolbar action, selection trigger, context menu, and browser shortcuts": "Language, toolbar action, selection trigger, context menu, and browser shortcuts"
 }

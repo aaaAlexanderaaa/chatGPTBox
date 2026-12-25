@@ -124,7 +124,7 @@ export function computePopupHealthLights({
       fastSelection,
       deepSelection,
       action: 'settings',
-      targetPage: 'chatgptweb',
+      targetPage: 'data',
     }
   } else if (geminiPaused) {
     engines = {

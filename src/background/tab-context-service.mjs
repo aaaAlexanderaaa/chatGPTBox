@@ -110,7 +110,14 @@ async function probePdfUrlResource(url, fetchImpl = globalThis.fetch) {
       return { pdfUrl: head.url || url }
     }
     await head?.body?.cancel?.().catch(() => {})
-    if (!head || [403, 405, 501].includes(head.status) || !head.headers?.get?.('content-type')) {
+    const headContentType = String(head?.headers?.get?.('content-type') || '').trim()
+    const isAmbiguousBinaryMime = /^(?:application|binary)\/octet-stream\b/i.test(headContentType)
+    if (
+      !head ||
+      [403, 405, 501].includes(head.status) ||
+      !headContentType ||
+      isAmbiguousBinaryMime
+    ) {
       const ranged = await fetchImpl(url, {
         method: 'GET',
         credentials: 'include',

@@ -446,7 +446,7 @@ describe('ChatGPT Web silent degradation telemetry', () => {
     expect(pausedDanger).toMatchObject({
       status: 'danger',
       badge: 'ChatGPT paused',
-      targetPage: 'chatgptweb',
+      targetPage: 'data',
     })
   })
 

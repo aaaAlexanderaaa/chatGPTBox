@@ -364,7 +364,7 @@ describe('Surface 3 Popup Control & Ambient Health-Light Hub', () => {
     expect(ePaused).toMatchObject({
       status: 'danger',
       badge: 'ChatGPT paused',
-      targetPage: 'chatgptweb',
+      targetPage: 'data',
     })
 
     const [, eNoToken] = computePopupHealthLights({

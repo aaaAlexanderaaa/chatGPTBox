@@ -1111,6 +1111,50 @@ describe('3. Unbounded arrayBuffer() & SSRF boundary fixes', () => {
       expect(pdf200Cancelled).toBe(true)
       expect(pdf200Aborted).toBe(true)
       expect(pdf200Pulls).toBe(1)
+
+      // 4c) HEAD returning 200 application/octet-stream still falls through to %PDF- magic probe
+      const headOctetFetch = vi.fn(async (_url, init) => {
+        if (init.method === 'HEAD') {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ 'content-type': 'application/octet-stream' }),
+          }
+        }
+        return {
+          ok: true,
+          status: 200,
+          url: 'https://example.com/papers/octet-pdf',
+          headers: new Headers({ 'content-type': 'application/octet-stream' }),
+          body: new ReadableStream({
+            start(controller) {
+              controller.enqueue(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37]))
+              controller.close()
+            },
+          }),
+        }
+      })
+      const octetOut = await extractTabsContextForExtensionPage({ tabIds: [10] }, extSender, {
+        tabsApi: {
+          get: async () => ({
+            id: 10,
+            title: 'Octet PDF',
+            url: 'https://example.com/papers/octet-pdf',
+          }),
+          sendMessage: async () => {
+            throw new Error('no content script')
+          },
+        },
+        scriptingApi: {},
+        fetchImpl: headOctetFetch,
+      })
+      expect(octetOut.tabs[0]).toMatchObject({
+        ok: true,
+        kind: 'pdf',
+        needsPdfExtraction: true,
+        pdfUrl: 'https://example.com/papers/octet-pdf',
+      })
+      expect(headOctetFetch).toHaveBeenCalledTimes(2)
     } finally {
       Browser.runtime.id = prevId
       Browser.runtime.getURL = prevGetUrl

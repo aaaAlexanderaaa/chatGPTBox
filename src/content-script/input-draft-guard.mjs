@@ -65,7 +65,7 @@ export function computeInputDraftKey(el, href = '') {
   let originPath = ''
   try {
     const u = new URL(href)
-    originPath = `${u.origin}${u.pathname}`
+    originPath = u.protocol === 'file:' ? `file://${u.pathname}` : `${u.origin}${u.pathname}`
   } catch {
     originPath = String(href || '').split(/[?#]/)[0]
   }
