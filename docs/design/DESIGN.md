@@ -2,7 +2,7 @@
 doc_type: design-system
 status: current
 authority: normative
-last_reconciled: 2026-12-11
+last_reconciled: 2026-12-25
 ---
 
 # ChatGPTBox Design System (Direction A)
@@ -40,7 +40,7 @@ isolation to each surface's posture.
 | Posture | Surfaces | Density | Theme & Isolation |
 | --- | --- | --- | --- |
 | **Transient** | Toolbar Popup (with Quick Hub bar), Selection Micro-Capsule, Global Command Bar, Inline Streaming Bubble, Marginalia Popover, PasteReview | `Regular (1.0x)` | Extension theme (`light` default, zero-FOUC first paint in Popup); all page overlays run inside isolated Shadow DOM roots with Direction A tokens and keyboard/IME event fencing |
-| **Sovereign** | Full Settings (4 grouped sidebar sections → 8 core pages + dynamic enabled-engine sub-items, global search & `@modified` filter, `<760px` slide-over drawer), Independent Panel / Side Panel (`<760px` collapsed session drawer, page-context bar, task inbox, URL history), DeepSeek Harness | `Regular (1.0x)` | Daylight Cool Fog outer frame + white content cards; URL-synced navigation (`pushState` / `popstate`); responsive reflow (`@media` / `ResizeObserver`) |
+| **Sovereign** | Full Settings (4 grouped sidebar sections → 8 core pages + dynamic enabled-engine sub-items, global search & `@modified` filter, `<760px` slide-over drawer), Side Panel (`<760px` collapsed session drawer, page-context bar, task inbox, URL history) | `Regular (1.0x)` | Daylight Cool Fog outer frame + white content cards; URL-synced navigation (`pushState` / `popstate`); responsive reflow (`@media` / `ResizeObserver`) |
 | **Embedded** | Browser Assistant, Floating Chat, Search Cards, Jump-Back Notice, ChatGPT Enhancement Dock | `Regular (1.0x)` | Browser Assistant, Floating Chat, Search Cards, and Jump-Back Notice run inside isolated Shadow DOM roots with explicit `px` sizing and `[data-theme]` on both host and mount; ChatGPT Enhancement Dock adapts to `chatgpt.com` light/dark theme |
 | **Daemonic / Ops** | API Server Bridge | `Compact (0.75x)` | Light structural cards + local dark terminal log pane; `Node / Bridge / Engine` health clearly separated |
 | **Deep Reading** | Drafts Offline HTML Preview | `Spacious (1.35x)` | Warm Sand (`#faf9f6`) sheet, `42rem` prose measure, local horizontal scroll for wide tables/diagrams |
@@ -49,4 +49,4 @@ isolation to each surface's posture.
 
 - [src/styles/tokens.css](../../src/styles/tokens.css) is the single authoritative token source for all extension surfaces (`light` default, explicit `[data-theme='dark']`, and system-resolved `[data-theme='auto']`).
 - [src/styles/globals.css](../../src/styles/globals.css) imports `tokens.css` and owns Tailwind base/utilities for extension pages.
-- The static `<all_urls>` entry (`content-script.js`, `< 80 KiB`) is a lightweight zero-CSS trigger shell that renders the Shadow DOM Selection Micro-Capsule and Global Command Bar directly without loading heavy bundles. `shared.js` and `content-script-ui.js` load on demand when a result or rich surface activates, injecting zero stylesheets into host pages (`CONTENT_UI_CSS_FILES = []`) and keeping all UI styles inside Shadow DOM roots. Full builds expose `katex-fonts.css` (pre-inlined `data:font/woff2` `@font-face` rules only) for Shadow DOM math rendering, `locales/*.json` for lazy non-core languages, and `pdfjs/` for offline PDF parsing in Side Panel. Injected content scripts never bundle ECharts (`genui-charts.js`), ChatGPT proxy transport (`chatgpt-proxy.js`), or site-specific ChatGPT native enhancements (`native-chatgpt-ui.js`). The `-without-katex-and-tiktoken` archive omits KaTeX and Tiktoken assets.
+- The static `<all_urls>` entry (`content-script.js`) is a lightweight zero-CSS trigger shell that renders the Shadow DOM Selection Micro-Capsule and Global Command Bar directly without loading heavy bundles. `shared.js` and `content-script-ui.js` load on demand when a result or rich surface activates, injecting zero stylesheets into host pages (`CONTENT_UI_CSS_FILES = []`) and keeping generic browser assistant overlays inside Shadow DOM roots. Chromium MV3 builds bundle inline `en`/`zh-hans`/`zh-hant` locales, expose `katex-fonts.css` (pre-inlined `data:font/woff2` `@font-face` rules only) for Shadow DOM math rendering, and ship isolated `pdfjs/` assets for offline PDF parsing in Side Panel. Injected content scripts never bundle ECharts (`genui-charts.js`), ChatGPT proxy transport (`chatgpt-proxy.js`), or site-specific ChatGPT native enhancements (`native-chatgpt-ui.js`), and extension pages lazy-load `genui-charts.js` on demand.

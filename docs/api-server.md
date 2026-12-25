@@ -1032,15 +1032,9 @@ ChatGPT Web:
 
 Grok Web:
 
-- `GET /grok/conversations`
-- `GET /grok/conversations/:id`
-- `POST /grok/conversations`
-- `POST /grok/conversations/:id/messages`
-- `POST /grok/conversations/:id/refresh`
-
 Gemini Web (via common engine routes):
 
 - `GET /engines/geminiweb/conversations`
 - `GET /engines/geminiweb/conversations/:ref`
 
-The HTTP routing for them is in [`scripts/api-server.mjs`](../scripts/api-server.mjs). ChatGPT Web data-fetching lives in [`src/services/clients/chatgpt-web/conversation-api.mjs`](../src/services/clients/chatgpt-web/conversation-api.mjs); Grok Web uses the grok.com proxy tab and [`src/services/clients/grok-web/`](../src/services/clients/grok-web/); Gemini Web uses [`src/background/gemini-web-service.mjs`](../src/background/gemini-web-service.mjs).
+The HTTP routing for them is in [`scripts/api-server.mjs`](../scripts/api-server.mjs). ChatGPT Web data-fetching lives in [`src/services/clients/chatgpt-web/conversation-api.mjs`](../src/services/clients/chatgpt-web/conversation-api.mjs); Gemini Web uses [`src/background/gemini-web-service.mjs`](../src/background/gemini-web-service.mjs).

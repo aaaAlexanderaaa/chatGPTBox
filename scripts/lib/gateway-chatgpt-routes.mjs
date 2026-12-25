@@ -81,7 +81,8 @@ export function createGatewayChatgptHandlers({
       const body = JSON.parse(await readBody(req))
       sendJson(res, 201, attachmentStore.put(body))
     } catch (error) {
-      sendJson(res, 400, { error: { message: error.message, dispatched: false } })
+      const status = error?.statusCode === 413 || error?.status === 413 ? 413 : 400
+      sendJson(res, status, { error: { message: error.message, dispatched: false } })
     }
   }
 
