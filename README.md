@@ -22,11 +22,11 @@ English &nbsp;&nbsp;|&nbsp;&nbsp; [中文](./README_CN.md)
 - **Three orthogonal surfaces**:
   - **In-page 3-second micro-layer** (`content-script.js <= 80 KiB`, zero host CSS, Shadow DOM with `popover="manual"` top-layer mounting): selection micro-capsule (with 1-click site mute), global Command Bar (`Alt+K`) with physical context inference, `InlineBubble` streaming answers, word/CJK-char Diff rewrite previews, blank-input drafting, hoverable page annotations, opt-in long-draft loss protection, and ChatGPT native enhancement dock (`chatgpt.com` draft rewrite, default model lock, local paste check).
   - **Chrome Side Panel (`Alt+Shift+S`, sole deep workspace)**: multi-turn sessions, active-tab Readability + Turndown Markdown extraction (including GitHub discussions and YouTube transcripts), DOM element picker, masked visible-region screenshot capture, image attach/paste (up to 4 images), MV3 sandboxed offline PDF reading (`PdfSandbox.html` with `pdfjs-dist` + CJK CMaps), explicit 2–5 multi-tab synthesis, indirect prompt injection data-boundary framing (`<untrusted_web_context>`), background task handoff, and URL history.
-  - **Toolbar Popup (3-second Control & Ambient Health-Light Hub)**: single-screen zero-FOUC control center (no embedded chat tab) with 1-click launchers (`Side Panel`, `Command Bar`, `Screenshot`, `Pick Block`), current-site Mute / Paste Redaction / History strip, **3 clickable Ambient Health Lights** (Bridge/Drafts tab check, Fast/Deep Engines with account-pause, missing-key, ChatGPT Web PoW friction and silent model-downgrade alerts, and Privacy Guard), plus compact quick controls.
-- **Three Side Panel zero-dust exits**: export or send finished Side Panel work directly via **Research Context Packet** (YAML-frontmatter Markdown copy/download), **Drafts Reading Card** (`drafts://x-callback-url/create` with long-URL clipboard fallback and optional `outboundWebhookUrl`), and **Source Candidate Capture** (tracking-stripped canonical URL in TOML/JSON plus optional `sourceInboxWebhookUrl`).
+  - **Toolbar Popup (3-second Control & Ambient Health-Light Hub)**: single-screen zero-FOUC control center (no embedded chat tab) with 1-click launchers (`Side Panel`, `Command Bar`, `Screenshot`, `Pick Block`), current-site Mute / Paste Redaction / History strip, **3 clickable Ambient Health Lights** (Bridge/Drafts tab check, Fast/Deep Engines with account-pause, missing-key, and ChatGPT Web health alerts, and Privacy Guard), plus compact quick controls.
+- **Three Side Panel zero-dust exits**: export or send finished Side Panel work directly via **Research Context Packet** (YAML-frontmatter Markdown copy/download), **Drafts Reading Card** (`drafts://x-callback-url/create` with long-URL clipboard fallback and optional Reading Card webhook in `Settings → Data, History & Diagnostics`), and **Source Candidate Capture** (tracking-stripped canonical URL in TOML/JSON plus optional Source Candidate inbox webhook in `Settings → Data, History & Diagnostics`).
 - **Personal Sync Pack**: bundle portable skills (`*.md` / `SKILL.md`) and redaction rules with `npm run pack:personal` (`chatgptbox.personal-sync-pack` v1) and idempotently import/export them in `Data, History & Diagnostics` without touching API keys, tokens, or site activation toggles.
 - **All-site local privacy redaction**: opt-in MV3 `document_start` paste checking across configured AI sites, unified outbound prompt redaction (warn / auto-redact / local Ollama fallback), and memory-only local placeholder display restore in Side Panel.
-- **Active engines and locales**: **ChatGPT Web** (default, no API key) and **Gemini Web**, plus custom OpenAI-compatible (including modern streaming reasoning models), Anthropic, Ollama, Completions, and Azure providers (TokenDance is the default provider row). UI locales ship inline in `en`, `zh-hans`, and `zh-hant`.
+- **Active engines and locales**: **ChatGPT Web** (default, no API key) and **Gemini Web**, plus custom OpenAI-compatible presets (including modern streaming reasoning models), Anthropic, Ollama, Completions, and Azure providers. UI locales ship inline in `en`, `zh-hans`, and `zh-hant`.
 - **Local API Server Bridge, MCP server, and Drafts actions**: OpenAI-compatible local gateway, MCP server (`ask_chatgpt`, `ask_gemini`, `ask_engine`, `get_engine_run`), macOS LaunchAgent installer (`npm run services`), and unified Drafts actions for ChatGPT and Gemini (`:c ` / `:g `).
 - **Markdown rendering**: incremental block rendering with code blocks, syntax highlighting, table CSV/Markdown copy, and KaTeX.
 
@@ -116,13 +116,13 @@ Load the extension:
 
 Open the Settings UI from `Full Settings` in the toolbar Popup or the extension options page.
 
-- The toolbar popup is a 1-screen control hub: primary actions, current-site mute/redaction/history strip, 3 clickable Ambient Health Lights (Bridge/Drafts, Fast/Deep Engines including ChatGPT Web PoW friction and silent model-downgrade advisories, and Privacy Guard), theme, language (`en`, `zh-hans`, `zh-hant`), selection trigger, and Fast/Deep track selectors.
-- The full settings workspace uses 4 sidebar navigation groups (8 core pages plus dynamic sub-pages for enabled web engines), with global search (`⌘K`) and a `@modified` filter:
+- The toolbar popup is a 1-screen control hub: primary actions, current-site mute/redaction/history strip, 3 clickable Ambient Health Lights (Bridge/Drafts, Fast/Deep Engines with ChatGPT Web health alerts, and Privacy Guard), theme, language (`en`, `zh-hans`, `zh-hant`), selection trigger, and Fast/Deep track selectors.
+- The full settings workspace uses 4 sidebar navigation groups (8 core pages plus dynamic sub-pages for enabled web engines), with global search (`⌘K`), a `Modified` filter button, and the `@modified` search filter:
 
 Main areas in the full settings workspace:
 
 - **Workspace**: `General & Shortcuts` (language, shortcuts, selection trigger), `Appearance & Interaction` (theme, accent color, code theme, send shortcut, reading comfort), and `Functions` (built-in and custom page, selection, and rewrite functions).
-- **Engines**: `Engines & API` (custom API providers with TokenDance default, web engine toggles, fast/deep routing) plus dynamic sub-pages for enabled web engines (`ChatGPT Web`, `Gemini Web`).
+- **Engines**: `Engines & API` (custom OpenAI-compatible presets and API providers, web engine toggles, fast/deep routing) plus dynamic sub-pages for enabled web engines (`ChatGPT Web`, `Gemini Web`).
 - **Sites & Privacy**: `Privacy & Redaction` (4-layer local paste checking, outbound redaction, live test sandbox) and `Sites & Enhancements` (ChatGPT site enhancements, muted sites, per-site engine overrides, and custom content extractors).
 - **Gateway & Data**: `Local API & MCP` (API Server Bridge, external engine access toggles, recent runs) and `Data, History & Diagnostics` (secret-stripped config export/import, Personal Sync Pack import/export, opt-in Personal Exit Endpoints, ChatGPT history sync, diagnostics, and safe reset).
 
@@ -149,7 +149,7 @@ steps. After documentation edits, run `npm run docs:check`.
 
 ChatGPTBox includes a local OpenAI-compatible gateway that proxies ChatGPT Web and Gemini Web through the extension:
 
-- Open `Gateway & Data -> Local API & MCP -> Open API Server Bridge` in the extension.
+- Open `Gateway & Data -> Local API & MCP -> Open Bridge Console` in the extension.
 - On that page, turn on `Enable API Server Bridge`.
 - Start the local server with `npm run api-server`.
 - Set your HTTP client's API key to the value in `~/.chatgptbox/gateway-api-token`.

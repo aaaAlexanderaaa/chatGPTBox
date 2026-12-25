@@ -4,19 +4,20 @@ status: current
 authority: normative
 implementation: implemented
 verification_status: partial
-last_reconciled: 2026-12-03
+last_reconciled: 2026-12-25
 ---
 
 # API Server Bridge
 
 ChatGPTBox ships with a local API gateway that lets compatible clients use web
 engines through the extension. Standard completions currently route to ChatGPT
-Web, Grok Web or the explicit Gemini Web selector; custom conversation APIs have
-different coverage, as documented below.
+Web or the explicit Gemini Web selector; custom conversation APIs have different
+coverage, as documented below. Grok Web and DeepSeek Harness were retired to git
+history.
 
 The [engine contract](engine-contract.md) owns shared operations and exposure.
 The gateway now serves `/engines/*` and `/runs/*` through one background runtime.
-Legacy ChatGPT/Grok routes remain compatibility aliases. Their native ID and JSON
+Legacy ChatGPT routes (`/chatgpt/conversations*`) remain compatibility aliases. Their native ID and JSON
 formats, defaults and existing idempotency keys remain supported. During this
 compatibility transition, unversioned standard completions retain their previous
 thinking-transcript continuation; `X-ChatGPTBox-Engine-Contract: 1` selects an
@@ -70,7 +71,7 @@ most recent result/detail. An unavailable or changed binding fails without
 creating another conversation. Gemini history and reopening use its verified
 native history service and server head. Exact Gemini recovery requires a persisted
 server turn identity; the client-only ID is absent from historical requests.
-Grok exact recovery remains unadapted. An unsupported Gemini runtime refuses the
+An unsupported Gemini runtime refuses the
 operation; capability errors never redirect to another provider. Gemini lists
 use `cursor`/`limit`, include pinned and ordinary conversations, and support an
 exact native `conversationId` filter for rebinding a recovered run. Detail pages
@@ -99,8 +100,6 @@ clearing or reinstalling extension storage never permits replay.
 
 `/v1/models` uses the same enabled/exposed adapter catalogs, with source and
 availability metadata. It no longer invents an available static fallback.
-Grok native list totals and pending state may be `null` when unknown; returned
-page length is reported separately. These are deliberate accuracy corrections.
 
 ## Startup
 
@@ -115,7 +114,7 @@ npm run api-server
 
 5. Copy the `Bridge token` the server prints on startup into the `Bridge token` field on the bridge page.
 6. Read the separate API token from `~/.chatgptbox/gateway-api-token` and configure your HTTP client to send `Authorization: Bearer <API token>`.
-   Paste the same API token into the bridge page's `API token` field so its Server Health and ChatGPT Conversations panels can make authenticated HTTP requests.
+   Paste the same API token into the bridge page's `API token` field so its Server Health panel can make authenticated HTTP requests. ChatGPT Web history browsing, sync, and backup now live in `Settings → Data, History & Diagnostics` (reachable via the quick link on `ApiServer.html`).
 7. In `Settings → Local API & MCP → External engine access`, toggle `Allow external API access` for each web engine you want to expose. Upgrades retain full external grants. Engines with an older restricted operation list require you to enable this toggle again because it now grants all supported external operations, including private history reads.
 8. Keep the bridge page open.
 9. Sign in to the websites of the web engines you want to use. The default examples below use ChatGPT Web.
@@ -478,8 +477,8 @@ OpenAI-compatible chat completions endpoint.
 - Requires a non-empty `messages` array
 - Defaults to model `gpt-6-thinking` with `xhigh` thinking effort (sent as `max` for Chat Thinking) if `model` and effort are omitted. Explicit per-request overrides are preserved. Chat GPT-6 Pro is `gpt-6-pro` (quota-limited); Work / TPP uses `gpt-6-astra-wm` and other `*-wm` slugs.
 - Accepts `reasoning_effort` or `thinking_effort` per request with `min`, `standard`, `extended`, `xhigh`, or `max`; both are forwarded as ChatGPT Web `thinking_effort`
-- Returns `markdown` by default across ChatGPT Web, Grok Web, and Gemini Web, converting native `safe-html` and GenUI widgets to Markdown; opt into `safe-html` explicitly with `?format=safe-html`, `X-ChatGPTBox-Output-Format: safe-html`, or body `output_format: "safe-html"`. The response sets `X-ChatGPTBox-Output-Format` to the applied projection format.
-- ChatGPT model slugs pass through to ChatGPT's backend, including `auto` and new model slugs not yet in the extension's local config. Explicit Grok and Gemini selectors route to their own adapters.
+- Returns `markdown` by default across ChatGPT Web and Gemini Web, converting native `safe-html` and GenUI widgets to Markdown; opt into `safe-html` explicitly with `?format=safe-html`, `X-ChatGPTBox-Output-Format: safe-html`, or body `output_format: "safe-html"`. The response sets `X-ChatGPTBox-Output-Format` to the applied projection format.
+- ChatGPT model slugs pass through to ChatGPT's backend, including `auto` and new model slugs not yet in the extension's local config. Explicit Gemini selectors route to the Gemini Web adapter.
 
 Minimal request:
 
@@ -574,7 +573,7 @@ The protocol contract is:
 - The gateway dispatches each inbound write request to ChatGPT Web at most once. It never
   automatically re-submits that write after a timeout, transport failure, bridge disconnect, or
   missing acknowledgement.
-- `/chatgpt/conversations*`, `/grok/conversations*`, and `/engines/:engineId/runs` accept an
+- `/chatgpt/conversations*` and `/engines/:engineId/runs` accept an
   optional `Idempotency-Key`; when supplied, the same key and payload return the recorded result or
   uncertain state without contacting the web provider again. The Drafts actions always persist and
   send an `Idempotency-Key` before HTTP submission.
@@ -639,8 +638,8 @@ The endpoint reads the common engine catalog, then each enabled and externally
 available adapter's model catalog. Entries include their engine, source,
 checked/expiry time and availability. A catalog error omits that engine's entries;
 a bridge error fails the request. There is no hardcoded available-model fallback.
-ChatGPT refreshes its native catalog; Grok uses its account-probe cache and Gemini
-its page-check state, both honestly marked unknown when not freshly observed.
+ChatGPT refreshes its native catalog and Gemini uses its page-check state,
+honestly marked unknown when not freshly observed.
 Opening `/v1/models` does not submit a question.
 
 ```bash
@@ -699,7 +698,7 @@ The cache uses incremental upserts:
 
 The response still uses the upstream-style list shape (`items`, `total`, `limit`, `offset`), but the source is the local browser cache rather than a fresh upstream proxy call.
 
-Each item also includes an explicit `pending` flag. A locally accepted create or follow-up marks its conversation pending; a successful final answer clears it for that exact turn. Stream errors and partial text do not count as completion. Saving a fresh conversation detail updates the list status and timestamp too. The bridge page follows these cache changes, and `Refresh Conversation` updates the selected badge immediately. `Refresh List` reads the local list; use `force_sync=true` when you need a new upstream list sync.
+Each item also includes an explicit `pending` flag. A locally accepted create or follow-up marks its conversation pending; a successful final answer clears it for that exact turn. Stream errors and partial text do not count as completion. Saving a fresh conversation detail updates the list status and timestamp too. Manage ChatGPT Web history browsing, sync, and backup in `Settings → Data, History & Diagnostics`; reading this endpoint returns the local list, and `force_sync=true` requests a new upstream list sync.
 
 Query parameters:
 
@@ -918,99 +917,6 @@ The response includes:
 - `resume`
 - `text`
 
-### `GET /grok/conversations`
-
-Returns a live Grok Web conversation list through the extension's grok.com proxy tab.
-
-Unlike `/chatgpt/conversations`, this endpoint always performs a live GET. There is no local conversation cache, no `force_sync`, and no history-sync / 429 lock behavior.
-
-Query parameters:
-
-- `limit` or `pageSize` (default `20`)
-
-Example:
-
-```bash
-curl -H "Authorization: Bearer $CHATGPT_GATEWAY_API_TOKEN" "http://127.0.0.1:18080/grok/conversations?limit=20"
-```
-
-Typical response fields include:
-
-- `items` (each with `conversationId`, `title`)
-- `total`
-
-### `GET /grok/conversations/:id`
-
-Returns a live Grok Web conversation snapshot (messages flattened from response nodes).
-
-Example:
-
-```bash
-curl -H "Authorization: Bearer $CHATGPT_GATEWAY_API_TOKEN" "http://127.0.0.1:18080/grok/conversations/<conversation-id>"
-```
-
-The response includes fields such as:
-
-- `conversationId`
-- `title`
-- `messages`
-- `defaultModel`
-- `pending`
-
-### `POST /grok/conversations`
-
-Starts a brand-new Grok Web conversation from a user prompt. The write is at-most-once after dispatch: the gateway does not auto-retry create on timeout or bridge error.
-
-JSON body:
-
-- `query` or `message`
-- `model` (optional Grok slug such as `grok-chat-expert`; when omitted, the bridge uses `pickDefaultGrokWebKey` for the signed-in account tier)
-
-Optional header: `Idempotency-Key` (or `X-Idempotency-Key`). Ledger keys are scoped under `/grok/conversations` and cannot collide with `/chatgpt/` writes.
-
-Example:
-
-```bash
-curl -X POST http://127.0.0.1:18080/grok/conversations \
-  -H "Authorization: Bearer $CHATGPT_GATEWAY_API_TOKEN" \
-  -H "Content-Type: application/json" \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -d '{"query":"Hello","model":"grok-chat-fast"}'
-```
-
-### `POST /grok/conversations/:id/messages`
-
-Sends a follow-up message into an existing Grok Web conversation. Same at-most-once write contract as create: optional `Idempotency-Key` for caller deduplication; no automatic replay after dispatch.
-
-JSON body:
-
-- `query` or `message`
-- `model` (optional)
-- `previousResponseID` (required parent response id from create, GET, or the previous send)
-
-Example:
-
-```bash
-curl -X POST http://127.0.0.1:18080/grok/conversations/<conversation-id>/messages \
-  -H "Authorization: Bearer $CHATGPT_GATEWAY_API_TOKEN" \
-  -H "Content-Type: application/json" \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -d '{"query":"Follow up","previousResponseID":"<parent-response-id>"}'
-```
-
-### `POST /grok/conversations/:id/refresh`
-
-Re-GETs the conversation snapshot. This is not ChatGPT-style resume: there is no conduit token, `preferResume`, or streaming resume path.
-
-Example:
-
-```bash
-curl -X POST http://127.0.0.1:18080/grok/conversations/<conversation-id>/refresh \
-  -H "Authorization: Bearer $CHATGPT_GATEWAY_API_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{}'
-```
-
 ## Internal Bridge Endpoint
 
 The extension bridge page connects to the local gateway over WebSocket using the bridge token (see [Bridge Authentication](#bridge-authentication)):
@@ -1029,8 +935,6 @@ ChatGPT Web:
 - `POST /chatgpt/conversations`
 - `POST /chatgpt/conversations/:id/messages`
 - `POST /chatgpt/conversations/:id/refresh`
-
-Grok Web:
 
 Gemini Web (via common engine routes):
 
