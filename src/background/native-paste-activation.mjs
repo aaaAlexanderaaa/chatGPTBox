@@ -87,12 +87,18 @@ export function createNativePasteActivation(browser) {
     activator.serial(async () => {
       if (!activator.supported()) return
       try {
-        const config = await browser.storage.local.get({ [ENABLED]: false, [SITES]: [] })
+        const config = await browser.storage.local.get({
+          [ENABLED]: false,
+          [SITES]: [],
+          [ERROR]: '',
+        })
         const matches = buildPasteScriptMatches(config[ENABLED] === true, config[SITES])
         await ensureMatches(matches)
-        if (matches.length > 0) {
-          await browser.storage.local.set({ [ERROR]: '' })
-          invalidateUserConfigCache()
+        if (config[ERROR] || matches.length > 0) {
+          if (config[ERROR]) {
+            await browser.storage.local.set({ [ERROR]: '' })
+            invalidateUserConfigCache()
+          }
         }
       } catch (error) {
         await recordFailure().catch(() => {})
@@ -156,7 +162,18 @@ export function createNativePasteActivation(browser) {
       })
     },
     start() {
-      return activator.start(sync)
+      if (!activator.supported()) return () => {}
+      const trigger = () => {
+        void sync().catch(() => {})
+      }
+      const changed = (changes, area) => {
+        if (area === 'local' && (ENABLED in changes || SITES in changes)) {
+          trigger()
+        }
+      }
+      browser.storage.onChanged.addListener(changed)
+      trigger()
+      return () => browser.storage.onChanged.removeListener(changed)
     },
   }
 }

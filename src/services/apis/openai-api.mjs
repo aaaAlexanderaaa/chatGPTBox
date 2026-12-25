@@ -1,9 +1,12 @@
 // api version
 
 import { getUserConfig } from '../../config/storage.mjs'
+import {
+  LEGACY_COMPLETIONS_DEFAULT_MAX_TOKENS,
+  resolveApiMaxOutputTokens,
+} from '../../config/limits.mjs'
 import { fetchSSE } from '../../utils/fetch-sse.mjs'
 import { getConversationPairs } from '../../utils/get-conversation-pairs.mjs'
-import { isEmpty } from 'lodash-es'
 import {
   buildMultimodalUserContent,
   getCompletionPromptBase,
@@ -53,6 +56,13 @@ function extractContentFromArray(contentArray) {
   }
 }
 
+function hasErrorPayload(value) {
+  if (value == null) return false
+  if (typeof value === 'string' || Array.isArray(value)) return value.length > 0
+  if (typeof value === 'object') return Object.keys(value).length > 0
+  return false
+}
+
 async function requestWithResponsesApi({
   baseUrl,
   apiKey,
@@ -60,17 +70,21 @@ async function requestWithResponsesApi({
   messages,
   maxResponseTokenLength,
   temperature,
+  isReasoningModel = false,
   extraBody = {},
   signal,
 }) {
   const converted = convertMessagesToResponsesInput(messages)
+  const explicitMaxTokens = resolveApiMaxOutputTokens(maxResponseTokenLength)
   const body = {
     ...extraBody,
     model,
     input: converted.input,
-    max_output_tokens: maxResponseTokenLength,
-    temperature,
     store: false,
+  }
+  if (explicitMaxTokens !== undefined) body.max_output_tokens = explicitMaxTokens
+  if (!isReasoningModel && typeof temperature === 'number' && Number.isFinite(temperature)) {
+    body.temperature = temperature
   }
   if (converted.instructions) body.instructions = converted.instructions
   const payload = await postOpenAiResponses(baseUrl, apiKey, body, signal)
@@ -128,7 +142,9 @@ export async function generateAnswersWithGptCompletionApi(
       prompt: prompt,
       model,
       stream: true,
-      max_tokens: config.maxResponseTokenLength,
+      max_tokens:
+        resolveApiMaxOutputTokens(config.maxResponseTokenLength) ??
+        LEGACY_COMPLETIONS_DEFAULT_MAX_TOKENS,
       temperature: config.temperature,
       stop: '\nHuman',
     }),
@@ -177,7 +193,9 @@ export async function generateAnswersWithGptCompletionApi(
       port.onDisconnect.removeListener(disconnectListener)
       if (resp instanceof Error) throw resp
       const error = await resp.json().catch(() => ({}))
-      throw new Error(!isEmpty(error) ? JSON.stringify(error) : `${resp.status} ${resp.statusText}`)
+      throw new Error(
+        hasErrorPayload(error) ? JSON.stringify(error) : `${resp.status} ${resp.statusText}`,
+      )
     },
   })
 }
@@ -206,16 +224,7 @@ export async function generateAnswersWithChatgptApiCompat(
     false,
   )
 
-  // Filter messages based on model type
-  // Reasoning models only support 'user' and 'assistant' roles during beta period
-  const filteredPrompt = isReasoningModel
-    ? prompt.filter((msg) => {
-        const role = msg?.role
-        return role === 'user' || role === 'assistant'
-      })
-    : prompt
-
-  filteredPrompt.push({
+  prompt.push({
     role: 'user',
     content: buildMultimodalUserContent(question, session?.attachments, 'openai'),
   })
@@ -230,55 +239,51 @@ export async function generateAnswersWithChatgptApiCompat(
     port.postMessage({ answer: null, finalContent: answer, done: true, outcome, session })
   }
 
-  // Build request body with reasoning model-specific parameters
+  const explicitMaxTokens = resolveApiMaxOutputTokens(config.maxResponseTokenLength)
   const requestBody = {
-    messages: filteredPrompt,
+    messages: prompt,
     model,
+    stream: true,
     ...extraBody,
   }
 
-  // Apply model-specific configurations
   if (isReasoningModel) {
-    // Reasoning models use max_completion_tokens instead of max_tokens
-    requestBody.max_completion_tokens = config.maxResponseTokenLength
-    // Reasoning models don't support streaming during beta
-    requestBody.stream = false
-    // Reasoning models have fixed parameters during beta
-    requestBody.temperature = 1
-    requestBody.top_p = 1
-    requestBody.n = 1
-    requestBody.presence_penalty = 0
-    requestBody.frequency_penalty = 0
-    // Remove unsupported parameters for reasoning models
-    delete requestBody.tools
-    delete requestBody.tool_choice
-    delete requestBody.functions
-    delete requestBody.function_call
-    delete requestBody.max_tokens // Ensure max_tokens is not present
+    if (explicitMaxTokens !== undefined && requestBody.max_completion_tokens === undefined) {
+      requestBody.max_completion_tokens = explicitMaxTokens
+    }
+    delete requestBody.max_tokens
   } else {
-    // Non-reasoning models use the existing behavior
-    requestBody.stream = true
-    requestBody.max_tokens = config.maxResponseTokenLength
-    requestBody.temperature = config.temperature
+    if (explicitMaxTokens !== undefined && requestBody.max_tokens === undefined) {
+      requestBody.max_tokens = explicitMaxTokens
+    }
+    if (
+      requestBody.temperature === undefined &&
+      typeof config.temperature === 'number' &&
+      Number.isFinite(config.temperature)
+    ) {
+      requestBody.temperature = config.temperature
+    }
   }
 
   // Validate API key with detailed error message. Keyless backends (a local
   // Ollama server) opt out — for them an empty key is the documented default.
   if (requireApiKey && (!apiKey || typeof apiKey !== 'string' || !apiKey.trim())) {
+    cleanupPortListeners()
     throw new Error(
       'Invalid or empty API key provided. Please check your OpenAI API key configuration.',
     )
   }
 
-  if (!isReasoningModel && protocol === AgentProtocol.openAiResponsesV1) {
+  if (protocol === AgentProtocol.openAiResponsesV1) {
     try {
       answer = await requestWithResponsesApi({
         baseUrl,
         apiKey,
         model,
-        messages: filteredPrompt,
+        messages: prompt,
         maxResponseTokenLength: config.maxResponseTokenLength,
         temperature: config.temperature,
+        isReasoningModel,
         extraBody,
         signal: controller.signal,
       })
@@ -330,57 +335,40 @@ export async function generateAnswersWithChatgptApiCompat(
         return
       }
 
-      if (isReasoningModel) {
-        // For reasoning models (non-streaming), get the complete response
-        let content = choice.message?.content ?? choice.text
-
-        // Handle structured response arrays for reasoning models
-        if (Array.isArray(content)) {
-          content = extractContentFromArray(content)
-        }
-
-        // Ensure content is a string and not empty
-        if (content && typeof content === 'string') {
-          const trimmedContent = content.trim()
-          if (trimmedContent) {
-            answer = trimmedContent
-            port.postMessage({ answer, done: false, session: null })
-          }
-        } else if (content) {
-          // Handle unexpected content types gracefully
-          console.debug('Unexpected content type for reasoning model:', typeof content)
-          const stringContent = String(content).trim()
-          if (stringContent) {
-            answer = stringContent
-            port.postMessage({ answer, done: false, session: null })
-          }
-        }
-
-        // Only finish when we have a proper finish reason
-        if (choice.finish_reason) {
-          finish(completionOutcome(choice.finish_reason))
-        }
-      } else {
-        // For non-reasoning models (streaming), handle delta content
-        const delta = choice.delta?.content
-        const content = choice.message?.content
-        const text = choice.text
-        // `content: null` is emitted by reasoning-capable backends on their
-        // reasoning-only and finish_reason chunks; concatenating it would put
-        // the literal "null" into the answer.
-        if (typeof delta === 'string') {
-          answer += delta
-        } else if (content) {
-          answer = content
-        } else if (text) {
-          answer += text
-        }
+      const rawDelta = choice.delta?.content
+      const rawMessage = choice.message?.content
+      const rawText = choice.text
+      // `content: null` is emitted by reasoning-capable backends on their
+      // reasoning-only and finish_reason chunks; concatenating it would put
+      // the literal "null" into the answer.
+      if (typeof rawDelta === 'string') {
+        answer += rawDelta
         port.postMessage({ answer, done: false, session: null })
-
-        if (choice.finish_reason) {
-          finish(completionOutcome(choice.finish_reason))
-          return
+      } else if (Array.isArray(rawDelta)) {
+        const extracted = extractContentFromArray(rawDelta)
+        if (extracted) {
+          answer += extracted
+          port.postMessage({ answer, done: false, session: null })
         }
+      } else if (typeof rawMessage === 'string') {
+        if (rawMessage) {
+          answer = rawMessage
+          port.postMessage({ answer, done: false, session: null })
+        }
+      } else if (Array.isArray(rawMessage)) {
+        const extracted = extractContentFromArray(rawMessage)
+        if (extracted) {
+          answer = extracted
+          port.postMessage({ answer, done: false, session: null })
+        }
+      } else if (typeof rawText === 'string' && rawText) {
+        answer += rawText
+        port.postMessage({ answer, done: false, session: null })
+      }
+
+      if (choice.finish_reason) {
+        finish(completionOutcome(choice.finish_reason))
+        return
       }
     },
     async onStart() {},
@@ -392,7 +380,9 @@ export async function generateAnswersWithChatgptApiCompat(
       cleanupPortListeners()
       if (resp instanceof Error) throw resp
       const error = await resp.json().catch(() => ({}))
-      throw new Error(!isEmpty(error) ? JSON.stringify(error) : `${resp.status} ${resp.statusText}`)
+      throw new Error(
+        hasErrorPayload(error) ? JSON.stringify(error) : `${resp.status} ${resp.statusText}`,
+      )
     },
   })
 }

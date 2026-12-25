@@ -12,7 +12,7 @@ export async function generateAnswersWithOllamaApi(port, question, session) {
   const config = await getUserConfig()
   const l1 = resolveL1Credentials(session, config)
   const endpoint = stripTrailingV1(l1?.baseUrl || config.ollamaEndpoint)
-  const apiKey = l1?.apiKey || config.ollamaApiKey
+  const apiKey = typeof l1?.apiKey === 'string' ? l1.apiKey : ''
   const model = l1?.modelId || getModelValue(session)
   const controller = new AbortController()
   let completed = false

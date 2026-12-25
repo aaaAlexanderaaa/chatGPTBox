@@ -10,7 +10,20 @@ export const CHATGPT_WEB_DEBUG_LOG_KEY = 'chatgptWebDebugLog'
 export const MAX_RESPONSE_TOKEN_LENGTH_LIMIT = 384000
 export const MAX_CONVERSATION_CONTEXT_LENGTH_LIMIT = 200
 export const DEFAULT_MAX_RESPONSE_TOKEN_LENGTH = 384000
+// Values at or above the legacy 384000 default sentinel mean "use the provider's
+// own model output ceiling" so modern L1 APIs do not reject requests with HTTP 400.
+export const API_MAX_OUTPUT_TOKENS_UNBOUNDED_SENTINEL = DEFAULT_MAX_RESPONSE_TOKEN_LENGTH
+export const LEGACY_COMPLETIONS_DEFAULT_MAX_TOKENS = 4096
+export const DEFAULT_AZURE_OPENAI_API_VERSION = '2024-10-21'
 export const DEFAULT_MAX_CONVERSATION_CONTEXT_LENGTH = 64
+
+export function resolveApiMaxOutputTokens(value) {
+  const num = Number(value)
+  if (!Number.isFinite(num)) return undefined
+  const intVal = Math.floor(num)
+  if (intVal < 1 || intVal >= API_MAX_OUTPUT_TOKENS_UNBOUNDED_SENTINEL) return undefined
+  return intVal
+}
 export const DEFAULT_CHATGPT_WEB_CONVERSATION_POLL_TIMEOUT_SECONDS = 2700
 export const MIN_CHATGPT_WEB_CONVERSATION_POLL_TIMEOUT_SECONDS = 30
 export const MAX_CHATGPT_WEB_CONVERSATION_POLL_TIMEOUT_SECONDS = 7200
