@@ -20,35 +20,73 @@
   /* Reset all inherited styles first */
   all: initial;
   display: block;
+  color-scheme: light;
 
-  /* Direction A light-first defaults — Define CSS variables AFTER all:initial */
+  /* Direction A light-first defaults — Mirror of src/styles/tokens.css AFTER all:initial */
+  --frame: #eef3f8;
   --background: #eef3f8;
   --foreground: #1c2024;
   --card: #ffffff;
   --card-foreground: #1c2024;
   --popover: #ffffff;
   --popover-foreground: #1c2024;
-  --primary: #0071e3;
-  --primary-foreground: #ffffff;
   --secondary: #f6f8fb;
   --secondary-foreground: #2e343b;
   --muted: #e6edf5;
   --muted-foreground: #5b6470;
   --accent: #e6f2ff;
   --accent-foreground: #0058b0;
+  --accent-soft: #e6f2ff;
+  --accent-ink: #0058b0;
+  --border: #d7e0ea;
+  --border-strong: #c0cddb;
+  --input: #ffffff;
+  --switch-off: #b7c4d3;
+
+  --primary: #0071e3;
+  --primary-hover: #0062c4;
+  --primary-foreground: #ffffff;
+  --ring: #0071e3;
+
   --destructive: #ce2c31;
   --destructive-foreground: #ffffff;
   --status-ok: #18794e;
+  --status-ok-bg: #e9f9ee;
+  --status-ok-border: #a6e3bb;
   --status-warn: #9a4a00;
+  --status-warn-bg: #fff4d6;
+  --status-warn-border: #e5b75a;
+  --status-warn-solid: #9a4a00;
   --status-danger: #ce2c31;
-  --border: #d7e0ea;
-  --input: #ffffff;
-  --ring: #0071e3;
+  --status-danger-bg: #feeaec;
+  --status-danger-border: #f3aeb4;
+  --status-info: #0058b0;
+  --status-info-bg: #e6f2ff;
+  --status-info-border: #b3d4ff;
+
+  --terminal-bg: #181a1f;
+  --terminal-fg: #e2e8f0;
+  --terminal-muted: #9aa3b2;
+  --terminal-border: #2c313a;
+  --terminal-ok: #4cc38a;
+  --terminal-warn: #ffb224;
+  --terminal-danger: #ff6369;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB',
+    'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+
   --radius: 12px;
+  --radius-control: 8px;
+  --radius-pill: 9999px;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 150ms;
+  --duration-normal: 180ms;
+
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
-  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
-  --shadow-lg: 0 12px 28px rgba(15, 23, 42, 0.12);
-  --shadow-xl: 0 20px 44px rgba(15, 23, 42, 0.16);
+  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.07), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-lg: 0 12px 28px rgba(15, 23, 42, 0.1), 0 2px 6px rgba(15, 23, 42, 0.05);
+  --shadow-xl: 0 20px 44px rgba(15, 23, 42, 0.14), 0 4px 12px rgba(15, 23, 42, 0.06);
 
   /* Code theme (default: GitHub Light) */
   --code-bg: #f6f8fa;
@@ -59,8 +97,7 @@
   --code-function: #8250df;
 
   /* Base styles */
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB',
-    'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif;
+  font-family: var(--font-sans);
   font-size: 14px;
   line-height: 1.55;
   box-sizing: border-box;
@@ -83,28 +120,49 @@
 .chatgptbox-selection-window[data-theme='dark'],
 .chatgptbox-toolbar-container[data-theme='dark'],
 .chatgptbox-toolbar-container-not-queryable[data-theme='dark'] {
+  color-scheme: dark;
+
+  --frame: #111315;
   --background: #111315;
   --foreground: #eef2f6;
   --card: #181a1f;
   --card-foreground: #eef2f6;
   --popover: #1e2128;
   --popover-foreground: #eef2f6;
-  --primary: #3b9eff;
-  --primary-foreground: #09131f;
   --secondary: #22252b;
   --secondary-foreground: #d8dee6;
   --muted: #22252b;
   --muted-foreground: #9aa3b2;
   --accent: #172a40;
   --accent-foreground: #8cc4ff;
+  --accent-soft: #172a40;
+  --accent-ink: #8cc4ff;
+  --border: #2c313a;
+  --border-strong: #3d4452;
+  --input: #1e2128;
+  --switch-off: #3d4452;
+
+  --primary: #3b9eff;
+  --primary-hover: #5cadff;
+  --primary-foreground: #09131f;
+  --ring: #3b9eff;
+
   --destructive: #e5484d;
   --destructive-foreground: #ffffff;
   --status-ok: #4cc38a;
+  --status-ok-bg: #132a20;
+  --status-ok-border: #23523b;
   --status-warn: #ffb224;
+  --status-warn-bg: #2b2111;
+  --status-warn-border: #62471a;
+  --status-warn-solid: #b45309;
   --status-danger: #ff6369;
-  --border: #2c313a;
-  --input: #1e2128;
-  --ring: #3b9eff;
+  --status-danger-bg: #2d1619;
+  --status-danger-border: #63282e;
+  --status-info: #6db6ff;
+  --status-info-bg: #14263b;
+  --status-info-border: #244870;
+
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32);
   --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.42);
   --shadow-lg: 0 12px 28px rgba(0, 0, 0, 0.52);
@@ -120,6 +178,9 @@
 }
 
 @media (prefers-color-scheme: dark) {
+  :host([data-theme='auto']),
+  [data-theme='auto'] [data-chatgptbox-shadow-mount],
+  [data-chatgptbox-shadow-mount][data-theme='auto'],
   [data-theme='auto'] .chatgptbox-container,
   [data-theme='auto'] #chatgptbox-container,
   [data-theme='auto'] .chatgptbox-selection-window,
@@ -130,25 +191,49 @@
   .chatgptbox-selection-window[data-theme='auto'],
   .chatgptbox-toolbar-container[data-theme='auto'],
   .chatgptbox-toolbar-container-not-queryable[data-theme='auto'] {
+    color-scheme: dark;
+
+    --frame: #111315;
     --background: #111315;
     --foreground: #eef2f6;
     --card: #181a1f;
     --card-foreground: #eef2f6;
     --popover: #1e2128;
     --popover-foreground: #eef2f6;
-    --primary: #3b9eff;
-    --primary-foreground: #09131f;
     --secondary: #22252b;
     --secondary-foreground: #d8dee6;
     --muted: #22252b;
     --muted-foreground: #9aa3b2;
     --accent: #172a40;
     --accent-foreground: #8cc4ff;
+    --accent-soft: #172a40;
+    --accent-ink: #8cc4ff;
+    --border: #2c313a;
+    --border-strong: #3d4452;
+    --input: #1e2128;
+    --switch-off: #3d4452;
+
+    --primary: #3b9eff;
+    --primary-hover: #5cadff;
+    --primary-foreground: #09131f;
+    --ring: #3b9eff;
+
     --destructive: #e5484d;
     --destructive-foreground: #ffffff;
-    --border: #2c313a;
-    --input: #1e2128;
-    --ring: #3b9eff;
+    --status-ok: #4cc38a;
+    --status-ok-bg: #132a20;
+    --status-ok-border: #23523b;
+    --status-warn: #ffb224;
+    --status-warn-bg: #2b2111;
+    --status-warn-border: #62471a;
+    --status-warn-solid: #b45309;
+    --status-danger: #ff6369;
+    --status-danger-bg: #2d1619;
+    --status-danger-border: #63282e;
+    --status-info: #6db6ff;
+    --status-info-bg: #14263b;
+    --status-info-border: #244870;
+
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32);
     --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.42);
     --shadow-lg: 0 12px 28px rgba(0, 0, 0, 0.52);
