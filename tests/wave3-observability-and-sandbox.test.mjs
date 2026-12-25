@@ -56,7 +56,7 @@ const baseHealthConfig = {
   fastEngine: 'openai/gpt-4o-mini',
   deepEngine: 'chatgptweb/gpt-5-4-pro',
   chatgptWebEnabled: true,
-  chatgptWebAccountPaused: false,
+  accessToken: 'tok',
   chatgptWebEnabledModels: ['gpt-5-4-pro'],
   geminiWebEnabled: false,
   apiServerEnabled: false,
@@ -432,7 +432,8 @@ describe('ChatGPT Web silent degradation telemetry', () => {
 
     // Paused account always takes priority over advisory degradation warnings
     const [, pausedDanger] = computePopupHealthLights({
-      config: { ...baseHealthConfig, chatgptWebAccountPaused: true },
+      config: baseHealthConfig,
+      chatgptRuntimePaused: true,
       chatgptWebHealth: {
         observedAt: freshNow,
         requestedModel: 'gpt-5-4-pro',
