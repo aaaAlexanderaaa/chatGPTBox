@@ -1,5 +1,5 @@
-// Shared Shadow DOM mount helper for content-script heavy Preact surfaces
-// (FloatingToolbar, DecisionCard, CardHeader "Float the Window").
+// Shared Shadow DOM mount helper for content-script Preact surfaces
+// (e.g. WebJumpBackNotification).
 
 import { CONTENT_SHADOW_CSS } from './shadow-styles.mjs'
 

@@ -1,34 +1,18 @@
 import PropTypes from 'prop-types'
 import Browser from 'webextension-polyfill'
 import FileSaver from 'file-saver'
-import { render } from 'preact'
 import { X, Pin, ExternalLink, PanelRight, Archive, ArrowDown, Download } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { createElementAtPosition } from '../../utils'
-import { attachContentShadowMount } from '../../content-script/shadow-mount.mjs'
-import { resolveEffectiveTheme } from '../../content-script/shadow-host.mjs'
-import FloatingToolbar from '../FloatingToolbar'
 import DeleteButton from '../DeleteButton'
 import {
   isUsingChatgptWebEngine,
   isUsingGeminiWebEngine,
 } from '../../config/engine-selection.mjs'
 import { geminiWebConversationUrl } from '../../config/gemini-web.mjs'
+import { RuntimeMessage } from '../../protocol/messages.mjs'
 import { ModelPicker } from './ModelPicker.jsx'
 
 const logo = Browser.runtime.getURL('logo.png')
-
-let guardedFloatingToolbarComponent = null
-
-// Registered by src/browser-assistant/outbound-guard.jsx (content-script-ui bundle)
-// so CardHeader stays in shared.js without statically importing re2js.
-export function registerGuardedFloatingToolbar(Component) {
-  guardedFloatingToolbarComponent = typeof Component === 'function' ? Component : null
-}
-
-export function getRegisteredGuardedFloatingToolbar() {
-  return guardedFloatingToolbarComponent
-}
 
 export function CardHeader({
   config,
@@ -49,9 +33,17 @@ export function CardHeader({
   onClearConversation,
   onStoreToPanel,
   onJumpToBottom,
-  beforeSend,
 }) {
   const { t } = useTranslation()
+
+  const handleOpenSidePanel = () => {
+    void Browser.runtime
+      .sendMessage({
+        type: RuntimeMessage.OpenSidePanel,
+        data: {},
+      })
+      .catch(() => {})
+  }
 
   return (
     <div
@@ -141,41 +133,9 @@ export function CardHeader({
           <button
             type="button"
             className="gpt-util-icon"
-            aria-label={t('Float the Window')}
-            title={t('Float the Window')}
-            onClick={() => {
-              const position = { x: window.innerWidth / 2 - 300, y: window.innerHeight / 2 - 200 }
-              const toolbarContainer = createElementAtPosition(position.x, position.y)
-              toolbarContainer.className = 'chatgptbox-toolbar-container-not-queryable'
-              const shadowMount = attachContentShadowMount(
-                toolbarContainer,
-                resolveEffectiveTheme(config, document),
-              )
-              const FloatToolbar = guardedFloatingToolbarComponent || FloatingToolbar
-              const fallbackBeforeSend =
-                !guardedFloatingToolbarComponent &&
-                !beforeSend &&
-                config?.outboundRedactionMode &&
-                config.outboundRedactionMode !== 'off'
-                  ? async () => ({
-                      cancel: true,
-                      reason: t('Outbound redaction blocked this message.'),
-                    })
-                  : beforeSend
-              render(
-                <FloatToolbar
-                  session={session}
-                  selection=""
-                  container={toolbarContainer}
-                  closeable={true}
-                  triggered={true}
-                  {...(!guardedFloatingToolbarComponent && fallbackBeforeSend
-                    ? { beforeSend: fallbackBeforeSend }
-                    : {})}
-                />,
-                shadowMount,
-              )
-            }}
+            aria-label={t('Open in Side Panel')}
+            title={t('Open in Side Panel')}
+            onClick={handleOpenSidePanel}
           >
             <PanelRight size={16} />
           </button>

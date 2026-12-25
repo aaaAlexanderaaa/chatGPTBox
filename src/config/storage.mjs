@@ -1,6 +1,5 @@
 import Browser from 'webextension-polyfill'
 import { isChatgptAccessTokenExpired } from '../utils/chatgpt-auth-token.mjs'
-import { isMobile } from '../utils/is-mobile.mjs'
 import { defaultExtractor } from './extractors.mjs'
 import { clampNumericConfig } from './numeric-config.mjs'
 import {
@@ -17,15 +16,12 @@ import {
   DEFAULT_CHATGPT_WEB_HISTORY_HYDRATE_RETRY_COUNT,
   DEFAULT_CHATGPT_WEB_HISTORY_SYNC_INTERVAL_HOURS,
   DEFAULT_CHATGPT_WEB_HISTORY_SYNC_RPM,
-  DEFAULT_FLOATING_WINDOW_HEIGHT,
-  DEFAULT_FLOATING_WINDOW_WIDTH,
   DEFAULT_MAX_CONVERSATION_CONTEXT_LENGTH,
   DEFAULT_MAX_RESPONSE_TOKEN_LENGTH,
   DEFAULT_PAGE_CONTEXT_MAX_CHARS,
 } from './limits.mjs'
 import {
   ACTIVATION_ONLY_KEYS,
-  BUILTIN_SITE_KEYS,
   LEGACY_CREDENTIAL_KEYS,
   RUNTIME_STATE_KEYS,
 } from './schema.mjs'
@@ -104,18 +100,12 @@ export const defaultConfig = {
   sitePreferences: {},
   inputDraftGuardEnabled: false,
   functionUsageByDomain: {},
-  insertAtTop: isMobile(),
-  alwaysFloatingSidebar: false,
   allowEscToCloseAll: false,
   lockWhenAnswer: true,
   answerScrollMargin: DEFAULT_ANSWER_SCROLL_MARGIN,
   autoRegenAfterSwitchModel: false,
-  selectionToolsNextToInputBox: false,
-  alwaysPinWindow: false,
   focusAfterAnswer: true,
   sendMessageShortcut: 'enter',
-  floatingWindowWidth: DEFAULT_FLOATING_WINDOW_WIDTH,
-  floatingWindowHeight: DEFAULT_FLOATING_WINDOW_HEIGHT,
   pageContextMaxChars: DEFAULT_PAGE_CONTEXT_MAX_CHARS,
 
   azureApiKey: '',
@@ -170,9 +160,6 @@ export const defaultConfig = {
   cropText: true,
   siteRegex: 'match nothing',
   useSiteRegexOnly: false,
-  inputQuery: '',
-  appendQuery: '',
-  prependQuery: '',
   providerSchemaVersion: PROVIDER_SCHEMA_VERSION,
   l1Providers: createDefaultL1Providers(),
   geminiWebReady: false,
@@ -190,7 +177,6 @@ export const defaultConfig = {
 
   // others
 
-  alwaysCreateNewConversationWindow: false,
   independentPanelSidebarCollapsed: false,
   customApiModes: [
     {
@@ -215,7 +201,6 @@ export const defaultConfig = {
     },
   ],
   customContentExtractors: [{ ...defaultExtractor }],
-  activeSiteAdapters: [...BUILTIN_SITE_KEYS],
   accessToken: '',
   tokenSavedOn: 0,
   notificationJumpBackTabId: 0,
@@ -240,7 +225,6 @@ export const defaultConfig = {
     'code',
     'ask',
   ],
-  siteAdapters: [...BUILTIN_SITE_KEYS],
 }
 
 function applyDefaults(target, source) {
@@ -533,25 +517,6 @@ export async function getUserConfig() {
       config.apiMode = null
       migrationPatch.modelName = coercedSelection
       migrationPatch.apiMode = null
-    }
-
-    const storedSiteAdapters = Array.isArray(options.siteAdapters)
-      ? options.siteAdapters
-      : config.siteAdapters
-    const newSiteAdapters = defaultConfig.siteAdapters.filter(
-      (key) => !storedSiteAdapters.includes(key),
-    )
-    if (newSiteAdapters.length > 0) {
-      config.siteAdapters = [...storedSiteAdapters, ...newSiteAdapters]
-      const storedActive = Array.isArray(options.activeSiteAdapters)
-        ? options.activeSiteAdapters
-        : config.activeSiteAdapters
-      const newActive = defaultConfig.activeSiteAdapters.filter((key) =>
-        newSiteAdapters.includes(key),
-      )
-      config.activeSiteAdapters = Array.from(new Set([...storedActive, ...newActive]))
-      migrationPatch.siteAdapters = config.siteAdapters
-      migrationPatch.activeSiteAdapters = config.activeSiteAdapters
     }
 
     if (Object.keys(migrationPatch).length > 0) {

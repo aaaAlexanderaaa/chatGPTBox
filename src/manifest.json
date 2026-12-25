@@ -96,16 +96,6 @@
       },
       "description": "Summarize this page"
     },
-    "openConversationPage": {
-      "suggested_key": {
-        "default": "Ctrl+Shift+H",
-        "mac": "MacCtrl+Shift+H"
-      },
-      "description": "Open the independent conversation page"
-    },
-    "openConversationWindow": {
-      "description": "Open the independent conversation window"
-    },
     "openSidePanel": {
       "suggested_key": {
         "default": "Alt+Shift+S",

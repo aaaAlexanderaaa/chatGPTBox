@@ -1,4 +1,9 @@
-import { FUNCTION_PRESETS, createFunction, validateFunction } from './functions.mjs'
+import { createFunction, validateFunction } from './functions.mjs'
+import {
+  BUILTIN_PRESETS,
+  BUILTIN_SELECTION_TOOLS,
+  DEFAULT_ENTRIES,
+} from './preset-metadata.mjs'
 
 // Entries consume this catalog. Their names are open strings so adding another
 // entry does not require another kind of function or a new configuration store.
@@ -7,65 +12,42 @@ export const FUNCTION_ENTRIES = [
   { id: 'context-menu', label: 'Context menu' },
   { id: 'selection-toolbar', label: 'Selection toolbar' },
 ]
-export const DEFAULT_ENTRIES = FUNCTION_ENTRIES.map((entry) => entry.id)
+export { DEFAULT_ENTRIES }
 
-const selectionDefinitions = [
-  [
-    'explain',
-    'Explain selection',
-    'Explain this passage clearly, including the context needed to understand it.',
-  ],
-  [
-    'translate',
-    'Translate',
-    'Translate the following text into {{language}}, preserving meaning, tone, and formatting. Return only the translation.',
-  ],
-  [
-    'translateToEn',
-    'Translate (To English)',
-    'Translate the following text into English, preserving meaning, tone, and formatting. Return only the translation.',
-  ],
-  [
-    'translateToZh',
-    'Translate (To Chinese)',
-    'Translate the following text into Chinese, preserving meaning, tone, and formatting. Return only the translation.',
-  ],
-  [
-    'translateBidi',
-    'Translate (Bidirectional)',
-    'Translate the following text into {{language}}. If it is already in {{language}}, translate it into English. Preserve meaning, tone, and formatting. Return only the translation.',
-  ],
-  [
-    'summary',
-    'Summary',
+// Prompt templates stay in catalog.mjs (heavy UI / background) so the thin
+// <all_urls> shell imports only lightweight preset-metadata.mjs.
+const BUILTIN_PROMPTS = Object.freeze({
+  'preset.page-overview':
     'Summarize the main ideas and supporting evidence. Point out what is uncertain.',
-  ],
-  [
-    'polish',
-    'Polish',
+  'preset.link':
+    'Read this link if you can access it and summarize it. If you cannot read it, say so explicitly; do not infer its contents from the URL.',
+  'preset.annotations':
+    'Give a short reading guide. Select the most important claims and any weak reasoning in the original text, and explain why each passage deserves attention.',
+  'preset.rewrite':
     'Improve clarity and flow while preserving the meaning and language. Return only the revised text, with no introduction or code fences.',
-  ],
-  [
-    'sentiment',
-    'Sentiment Analysis',
+  'builtin.explain':
+    'Explain this passage clearly, including the context needed to understand it.',
+  'builtin.translate':
+    'Translate the following text into {{language}}, preserving meaning, tone, and formatting. Return only the translation.',
+  'builtin.translateToEn':
+    'Translate the following text into English, preserving meaning, tone, and formatting. Return only the translation.',
+  'builtin.translateToZh':
+    'Translate the following text into Chinese, preserving meaning, tone, and formatting. Return only the translation.',
+  'builtin.translateBidi':
+    'Translate the following text into {{language}}. If it is already in {{language}}, translate it into English. Preserve meaning, tone, and formatting. Return only the translation.',
+  'builtin.summary':
+    'Summarize the main ideas and supporting evidence. Point out what is uncertain.',
+  'builtin.polish':
+    'Improve clarity and flow while preserving the meaning and language. Return only the revised text, with no introduction or code fences.',
+  'builtin.sentiment':
     'Analyze the emotional tone of this passage and explain the main signals.',
-  ],
-  [
-    'divide',
-    'Divide Paragraphs',
+  'builtin.divide':
     'Divide this text into clear, readable paragraphs without changing its meaning or language.',
-  ],
-  [
-    'code',
-    'Code Explain',
+  'builtin.code':
     'Explain this code step by step, including its purpose, design choices, and potential issues.',
-  ],
-  [
-    'ask',
-    'Ask',
+  'builtin.ask':
     'Analyze this passage and give a concise answer or opinion with a short explanation.',
-  ],
-]
+})
 
 export function localizeFunction(item, t) {
   return item.source === 'builtin' && !item.customized
@@ -75,31 +57,28 @@ export function localizeFunction(item, t) {
 
 export function listFunctions(config, { entry, context, includeDisabled = false } = {}) {
   const overrides = config.browserFunctionOverrides || {}
-  const presets = FUNCTION_PRESETS.filter((item) => item.id !== 'preset.selection').map((item) => ({
-    ...item,
+  const presets = BUILTIN_PRESETS.map((item) => ({
+    id: item.id,
+    name: item.name,
+    prompt: BUILTIN_PROMPTS[item.id] || '',
+    scope: item.scope,
+    output: item.output,
     source: 'builtin',
     engine: '',
     enabled: true,
-    iconKey:
-      item.scope === 'input'
-        ? 'polish'
-        : item.output === 'annotations'
-        ? 'book'
-        : item.scope === 'url'
-        ? 'globe'
-        : 'summary',
+    iconKey: item.iconKey,
   }))
-  const builtins = selectionDefinitions.map(([key, name, prompt]) => ({
-    id: `builtin.${key}`,
-    name,
-    prompt,
-    scope: 'selection',
-    output: 'chat',
+  const builtins = BUILTIN_SELECTION_TOOLS.map((tool) => ({
+    id: tool.id,
+    name: tool.name,
+    prompt: BUILTIN_PROMPTS[tool.id] || '',
+    scope: tool.scope,
+    output: tool.output,
     engine: '',
     source: 'builtin',
-    legacyKey: key,
-    iconKey: key,
-    enabled: (config.activeSelectionTools || []).includes(key),
+    legacyKey: tool.key,
+    iconKey: tool.iconKey,
+    enabled: (config.activeSelectionTools || []).includes(tool.key),
   }))
   const legacy = (config.customSelectionTools || []).flatMap((item, index) =>
     item?.name
@@ -157,7 +136,7 @@ export function findFunction(config, id, context) {
       ? 'builtin.explain'
       : id === 'summarizePage'
       ? 'preset.page-overview'
-      : selectionDefinitions.some(([value]) => value === id)
+      : BUILTIN_SELECTION_TOOLS.some((tool) => tool.key === id)
       ? `builtin.${id}`
       : id?.startsWith('custom_')
       ? `legacy.${id.slice(7)}`

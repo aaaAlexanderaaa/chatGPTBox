@@ -1,23 +1,21 @@
 import './styles.css'
 import PropTypes from 'prop-types'
-import { useEffect, useMemo, useState } from 'preact/hooks'
-import { MessageSquare, Sliders, ArrowUpRight } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'preact/hooks'
+import { Settings } from 'lucide-react'
 import Browser from 'webextension-polyfill'
 import { getPreferredLanguageKey } from '../config/storage.mjs'
 import { changeLanguageSafely } from '../_locales/language-sync.mjs'
 import { useTranslation } from 'react-i18next'
-import { cn } from '../utils/cn.mjs'
 import { useSettingsConfig, useApplyAppearance } from '../hooks/use-settings-config.mjs'
-import { SegmentedControl } from '../components/ui/SegmentedControl.jsx'
-import { ChatPanel } from './ChatPanel.jsx'
-import { QuickSettingsTab } from './components/QuickSettingsTab.jsx'
 import { QuickHubBar } from './QuickHubBar.jsx'
+import { HealthLightsStrip } from './components/HealthLightsStrip.jsx'
+import { QuickSettingsTab } from './components/QuickSettingsTab.jsx'
 
-// The popup is the "quick" surface: conversation first, then the handful of
-// controls people change daily. Depth lives in the options settings center,
-// one tap away via deep links.
+// Surface 3: 3-Second Control & Ambient Health-Light Hub.
+// Single crisp, zero-FOUC, 1-screen control surface (no embedded Chat tab):
+// Header -> 4 Primary Actions -> Current Site Strip -> Ambient Health Lights -> Compact Quick Controls.
 
-function openFullSettingsTab(tab) {
+export function openFullSettingsTab(tab) {
   const params = new URLSearchParams()
   if (tab) params.set('tab', tab)
   params.set('settings_only', 'true')
@@ -38,7 +36,15 @@ function Popup({ initialConfig = null } = {}) {
   const { t, i18n } = useTranslation()
   const [config, updateConfig] = useSettingsConfig(initialConfig)
   useApplyAppearance(config)
-  const [activeTab, setActiveTab] = useState('chat')
+  const [siteState, setSiteState] = useState({ host: '', isRedactionSite: false })
+
+  const handleSiteStateChange = useCallback((next) => {
+    setSiteState((prev) =>
+      prev.host === next.host && prev.isRedactionSite === next.isRedactionSite
+        ? prev
+        : { host: next.host, isRedactionSite: next.isRedactionSite },
+    )
+  }, [])
 
   useEffect(() => {
     getPreferredLanguageKey().then((lang) => {
@@ -55,59 +61,67 @@ function Popup({ initialConfig = null } = {}) {
     window.location.replace(Browser.runtime.getURL(`options.html?${params.toString()}`))
   }, [])
 
-  const tabs = useMemo(
-    () => [
-      { value: 'chat', label: t('Chat'), icon: MessageSquare },
-      { value: 'settings', label: t('Settings'), icon: Sliders },
-    ],
-    [t],
-  )
+  const version = useMemo(() => {
+    try {
+      return Browser.runtime.getManifest()?.version || ''
+    } catch {
+      return ''
+    }
+  }, [])
 
   if (!isPopupMode) return null
 
   return (
-    <div className="bg-background text-foreground flex flex-col overflow-hidden popup-container">
-      {/* Compact header: brand, tab switch, full-settings doorway */}
-      <div className="px-3 py-2.5 border-b border-border bg-card/50 flex items-center gap-2">
-        <img src="logo.png" alt="" className="w-6 h-6 rounded-md" />
-        <SegmentedControl
-          options={tabs}
-          value={activeTab}
-          onChange={setActiveTab}
-          size="sm"
-          className="flex-1"
-          ariaLabel={t('Popup views')}
-        />
+    <div
+      className="bg-background text-foreground flex flex-col popup-container"
+      data-popup-hub="true"
+    >
+      {/* Header: Logo + ChatGPTBox + version + 1-click Full Settings */}
+      <header className="px-3.5 py-2.5 border-b border-border bg-card flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <img src="logo.png" alt="" className="w-5 h-5 rounded-md shrink-0" />
+          <span className="text-sm font-semibold tracking-tight text-foreground truncate">
+            ChatGPTBox
+          </span>
+          {version && (
+            <span className="text-[11px] font-mono tabular-nums text-muted-foreground shrink-0">
+              v{version}
+            </span>
+          )}
+        </div>
         <button
           type="button"
-          onClick={() => void openFullSettingsTab(activeTab === 'settings' ? 'general' : null)}
+          onClick={() => void openFullSettingsTab(null)}
           aria-label={t('Open full settings')}
           title={t('Open full settings')}
-          className={cn(
-            'p-2 rounded-lg text-muted-foreground transition-colors',
-            'hover:bg-secondary hover:text-foreground',
-          )}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border border-border bg-secondary/70 hover:bg-secondary text-foreground transition-colors shrink-0"
         >
-          <ArrowUpRight className="w-4 h-4" />
+          <Settings className="w-3.5 h-3.5 text-muted-foreground" />
+          <span>{t('Full Settings')}</span>
         </button>
-      </div>
+      </header>
 
-      {activeTab === 'chat' ? (
-        <>
-          <QuickHubBar config={config} updateConfig={updateConfig} />
-          <div className="flex-1 min-h-0">
-            <ChatPanel />
-          </div>
-        </>
-      ) : (
-        <div className="flex-1 overflow-y-auto p-4 scrollbar-thin">
-          <QuickSettingsTab
-            config={config}
-            updateConfig={updateConfig}
-            openFullSettings={(tab) => void openFullSettingsTab(tab)}
-          />
-        </div>
-      )}
+      {/* Single-screen Control & Health Hub */}
+      <main className="p-3 space-y-2.5 overflow-y-auto scrollbar-thin">
+        <QuickHubBar
+          config={config}
+          updateConfig={updateConfig}
+          onSiteStateChange={handleSiteStateChange}
+        />
+
+        <HealthLightsStrip
+          config={config}
+          host={siteState.host}
+          isRedactionSite={siteState.isRedactionSite}
+          onOpenSettings={(tab) => void openFullSettingsTab(tab)}
+        />
+
+        <QuickSettingsTab
+          config={config}
+          updateConfig={updateConfig}
+          openFullSettings={(tab) => void openFullSettingsTab(tab)}
+        />
+      </main>
     </div>
   )
 }

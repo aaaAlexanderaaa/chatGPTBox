@@ -1,7 +1,7 @@
 import { render } from 'preact'
 import { BrowserAssistant } from './Assistant.jsx'
 import { applyChatGptBoxAppearance } from '../utils/appearance.mjs'
-import { installKeyboardEventFence } from '../content-script/shadow-host.mjs'
+import { installKeyboardEventFence, resolveEffectiveTheme } from '../content-script/shadow-host.mjs'
 import assistantCss from './styles.css?raw'
 import genuiCss from '../components/MarkdownRender/genui.css?raw'
 import { katexShadowCss } from '../components/MarkdownRender/markdown.jsx'
@@ -29,12 +29,7 @@ export function openBrowserAssistant({
 
   const host = doc.createElement('div')
   host.setAttribute('data-chatgptbox-assistant', '')
-  const theme =
-    config.themeMode === 'auto'
-      ? doc.defaultView?.matchMedia?.('(prefers-color-scheme: dark)')?.matches
-        ? 'dark'
-        : 'light'
-      : config.themeMode
+  const theme = resolveEffectiveTheme(config, doc)
   host.dataset.theme = theme
   applyChatGptBoxAppearance(host, config, theme)
 

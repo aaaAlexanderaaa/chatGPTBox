@@ -7,7 +7,7 @@ import { BUILTIN_SITE_KEYS } from './builtin-site-keys.mjs'
 export { BUILTIN_SITE_KEYS }
 
 export const BUILTIN_SITES = Object.freeze([
-  // Content sites (12)
+  // Content & knowledge sites (12) used for per-site engine overrides
   { key: 'github', label: 'GitHub', group: 'content' },
   { key: 'gitlab', label: 'GitLab', group: 'content' },
   { key: 'youtube', label: 'YouTube', group: 'content' },
@@ -20,21 +20,6 @@ export const BUILTIN_SITES = Object.freeze([
   { key: 'mp.weixin.qq', label: 'WeChat Articles', group: 'content' },
   { key: 'quora', label: 'Quora', group: 'content' },
   { key: 'followin', label: 'Followin', group: 'content' },
-  // Primary search engines (4)
-  { key: 'google', label: 'Google Search', group: 'search-primary' },
-  { key: 'bing', label: 'Bing', group: 'search-primary' },
-  { key: 'duckduckgo', label: 'DuckDuckGo', group: 'search-primary' },
-  { key: 'kagi', label: 'Kagi', group: 'search-primary' },
-  // Other search engines (9 — collapsed by default in Sites settings)
-  { key: 'baidu', label: 'Baidu', group: 'search-other' },
-  { key: 'brave', label: 'Brave', group: 'search-other' },
-  { key: 'yahoo', label: 'Yahoo', group: 'search-other' },
-  { key: 'startpage', label: 'Startpage', group: 'search-other' },
-  { key: 'yandex', label: 'Yandex', group: 'search-other' },
-  { key: 'naver', label: 'Naver', group: 'search-other' },
-  { key: 'searx', label: 'Searx', group: 'search-other' },
-  { key: 'ecosia', label: 'Ecosia', group: 'search-other' },
-  { key: 'presearch', label: 'Presearch', group: 'search-other' },
 ])
 
 export const RETIRED_SITE_KEYS = Object.freeze(new Set(['neeva']))
@@ -68,7 +53,6 @@ export const RUNTIME_STATE_KEYS = Object.freeze(
     'apiModes',
     'selectionTools',
     'selectionToolsDesc',
-    'siteAdapters',
     'functionUsageByDomain',
   ]),
 )
@@ -118,18 +102,11 @@ export const DOMAIN_CONFIG_KEYS = Object.freeze({
     'accentStrengthDark',
     'codeThemeLight',
     'codeThemeDark',
-    'insertAtTop',
-    'alwaysFloatingSidebar',
-    'alwaysPinWindow',
-    'alwaysCreateNewConversationWindow',
     'lockWhenAnswer',
     'answerScrollMargin',
     'focusAfterAnswer',
     'allowEscToCloseAll',
-    'selectionToolsNextToInputBox',
     'sendMessageShortcut',
-    'floatingWindowWidth',
-    'floatingWindowHeight',
   ],
   functions: [
     'browserAssistantEnabled',
@@ -175,15 +152,11 @@ export const DOMAIN_CONFIG_KEYS = Object.freeze({
     'chatgptNativeModelLockSource',
     'chatgptNativeModelLockSlug',
     'chatgptNativeModelLockEffort',
-    'activeSiteAdapters',
     'siteEngineOverrides',
     'mutedSites',
     'sitePreferences',
     'siteRegex',
     'useSiteRegexOnly',
-    'inputQuery',
-    'prependQuery',
-    'appendQuery',
     'customContentExtractors',
     'pageContextMaxChars',
   ],

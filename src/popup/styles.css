@@ -3,18 +3,19 @@
 html,
 body,
 #app {
-  height: 100%;
   margin: 0;
 }
 
 body {
   overflow: hidden;
+  background: var(--background);
+  color: var(--foreground);
 }
 
-/* Popup-specific styles */
+/* Surface 3: 3-Second Control & Health Hub (compact 1-screen footprint) */
 .popup-container {
-  width: 400px;
-  height: 580px;
+  width: 396px;
+  max-height: 600px;
 }
 
 /* Page mode - full width */

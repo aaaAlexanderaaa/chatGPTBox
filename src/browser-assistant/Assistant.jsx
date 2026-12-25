@@ -20,7 +20,9 @@ import {
   acquireReadingSnapshot,
   acquireStructuredPageContext,
   captureInput,
+  inferPhysicalContext,
 } from './context.mjs'
+import { resolveDualTrackEngine } from '../services/assistant-tasks.mjs'
 import { AssistantResult } from './Result.jsx'
 import {
   listFunctions,
@@ -52,12 +54,24 @@ export function BrowserAssistant({
   const [context, setContext] = useState(initialContext)
   const [config, setConfig] = useState(initialConfig)
   const [fn, setFn] = useState(() => {
+    const inferred = inferPhysicalContext(context)
+    const explicit = functionId ? findFunction(initialConfig, functionId, context) : null
+    const inferredDefault = findFunction(initialConfig, inferred.defaultFunctionId, context)
+    const catalogList = listFunctions(initialConfig, { context })
     const base =
-      findFunction(initialConfig, functionId, context) ||
-      listFunctions(initialConfig, { context }).find(
+      explicit ||
+      (inferredDefault &&
+        inferredDefault.enabled !== false &&
+        canRunFunction(inferredDefault, context) &&
+        inferredDefault) ||
+      catalogList.find(
         (item) =>
           canRunFunction(item, context) &&
-          item.scope === (context.input ? 'input' : context.selection ? 'selection' : 'page'),
+          item.scope === inferred.scope &&
+          item.output === inferred.output,
+      ) ||
+      catalogList.find(
+        (item) => canRunFunction(item, context) && item.scope === inferred.scope,
       ) ||
       findFunction(initialConfig, 'preset.page-overview', context)
     if (typeof initialPrompt === 'string' && initialPrompt.trim() && base) {
@@ -91,6 +105,35 @@ export function BrowserAssistant({
   const starting = useRef(false)
   const engineOptions = listEnabledEngineSelections(config)
   const functions = listFunctions(config, { entry: 'function-picker', context })
+  const inferredContext = useMemo(() => inferPhysicalContext(context), [context])
+  const resolvedTrack = useMemo(
+    () =>
+      resolveDualTrackEngine({
+        intent: inferredContext.track,
+        scope: fn.scope,
+        output: fn.output,
+        fnEngine: fn.engine || '',
+        siteEngine: siteEngine || '',
+        temporaryEngine,
+        hostname: contextHostname,
+        config,
+      }),
+    [
+      inferredContext.track,
+      fn.scope,
+      fn.output,
+      fn.engine,
+      siteEngine,
+      temporaryEngine,
+      contextHostname,
+      config,
+    ],
+  )
+  const effectiveTemporaryEngine =
+    temporaryEngine ||
+    (!fn.engine && !siteEngine && resolvedTrack.engine && resolvedTrack.engine !== config.modelName
+      ? resolvedTrack.engine
+      : '')
   const snapshots = useRef(new Map())
   const templateVariables = useRef({})
   const [request, setRequest] = useState(null)
@@ -155,7 +198,10 @@ export function BrowserAssistant({
     setSaved(false)
     setPendingRedaction(null)
   }
-  const preparationKey = useMemo(() => ({}), [fn, preview, temporaryEngine, siteEngine, config])
+  const preparationKey = useMemo(
+    () => ({}),
+    [fn, preview, temporaryEngine, effectiveTemporaryEngine, siteEngine, config],
+  )
   // Recompute on edits, then consume exactly this object on Run. No DOM reads at dispatch.
   useEffect(() => {
     let disposed = false
@@ -175,7 +221,7 @@ export function BrowserAssistant({
         const prepared = prepareFunctionRun({
           fn: localizeFunction(fn, i18n.t.bind(i18n)),
           context,
-          temporaryEngine,
+          temporaryEngine: effectiveTemporaryEngine,
           siteEngine,
           config,
           snapshot: preview.snapshot,
@@ -476,42 +522,6 @@ export function BrowserAssistant({
           </>
         ) : (
           <>
-            <label className="box-assistant-picker">
-              {t('Saved functions')}
-              <select
-                value={fn.id}
-                onChange={(event) => {
-                  const item = functions.find((item) => item.id === event.target.value)
-                  if (!item) return
-                  setFn(item)
-                  setTemporaryEngine('')
-                  setSaved(false)
-                  setError('')
-                }}
-              >
-                {!functions.some((item) => item.id === fn.id) && (
-                  <option value={fn.id}>{displayFn.name}</option>
-                )}
-                {functions
-                  .filter((item) => canRunFunction(item, context))
-                  .map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {localizeFunction(item, t).name} · {t(OUTPUT_LABELS[item.output])}
-                    </option>
-                  ))}
-                {functions.some((item) => !canRunFunction(item, context)) && (
-                  <optgroup label={t('Select text or focus an input to use these functions')}>
-                    {functions
-                      .filter((item) => !canRunFunction(item, context))
-                      .map((item) => (
-                        <option key={item.id} value={item.id} disabled>
-                          {localizeFunction(item, t).name}
-                        </option>
-                      ))}
-                  </optgroup>
-                )}
-              </select>
-            </label>
             <label>
               {t('What would you like help with?')}
               <textarea
@@ -525,10 +535,51 @@ export function BrowserAssistant({
               <span>
                 {t(SCOPE_LABELS[fn.scope])} → {t(OUTPUT_LABELS[fn.output])}
               </span>
-              <span>{temporaryEngine || fn.engine || siteEngine || config.modelName}</span>
+              <span>
+                {effectiveTemporaryEngine || fn.engine || siteEngine || config.modelName}
+                {resolvedTrack.track === 'fast' || resolvedTrack.track === 'deep'
+                  ? ` · ${t(resolvedTrack.track === 'deep' ? 'Deep track' : 'Fast track')}`
+                  : ''}
+              </span>
             </div>
             <details className="box-assistant-settings">
               <summary>{t('Material, result and connection')}</summary>
+              <label className="box-assistant-picker">
+                {t('Saved functions')}
+                <select
+                  value={fn.id}
+                  onChange={(event) => {
+                    const item = functions.find((item) => item.id === event.target.value)
+                    if (!item) return
+                    setFn(item)
+                    setTemporaryEngine('')
+                    setSaved(false)
+                    setError('')
+                  }}
+                >
+                  {!functions.some((item) => item.id === fn.id) && (
+                    <option value={fn.id}>{displayFn.name}</option>
+                  )}
+                  {functions
+                    .filter((item) => canRunFunction(item, context))
+                    .map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {localizeFunction(item, t).name} · {t(OUTPUT_LABELS[item.output])}
+                      </option>
+                    ))}
+                  {functions.some((item) => !canRunFunction(item, context)) && (
+                    <optgroup label={t('Select text or focus an input to use these functions')}>
+                      {functions
+                        .filter((item) => !canRunFunction(item, context))
+                        .map((item) => (
+                          <option key={item.id} value={item.id} disabled>
+                            {localizeFunction(item, t).name}
+                          </option>
+                        ))}
+                    </optgroup>
+                  )}
+                </select>
+              </label>
               <div className="box-assistant-fields">
                 <label>
                   {t('Material to send')}
