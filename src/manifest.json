@@ -39,8 +39,14 @@
   "side_panel": {
     "default_path": "IndependentPanel.html"
   },
+  "sandbox": {
+    "pages": [
+      "PdfSandbox.html"
+    ]
+  },
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'self'; connect-src 'self' http: https: ws: wss:"
+    "extension_pages": "script-src 'self'; object-src 'self'; connect-src 'self' http: https: ws: wss:",
+    "sandbox": "sandbox allow-scripts; script-src 'self'; worker-src 'self' blob:; object-src 'none'"
   },
   "options_ui": {
     "page": "options.html",

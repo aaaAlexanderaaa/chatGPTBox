@@ -47,6 +47,10 @@ async function runWebpack(callback) {
         import: './src/components/MarkdownRender/genui-charts-entry.mjs',
         chunkLoading: false,
       },
+      PdfSandbox: {
+        import: './src/pages/PdfSandbox/sandbox-entry.mjs',
+        chunkLoading: false,
+      },
       PasteReview: {
         import: './src/pages/PasteReview/index.jsx',
         dependOn: 'shared',
@@ -307,6 +311,8 @@ async function finishOutput() {
     { src: 'build/native-chatgpt-ui.js', dst: 'native-chatgpt-ui.js' },
     { src: 'build/native-chatgpt-ui.css', dst: 'native-chatgpt-ui.css' },
     { src: 'build/genui-charts.js', dst: 'genui-charts.js' },
+    { src: 'build/PdfSandbox.js', dst: 'PdfSandbox.js' },
+    { src: 'src/pages/PdfSandbox/index.html', dst: 'PdfSandbox.html' },
     { src: 'build/PasteReview.js', dst: 'PasteReview.js' },
     { src: 'build/PasteReview.css', dst: 'PasteReview.css' },
     { src: 'src/pages/PasteReview/index.html', dst: 'PasteReview.html' },

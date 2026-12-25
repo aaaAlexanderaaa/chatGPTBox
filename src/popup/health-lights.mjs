@@ -5,6 +5,7 @@
 
 import { getSelectionString, resolveEngine } from '../config/engine-selection.mjs'
 import { resolveDualTrackEngine } from '../services/assistant-tasks.mjs'
+import { isChatgptWebHealthStale } from '../services/clients/chatgpt-web/degradation-telemetry.mjs'
 
 export const OUTBOUND_MODE_LABELS = Object.freeze({
   off: 'Off',
@@ -31,6 +32,7 @@ export function computePopupHealthLights({
   config = {},
   bridgeTabOpen = false,
   geminiRuntimePaused = false,
+  chatgptWebHealth = null,
   isRedactionSite = false,
   host = '',
 } = {}) {
@@ -97,6 +99,15 @@ export function computePopupHealthLights({
     config?.geminiWebEnabled === true &&
     config?.geminiWebReady !== true &&
     activeSelections.some((sel) => sel.startsWith('geminiweb/'))
+  const freshChatgptWebHealth =
+    config?.chatgptWebEnabled !== false &&
+    chatgptWebHealth &&
+    !isChatgptWebHealthStale(chatgptWebHealth)
+      ? chatgptWebHealth
+      : null
+  const chatgptPowDegraded =
+    freshChatgptWebHealth?.powSeverity === 'severe' ||
+    freshChatgptWebHealth?.powSeverity === 'elevated'
 
   let engines
   if (chatgptPaused) {
@@ -158,6 +169,36 @@ export function computePopupHealthLights({
       deepSelection,
       action: 'settings',
       targetPage: 'geminiweb',
+    }
+  } else if (freshChatgptWebHealth?.modelMismatch) {
+    engines = {
+      id: 'engines',
+      title: 'Engines',
+      status: 'warn',
+      badge: 'Model downgraded',
+      detail: trackSummary,
+      degradationDetail: `Requested ${freshChatgptWebHealth.requestedModel || 'model'}, got ${
+        freshChatgptWebHealth.actualModel || 'unknown'
+      }`,
+      fastSelection,
+      deepSelection,
+      action: 'settings',
+      targetPage: 'chatgptweb',
+    }
+  } else if (chatgptPowDegraded) {
+    engines = {
+      id: 'engines',
+      title: 'Engines',
+      status: 'warn',
+      badge: 'High PoW friction',
+      detail: trackSummary,
+      degradationDetail: freshChatgptWebHealth.powDifficulty
+        ? `Sentinel PoW difficulty ${freshChatgptWebHealth.powDifficulty} (${freshChatgptWebHealth.powSeverity})`
+        : `Sentinel PoW friction (${freshChatgptWebHealth.powSeverity})`,
+      fastSelection,
+      deepSelection,
+      action: 'settings',
+      targetPage: 'chatgptweb',
     }
   } else {
     engines = {

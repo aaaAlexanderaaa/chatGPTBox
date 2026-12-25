@@ -182,7 +182,20 @@ export async function getChatgptWebPageIntegrityInPage(
     }
     const timing = typeof sdk?.timing === 'function' ? sdk.timing() : null
     const headers = integrityHeaders(requirements, turnstileToken, proofToken, null, null, timing)
-    return { ok: true, baseHeaders: Object.fromEntries(after), integrityHeaders: headers }
+    const integrityTelemetry = {
+      powDifficulty:
+        typeof requirements?.proofofwork?.difficulty === 'string'
+          ? requirements.proofofwork.difficulty
+          : null,
+      powRequired: Boolean(requirements?.proofofwork?.required),
+      turnstileRequired: Boolean(requirements?.turnstile?.required || requirements?.turnstile?.dx),
+    }
+    return {
+      ok: true,
+      baseHeaders: Object.fromEntries(after),
+      integrityHeaders: headers,
+      integrityTelemetry,
+    }
   }
 
   // The new frontend owns authentication and integrity-state recovery in its
@@ -399,11 +412,30 @@ export async function getChatgptWebPageIntegrityInPage(
       assertCurrent()
       if (!isToken(finalized?.token) || finalized.force_login)
         throw new Error('ChatGPT browser verification was not finalized.')
-      return makeIntegrityHeaders(
-        { ...req, ...finalized },
-        prepared.proofToken,
-        prepared.turnstileToken,
-      )
+      const difficulty =
+        typeof finalized?.proofofwork?.difficulty === 'string'
+          ? finalized.proofofwork.difficulty
+          : typeof req?.proofofwork?.difficulty === 'string'
+          ? req.proofofwork.difficulty
+          : null
+      const telemetry = {
+        powDifficulty: difficulty,
+        powRequired: Boolean(finalized?.proofofwork?.required ?? req?.proofofwork?.required),
+        turnstileRequired: Boolean(
+          finalized?.turnstile?.required ||
+            finalized?.turnstile?.dx ||
+            req?.turnstile?.required ||
+            req?.turnstile?.dx,
+        ),
+      }
+      return {
+        headers: makeIntegrityHeaders(
+          { ...req, ...finalized },
+          prepared.proofToken,
+          prepared.turnstileToken,
+        ),
+        telemetry,
+      }
     }
     async function receive(event) {
       const message = event.data
@@ -485,8 +517,11 @@ export async function getChatgptWebPageIntegrityInPage(
         const inputHeaders = new Headers(message.headers)
         const conduit = inputHeaders.get('x-conduit-token')
         if (conduit) additionalHeaders['X-Conduit-Token'] = conduit
+        let integrityTelemetry = null
         if (path === '/backend-api/f/conversation') {
-          Object.assign(additionalHeaders, await finalizedHeaders(controller.signal))
+          const finalizedResult = await finalizedHeaders(controller.signal)
+          Object.assign(additionalHeaders, finalizedResult.headers)
+          integrityTelemetry = finalizedResult.telemetry
         }
         const nativeTarget = request.getRequestTarget(
           path.slice('/backend-api'.length) + target.search,
@@ -547,6 +582,7 @@ export async function getChatgptWebPageIntegrityInPage(
               ['content-type', 'x-conduit-token', 'retry-after'].includes(key),
             ),
           ),
+          ...(integrityTelemetry ? { integrityTelemetry } : {}),
         })
         reader = response.body?.getReader()
         if (reader) {

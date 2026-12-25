@@ -1,6 +1,6 @@
 import PropTypes from 'prop-types'
 import Browser from 'webextension-polyfill'
-import { useMemo, useState } from 'preact/hooks'
+import { useEffect, useMemo, useState } from 'preact/hooks'
 import { useTranslation } from 'react-i18next'
 import { ArrowRight, Search } from 'lucide-react'
 import { SettingSection, Divider } from './SettingComponents.jsx'
@@ -8,6 +8,11 @@ import { ChatgptWebSettingsSection } from './ChatgptWebSettingsSection.jsx'
 import { CHATGPT_WEB_DEFAULT_MODEL_SLUG } from '../../config/limits.mjs'
 import { EngineMethod } from '../../engines/contract.mjs'
 import { RuntimeMessage } from '../../protocol/messages.mjs'
+import {
+  clearChatgptWebHealthTelemetry,
+  isChatgptWebHealthStale,
+  readChatgptWebHealthTelemetry,
+} from '../../services/clients/chatgpt-web/degradation-telemetry.mjs'
 
 export function ChatgptWebTab({
   config,
@@ -27,7 +32,26 @@ export function ChatgptWebTab({
   const [refreshing, setRefreshing] = useState(false)
   const [modelFilter, setModelFilter] = useState('')
   const [onlyEnabled, setOnlyEnabled] = useState(false)
+  const [healthTelemetry, setHealthTelemetry] = useState(null)
   const signedIn = Boolean(config.accessToken)
+
+  useEffect(() => {
+    let active = true
+    void readChatgptWebHealthTelemetry().then((telemetry) => {
+      if (active) setHealthTelemetry(telemetry)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const activeHealthAlert = useMemo(() => {
+    if (!healthTelemetry || isChatgptWebHealthStale(healthTelemetry)) return null
+    const hasPowWarning =
+      healthTelemetry.powSeverity === 'severe' || healthTelemetry.powSeverity === 'elevated'
+    if (!healthTelemetry.modelMismatch && !hasPowWarning) return null
+    return healthTelemetry
+  }, [healthTelemetry])
 
   const toggleModel = (slug, on) => {
     const next = on ? [...new Set([...enabled, slug])] : enabled.filter((item) => item !== slug)
@@ -115,6 +139,45 @@ export function ChatgptWebTab({
             </button>
           </div>
         </div>
+        {activeHealthAlert && (
+          <div
+            role="status"
+            data-chatgpt-web-health-alert="true"
+            className="flex flex-wrap items-start justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
+            style={{
+              color: 'var(--status-warn, #9a4a00)',
+              backgroundColor: 'var(--status-warn-bg, #fff4d6)',
+              borderColor: 'var(--status-warn-border, #e5b75a)',
+            }}
+          >
+            <div className="space-y-0.5 min-w-0">
+              {activeHealthAlert.modelMismatch && (
+                <p className="font-medium">
+                  {t('Silent model downgrade detected')}:{' '}
+                  <span className="font-mono">{activeHealthAlert.requestedModel || 'unknown'}</span>{' '}
+                  → <span className="font-mono">{activeHealthAlert.actualModel || 'unknown'}</span>
+                </p>
+              )}
+              {(activeHealthAlert.powSeverity === 'severe' ||
+                activeHealthAlert.powSeverity === 'elevated') && (
+                <p className={activeHealthAlert.modelMismatch ? 'opacity-90' : 'font-medium'}>
+                  {t('High Sentinel PoW friction')} ({activeHealthAlert.powSeverity}
+                  {activeHealthAlert.powDifficulty ? `, ${activeHealthAlert.powDifficulty}` : ''})
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setHealthTelemetry(null)
+                void clearChatgptWebHealthTelemetry()
+              }}
+              className="text-xs px-2 py-0.5 rounded border border-current/30 hover:bg-black/5 shrink-0"
+            >
+              {t('Dismiss')}
+            </button>
+          </div>
+        )}
         {refreshError ? <p className="text-xs text-destructive">{refreshError}</p> : null}
       </SettingSection>
 
