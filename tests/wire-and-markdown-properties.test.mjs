@@ -226,14 +226,13 @@ describe('Gemini wire-parser adversarial & property guards', () => {
     )
   })
 
-  // REAL DEFECT COUNTEREXAMPLE #4 (src/services/clients/gemini-web/wire-parser.mjs:31-38):
-  // `timestampFromProtoPair` does not bound `nanos` to [0, 1e9) or validate Date range before
-  // calling `new Date(ms).toISOString()`, throwing uncaught RangeError on finite out-of-range nanos.
-  it.skip('DEFECT REPRO (wire-parser.mjs:31-38): handles out-of-range finite nanos without throwing RangeError', () => {
+  it('handles out-of-range finite nanos in proto timestamp pairs without throwing RangeError', () => {
     expect(() => timestampFromProtoPair([1796500000, 1e23])).not.toThrow()
     expect(timestampFromProtoPair([1796500000, 1e23])).toBeNull()
+    expect(timestampFromProtoPair([1796500000, -5])).toBeNull()
     const badList = [null, null, [['c_conv_11111111', 'Title', 0, null, null, [1796500000, 1e23]]]]
     expect(() => parseHistoryListPayload(badList)).not.toThrow()
+    expect(parseHistoryListPayload(badList).items[0].updatedAt).toBeNull()
   })
 })
 
@@ -382,11 +381,7 @@ describe('streaming Markdown block splitter property guards', () => {
     }
   })
 
-  // REAL DEFECT COUNTEREXAMPLE #5 (src/components/MarkdownRender/markdown-blocks.mjs:37-47):
-  // A single-line triple-backtick inline code span at column 0 (` ```inline``` `) matches FENCE_RE
-  // without checking CommonMark's rule that a backtick info string cannot contain backticks,
-  // leaving `openFenceChar` stuck open for the entire rest of the document.
-  it.skip('DEFECT REPRO (markdown-blocks.mjs:37-47): inline triple-backtick code span does not open a dangling fence', () => {
+  it('does not treat a single-line triple-backtick inline code span as an unclosed code fence', () => {
     const md = '```inline```\n\nSecond paragraph.\n\nThird paragraph.'
     expect(splitStreamingMarkdownBlocks(md)).toEqual([
       '```inline```',
@@ -511,10 +506,10 @@ describe('word/CJK-char diff lossless conservation property guards', () => {
     assertLosslessDiff(longBefore, longAfter, 'large CJK >4000 fallback')
   })
 
-  // REAL DEFECT COUNTEREXAMPLE #6 (src/browser-assistant/diff-view.mjs:40-51):
-  // `if (!before.trim())` treats non-empty whitespace-only `original` (e.g. `'   \n'`) as blank,
-  // omitting the removed whitespace from `parts` so reconstructing `before` produces `''`.
-  it.skip('DEFECT REPRO (diff-view.mjs:40-51): whitespace-only original preserves lossless before reconstruction', () => {
-    assertLosslessDiff('   \n', 'hello', 'whitespace-only original')
+  it('preserves lossless before/after reconstruction and blank-draft flag for whitespace-only originals', () => {
+    const res = assertLosslessDiff('   \n', 'hello', 'whitespace-only original')
+    expect(res.isBlankDraft).toBe(true)
+    const same = assertLosslessDiff('   \n', '   \n', 'identical whitespace-only')
+    expect(same.isBlankDraft).toBe(true)
   })
 })

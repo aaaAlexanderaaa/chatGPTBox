@@ -111,16 +111,15 @@ function genSecret(rng) {
     case 'aws':
       return `AKIA${rng.chars(UPPER_ALNUM, 16)}`
     case 'aiza':
-      // End with ALNUM because trailing `-` is tracked as a known counterexample below.
-      return `AIza${rng.chars(BASE64URL, 34)}${rng.chars(ALNUM, 1)}`
+      return `AIza${rng.chars(BASE64URL, 35)}`
     case 'slack':
       return `xox${rng.pick(['b', 'a', 'p', 'r', 's'])}-${rng.chars(DIGITS, 10)}-${rng.chars(ALNUM, 12)}`
     case 'gitlab':
-      return `glpat-${rng.chars(BASE64URL, 20)}${rng.chars(ALNUM, 2)}`
+      return `glpat-${rng.chars(BASE64URL, 22)}`
     case 'stripe':
       return `${rng.pick(['s', 'r'])}k_${rng.pick(['live', 'test'])}_${rng.chars(ALNUM, 24)}`
     case 'jwt':
-      return `eyJ${rng.chars(ALNUM, 14)}.eyJ${rng.chars(ALNUM, 16)}.${rng.chars(ALNUM, 22)}`
+      return `eyJ${rng.chars(BASE64URL, 14)}.eyJ${rng.chars(BASE64URL, 16)}.${rng.chars(BASE64URL, 22)}`
     case 'pem':
       return `-----BEGIN RSA PRIVATE KEY-----\n${rng.chars(ALNUM, 32)}\n-----END RSA PRIVATE KEY-----`
     case 'conn':
@@ -333,10 +332,7 @@ describe('redaction property guards', () => {
       }
     })
 
-    // REAL DEFECT COUNTEREXAMPLE #1 (src/redaction/builtins.mjs:105 & :111):
-    // Trailing `\b` in `cloudKey` and `jwt` fails when a valid base64url token ends in `-`
-    // (because `-` and whitespace/EOF are both \W, so `\b` cannot match).
-    it.skip('DEFECT REPRO (builtins.mjs:105,111): detects base64url cloudKey/JWT ending in hyphen', () => {
+    it('detects base64url cloudKey and JWT tokens ending in hyphen', () => {
       const aizaEndingHyphen = `AIza${'A'.repeat(34)}-`
       const scanAiza = scanPaste(`key=${aizaEndingHyphen} end`, [], { builtins: ALL_BUILTINS })
       expect(scanAiza.complete).toBe(true)
@@ -429,15 +425,13 @@ describe('redaction property guards', () => {
       ).toThrow(/known key or token/)
     })
 
-    // REAL DEFECT COUNTEREXAMPLE #2 (src/redaction/engine.mjs:159):
-    // `usesRule` checks `!hasSecret && own.length === 1 && own[0].start === start && own[0].end === end`
-    // without rejecting a widening rule that echoes a subsumed built-in PII span verbatim via $1/$&.
-    it.skip('DEFECT REPRO (engine.mjs:159): widening custom rule must not unmask subsumed built-in PII', () => {
+    it('prevents a widening custom rule from unmasking subsumed built-in PII via capture echo', () => {
       const text = 'Log: alice@example.com done'
       const scan = scanPaste(text, [{ pattern: 'Log: (.+) done', flags: '', replacement: 'Entry: $1' }], {
         builtins: ALL_BUILTINS,
       })
       expect(scan.complete).toBe(true)
+      expect(scan.matches[0].conflict).toBe(true)
       const out = redactPaste(text, scan.matches, undefined, { builtins: ALL_BUILTINS })
       expect(out).not.toContain('alice@example.com')
     })
@@ -591,18 +585,18 @@ describe('redaction property guards', () => {
       expect(() => validatePasteGlossary([{ term: 'line1\nline2', replacement: '[X]' }])).toThrow()
     })
 
-    // REAL DEFECT COUNTEREXAMPLE #3 (src/redaction/declarative.mjs:100-134 & :242-252):
-    // 1) JSON objects with non-array `regex`/`glossary` or unrecognized keys silently succeed as empty.
-    // 2) Plain-line glossary serialization trims intentional leading/trailing whitespace in replacement.
-    it.skip('DEFECT REPRO (declarative.mjs:100-134,242-252): rejects malformed JSON shapes and preserves whitespace replacements', () => {
+    it('rejects malformed JSON object shapes fail-closed and preserves whitespace-padded glossary replacements', () => {
       expect(() => parseDeclarativeRedactionConfig('{"regex":"(?=bad)"}')).toThrow()
+      expect(() => parseDeclarativeRedactionConfig('{"glossary":"Acme => [A]"}')).toThrow()
       expect(() =>
         parseDeclarativeRedactionConfig('{"pattern":"(?=bad)","replacement":"[X]"}'),
       ).toThrow()
+      expect(() => parseDeclarativeRedactionConfig('{"unknown":123}')).toThrow()
       const spaced = [{ term: 'foo', replacement: '  spaced  ' }]
-      expect(parseDeclarativeRedactionConfig(formatDeclarativeRedactionConfig({ glossary: spaced })).glossary).toEqual(
-        spaced,
-      )
+      expect(
+        parseDeclarativeRedactionConfig(formatDeclarativeRedactionConfig({ glossary: spaced }))
+          .glossary,
+      ).toEqual(spaced)
     })
   })
 
