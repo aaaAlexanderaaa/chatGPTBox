@@ -223,9 +223,9 @@ describe('Direction A design token single-source parity', () => {
 })
 
 describe('Bundle isolation and content-script size budget', () => {
-  // Pre-merge hard budget: 85 KiB (87,040 bytes). Current Chromium production
-  // build of build/chromium/content-script.js measures 84,260 bytes (82.29 KiB).
-  const CONTENT_SCRIPT_MAX_BYTES = 85 * 1024
+  // Post-Wave-2 hard budget: 80 KiB (81,920 bytes). Current Chromium production
+  // build of build/chromium/content-script.js measures ~75.4 KiB.
+  const CONTENT_SCRIPT_MAX_BYTES = 80 * 1024
 
   it('keeps lightweight shell, background, and shared UI kit entries free of static re2js and pdfjs-dist imports', () => {
     for (const entry of [

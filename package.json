@@ -39,8 +39,7 @@
     "pretty": "prettier --write ./**/*.{js,mjs,jsx,json,css}",
     "stage": "run-script-os",
     "stage:default": "git add $(git diff --name-only --cached --diff-filter=d)",
-    "stage:win32": "powershell git add $(git diff --name-only --cached --diff-filter=d)",
-    "verify": "node .github/workflows/scripts/verify-search-engine-configs.mjs"
+    "stage:win32": "powershell git add $(git diff --name-only --cached --diff-filter=d)"
   },
   "pre-commit": [
     "lint"
@@ -67,7 +66,6 @@
     "re2js": "2.9.1",
     "react": "npm:@preact/compat@^17.1.2",
     "react-dom": "npm:@preact/compat@^17.1.2",
-    "react-draggable": "^4.4.6",
     "react-i18next": "^12.2.0",
     "react-markdown": "^8.0.7",
     "rehype-highlight": "^6.0.0",

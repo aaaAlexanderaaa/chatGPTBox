@@ -59,12 +59,6 @@ export const MAX_API_SERVER_PORT = 65535
 export const DEFAULT_ANSWER_SCROLL_MARGIN = 200
 export const MIN_ANSWER_SCROLL_MARGIN = 0
 export const MAX_ANSWER_SCROLL_MARGIN = 2000
-export const DEFAULT_FLOATING_WINDOW_WIDTH = 450
-export const MIN_FLOATING_WINDOW_WIDTH = 320
-export const MAX_FLOATING_WINDOW_WIDTH = 1200
-export const DEFAULT_FLOATING_WINDOW_HEIGHT = 600
-export const MIN_FLOATING_WINDOW_HEIGHT = 360
-export const MAX_FLOATING_WINDOW_HEIGHT = 1100
 export const DEFAULT_PAGE_CONTEXT_MAX_CHARS = 30000
 export const MIN_PAGE_CONTEXT_MAX_CHARS = 4000
 export const MAX_PAGE_CONTEXT_MAX_CHARS = 200000
@@ -82,16 +76,6 @@ export const CONFIG_LIMITS = Object.freeze({
     default: DEFAULT_ANSWER_SCROLL_MARGIN,
     min: MIN_ANSWER_SCROLL_MARGIN,
     max: MAX_ANSWER_SCROLL_MARGIN,
-  }),
-  floatingWindowWidth: Object.freeze({
-    default: DEFAULT_FLOATING_WINDOW_WIDTH,
-    min: MIN_FLOATING_WINDOW_WIDTH,
-    max: MAX_FLOATING_WINDOW_WIDTH,
-  }),
-  floatingWindowHeight: Object.freeze({
-    default: DEFAULT_FLOATING_WINDOW_HEIGHT,
-    min: MIN_FLOATING_WINDOW_HEIGHT,
-    max: MAX_FLOATING_WINDOW_HEIGHT,
   }),
   pageContextMaxChars: Object.freeze({
     default: DEFAULT_PAGE_CONTEXT_MAX_CHARS,

@@ -81,11 +81,10 @@ Describe the problem, resulting behavior, exact checks run, and any remaining
 environment limits. Keep automated test results clearly separate from unrun
 browser or live-provider checks.
 
-CI runs three workflows:
+CI runs two workflows:
 
 - [PR tests](.github/workflows/pr-tests.yml): `drafts:check`, `lint`, Vitest, and Chromium production build.
 - [Documentation job](.github/workflows/docs-check.yml): `docs:test` and `docs:check` on doc, checker, and source changes.
-- [Configuration CI](.github/workflows/verify-configs.yml): search engine table checks.
 
 The pre-commit hook runs lint/staged checks without modifying unstaged files across
 the working tree. Fix lint failures directly rather than bypassing the hook or running

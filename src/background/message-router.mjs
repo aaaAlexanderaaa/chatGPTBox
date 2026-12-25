@@ -374,20 +374,6 @@ export function createMessageRouter({
       const safeUrl = validateNavigableUrl(message.data?.url, sender)
       openUrl(safeUrl)
     },
-    [RuntimeMessage.OpenChatWindow]: async () => {
-      const config = await getUserConfig()
-      const url = Browser.runtime.getURL('IndependentPanel.html')
-      const tabs = await Browser.tabs.query({ url: url, windowType: 'popup' })
-      if (!config.alwaysCreateNewConversationWindow && tabs.length > 0)
-        await Browser.windows.update(tabs[0].windowId, { focused: true })
-      else
-        await Browser.windows.create({
-          url: url,
-          type: 'popup',
-          width: 500,
-          height: 650,
-        })
-    },
     [RuntimeMessage.OpenApiServer]: async (_message, sender) => {
       requireExtensionPageSender(sender, 'Opening the API Server page requires an extension page')
       const apiUrl = Browser.runtime.getURL('ApiServer.html')

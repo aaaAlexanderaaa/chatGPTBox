@@ -83,7 +83,6 @@ export const RuntimeMessage = {
   // Tab / window navigation
   NewUrl: 'NEW_URL',
   OpenUrl: 'OPEN_URL',
-  OpenChatWindow: 'OPEN_CHAT_WINDOW',
   SetNativePasteEnabled: 'SET_NATIVE_PASTE_ENABLED',
   SetRedactionEnabledSites: 'SET_REDACTION_ENABLED_SITES',
   OpenNativePasteReview: 'OPEN_NATIVE_PASTE_REVIEW',
