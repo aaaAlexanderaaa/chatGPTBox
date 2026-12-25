@@ -80,6 +80,7 @@ vi.mock('../src/utils/appearance.mjs', () => ({
   applyDocumentAppearance: vi.fn(),
 }))
 
+import Browser from 'webextension-polyfill'
 import App from '../src/pages/ApiServer/App.jsx'
 
 let root
@@ -143,5 +144,38 @@ describe('ApiServer bridge page lifecycle & storage sync', () => {
       vi.advanceTimersByTime(600)
     })
     expect(mocks.connectCalls.length).toBe(initialConnects + 1)
+  })
+
+  it('stays focused on bridge ops without duplicated history library UI and links directly to Settings history library', async () => {
+    Browser.tabs.create.mockClear()
+
+    await act(async () => {
+      render(<App />, root)
+    })
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    const text = root.textContent || ''
+    expect(text).not.toContain('Export Cache')
+    expect(text).not.toContain('Import Cache')
+    expect(text).not.toContain('Refresh List')
+    expect(text).not.toContain('Refresh Conversation')
+    expect(text).toContain('ChatGPT Web')
+    expect(text).toContain('Gemini Web')
+
+    const historyBtn = [...root.querySelectorAll('button')].find((btn) =>
+      btn.textContent.includes('Open History Library'),
+    )
+    expect(historyBtn).toBeTruthy()
+
+    await act(async () => {
+      historyBtn.click()
+    })
+
+    expect(Browser.tabs.create).toHaveBeenCalledWith({
+      url: 'chrome-extension://test/options.html?tab=data&section=chatgpt-history-library#chatgpt-history-library',
+    })
   })
 })

@@ -349,28 +349,108 @@
   margin-top: 6px;
 }
 
-/* Conversations section */
+/* External Engine Status */
 
-.api-server-conversations {
+.api-server-engines {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
   margin-bottom: 20px;
 }
 
-.api-server-conversations h3 {
-  margin: 0 0 8px;
+.api-server-engines h3 {
+  margin: 0 0 12px;
   font-size: 15px;
 }
 
-.conversation-subtitle {
-  margin: 0 0 12px;
-  color: var(--muted-foreground);
-  font-size: 13px;
+.engine-status-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
 }
 
-.conversation-toolbar {
+.engine-status-card {
+  background: var(--secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  padding: 10px 12px;
+}
+
+.engine-status-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.engine-status-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.engine-status-badge {
+  border-radius: 9999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.engine-status-badge--ok {
+  background: var(--status-ok-bg);
+  color: var(--status-ok);
+  border: 1px solid var(--status-ok-border);
+}
+
+.engine-status-badge--warn {
+  background: var(--status-warn-bg);
+  color: var(--status-warn);
+  border: 1px solid var(--status-warn-border);
+}
+
+.engine-status-badge--muted {
+  background: var(--card);
+  color: var(--muted-foreground);
+  border: 1px solid var(--border);
+}
+
+/* Quick links card */
+
+.api-server-links {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  margin: 20px 0;
+}
+
+.api-server-links-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.api-server-links h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+
+.api-server-links-desc {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+  line-height: 1.5;
+}
+
+.api-server-links-actions {
   display: flex;
   gap: 8px;
-  margin-bottom: 12px;
   flex-wrap: wrap;
+  flex-shrink: 0;
 }
 
 .btn-secondary {
@@ -392,180 +472,6 @@
 .btn-secondary:disabled {
   opacity: 0.6;
   cursor: not-allowed;
-}
-
-.conversation-input {
-  flex: 1 1 320px;
-  min-width: 240px;
-  padding: 6px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 13px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  background: var(--input);
-  color: var(--foreground);
-}
-
-.conversation-error {
-  margin-bottom: 10px;
-  color: var(--destructive);
-  font-size: 12px;
-}
-
-.conversation-grid {
-  display: grid;
-  grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
-  gap: 12px;
-}
-
-.conversation-list {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--card);
-  max-height: 420px;
-  overflow-y: auto;
-}
-
-.conversation-empty {
-  padding: 12px;
-  color: var(--muted-foreground);
-  font-size: 13px;
-}
-
-.conversation-item {
-  width: 100%;
-  padding: 12px;
-  border: none;
-  border-bottom: 1px solid var(--border);
-  text-align: left;
-  background: transparent;
-  color: var(--foreground);
-  cursor: pointer;
-  transition: background-color 0.15s ease;
-}
-
-.conversation-item:last-child {
-  border-bottom: none;
-}
-
-.conversation-item:hover {
-  background: var(--secondary);
-}
-
-.conversation-item-active {
-  background: color-mix(in oklab, var(--primary) 12%, transparent);
-}
-
-.conversation-item-top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  justify-content: space-between;
-  margin-bottom: 6px;
-}
-
-.conversation-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--foreground);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.conversation-badge {
-  flex-shrink: 0;
-  border-radius: 999px;
-  padding: 2px 8px;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.conversation-badge-pending {
-  background: var(--status-warn-bg);
-  color: var(--status-warn);
-  border: 1px solid var(--status-warn-border);
-}
-
-.conversation-badge-ready {
-  background: var(--status-ok-bg);
-  color: var(--status-ok);
-  border: 1px solid var(--status-ok-border);
-}
-
-.conversation-meta {
-  font-size: 11px;
-  color: var(--muted-foreground);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.conversation-details {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.conversation-preview {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--card);
-  padding: 10px 12px;
-}
-
-.conversation-preview-label {
-  font-size: 11px;
-  text-transform: uppercase;
-  color: var(--muted-foreground);
-  font-weight: 600;
-  margin-bottom: 6px;
-}
-
-.conversation-preview pre {
-  margin: 0;
-  max-height: 180px;
-  overflow: auto;
-  white-space: pre-wrap;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--foreground);
-}
-
-.conversation-json {
-  width: 100%;
-  min-height: 280px;
-  padding: 10px 12px;
-  border: 1px solid var(--terminal-border);
-  border-radius: var(--radius);
-  background: var(--terminal-bg);
-  color: var(--terminal-fg);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.5;
-  resize: vertical;
-}
-
-.conversation-help {
-  margin-top: 10px;
-}
-
-.conversation-help summary {
-  cursor: pointer;
-  font-size: 13px;
-  color: var(--muted-foreground);
-}
-
-.conversation-help pre {
-  background: var(--terminal-bg);
-  color: var(--terminal-fg);
-  padding: 12px;
-  border: 1px solid var(--terminal-border);
-  border-radius: 8px;
-  overflow-x: auto;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.5;
 }
 
 /* Logs section — local dark diagnostic terminal */
@@ -645,22 +551,17 @@
   }
 
   .health-grid,
-  .conversation-grid {
+  .engine-status-grid {
     grid-template-columns: 1fr;
   }
 
-  .url-row,
-  .conversation-toolbar {
-    align-items: stretch;
-  }
-
   .url-row {
+    align-items: stretch;
     flex-wrap: wrap;
   }
 
   .port-input,
-  .token-input,
-  .conversation-input {
+  .token-input {
     width: 100%;
     max-width: none;
     min-width: 0;
