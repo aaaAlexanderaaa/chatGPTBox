@@ -508,7 +508,7 @@ export function InlineBubble({
                   {t('Use local model')}
                 </button>
               )}
-              {guardCheck.check.action !== 'block' && (
+              {guardCheck.check.action !== 'block' && !guardCheck.check.hasSecrets && (
                 <button
                   type="button"
                   className="cb-bubble-btn"

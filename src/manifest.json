@@ -1,6 +1,6 @@
 {
   "name": "ChatGPTBox",
-  "description": "Integrating ChatGPT into your browser deeply, everything you need is here",
+  "description": "Personal Chromium browser AI assistant with Shadow DOM micro-layer, Side Panel, local redaction, and optional local API/MCP bridge",
   "version": "5.1.3",
   "manifest_version": 3,
   "icons": {
@@ -46,7 +46,7 @@
   },
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'; connect-src 'self' http: https: ws: wss:",
-    "sandbox": "sandbox allow-scripts; script-src 'self'; worker-src 'self' blob:; object-src 'none'"
+    "sandbox": "sandbox allow-scripts; script-src 'self' blob:; worker-src 'self' blob:; object-src 'none'"
   },
   "options_ui": {
     "page": "options.html",

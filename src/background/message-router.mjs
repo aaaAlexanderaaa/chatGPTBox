@@ -114,6 +114,62 @@ function isChatgptJumpBackSender(sender) {
   }
 }
 
+function validateInputDraftPayloadForSender(data, sender, { requireUrlMatch = false } = {}) {
+  const payload = data && typeof data === 'object' ? data : {}
+  if (isExtensionPageSender(sender)) return payload
+
+  const rawSenderUrl = sender?.tab?.url || ''
+  let senderParsed
+  try {
+    senderParsed = new URL(rawSenderUrl)
+  } catch {
+    throw new Error('Input draft operation requires a valid sender tab URL')
+  }
+
+  const matchesSenderOrigin = (parsed) => {
+    if (senderParsed.protocol === 'file:') {
+      return parsed.protocol === 'file:' && parsed.pathname === senderParsed.pathname
+    }
+    return senderParsed.origin !== 'null' && parsed.origin === senderParsed.origin
+  }
+
+  const key = typeof payload.key === 'string' ? payload.key : ''
+  const sepIdx = key.indexOf('::')
+  if (sepIdx <= 0) {
+    throw new Error('Input draft key must be scoped to sender origin')
+  }
+  let keyParsed
+  try {
+    keyParsed = new URL(key.slice(0, sepIdx))
+  } catch {
+    throw new Error('Input draft key must be scoped to sender origin')
+  }
+  if (!matchesSenderOrigin(keyParsed)) {
+    throw new Error('Input draft key must match sender tab origin')
+  }
+
+  if (requireUrlMatch) {
+    const rawUrl = typeof payload.url === 'string' ? payload.url.trim() : ''
+    if (rawUrl) {
+      let urlParsed
+      try {
+        urlParsed = new URL(rawUrl)
+      } catch {
+        throw new Error('Input draft URL must match sender tab origin')
+      }
+      if (!matchesSenderOrigin(urlParsed)) {
+        throw new Error('Input draft URL must match sender tab origin')
+      }
+    }
+    return {
+      ...payload,
+      url: rawUrl || rawSenderUrl,
+    }
+  }
+
+  return payload
+}
+
 export function createMessageRouter({
   assistantTaskService = null,
   inputDraftService = createInputDraftService(),
@@ -221,11 +277,15 @@ export function createMessageRouter({
       extractTabsContextForExtensionPage(message.data || {}, sender),
     [RuntimeMessage.InputDraftSave]: async (message, sender) => {
       if (!isExtensionSender(sender)) throw new Error('Input draft save requires extension sender')
-      return inputDraftService.saveDraft(message.data || {})
+      const scoped = validateInputDraftPayloadForSender(message.data, sender, {
+        requireUrlMatch: true,
+      })
+      return inputDraftService.saveDraft(scoped)
     },
     [RuntimeMessage.InputDraftClear]: async (message, sender) => {
       if (!isExtensionSender(sender)) throw new Error('Input draft clear requires extension sender')
-      return inputDraftService.clearDraft(message.data || {})
+      const scoped = validateInputDraftPayloadForSender(message.data, sender)
+      return inputDraftService.clearDraft(scoped)
     },
     [RuntimeMessage.AssistantTaskList]: async (_message, sender) => {
       requireExtensionPageSender(sender, 'Assistant task list requires an extension page')
@@ -408,14 +468,18 @@ export function createMessageRouter({
       }
     },
     [RuntimeMessage.OpenSidePanel]: async (message, sender) => {
+      if (sender && !isExtensionSender(sender)) {
+        throw new Error('Opening side panel requires an extension sender')
+      }
       const path = whitelistSidePanelPath(message?.data?.path)
       let opened = false
       // eslint-disable-next-line no-undef
       if (typeof chrome !== 'undefined' && chrome.sidePanel) {
+        const allowExplicitTab = isExtensionPageSender(sender)
         // Extension pages have no sender.tab — fall back to the active tab.
-        let tabId = message?.data?.tabId || sender?.tab?.id
-        let windowId = message?.data?.windowId || sender?.tab?.windowId
-        if (!tabId) {
+        let tabId = (allowExplicitTab ? message?.data?.tabId : null) || sender?.tab?.id
+        let windowId = (allowExplicitTab ? message?.data?.windowId : null) || sender?.tab?.windowId
+        if (!tabId && allowExplicitTab) {
           const [activeTab] = await Browser.tabs.query({ active: true, currentWindow: true })
           tabId = activeTab?.id
           windowId = windowId || activeTab?.windowId

@@ -128,6 +128,48 @@ describe('Browser Assistant Shadow DOM KaTeX styles', () => {
     expect(css).not.toContain('/node_modules/katex/')
     expect(katexShadowCss.length).toBeGreaterThan(1000)
   })
+
+  it('mounts BrowserAssistant via createShadowOverlay with popover="manual", active dialog parenting, and clean hidePopover teardown', () => {
+    const showPopover = vi.fn()
+    const hidePopover = vi.fn()
+    const prevShow = HTMLElement.prototype.showPopover
+    const prevHide = HTMLElement.prototype.hidePopover
+    HTMLElement.prototype.showPopover = showPopover
+    HTMLElement.prototype.hidePopover = hidePopover
+
+    const dialog = document.createElement('dialog')
+    dialog.setAttribute('open', '')
+    document.body.append(dialog)
+
+    try {
+      openBrowserAssistant({
+        context: { document },
+        config: { themeMode: 'light' },
+        siteEngine: '',
+        functionId: 'preset.page-overview',
+        autoRun: false,
+      })
+
+      const host = document.querySelector('[data-chatgptbox-assistant]')
+      expect(host).not.toBeNull()
+      expect(host.hasAttribute('data-chatgptbox-shadow-host')).toBe(true)
+      expect(host.getAttribute('popover')).toBe('manual')
+      expect(host.parentElement).toBe(dialog)
+      expect(showPopover).toHaveBeenCalledTimes(1)
+      expect(host.shadowRoot.querySelector('style')?.textContent || '').toContain('--cb-bg')
+
+      // Trigger unmount via stored teardown hook
+      host.__chatgptboxUnmount({ restoreFocus: false })
+      expect(hidePopover).toHaveBeenCalledTimes(1)
+      expect(document.querySelector('[data-chatgptbox-assistant]')).toBeNull()
+    } finally {
+      if (prevShow === undefined) delete HTMLElement.prototype.showPopover
+      else HTMLElement.prototype.showPopover = prevShow
+      if (prevHide === undefined) delete HTMLElement.prototype.hidePopover
+      else HTMLElement.prototype.hidePopover = prevHide
+      dialog.remove()
+    }
+  })
 })
 
 describe('CardHeader Side Panel handoff (FloatingToolbar retired)', () => {

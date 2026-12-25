@@ -1,7 +1,5 @@
 // Pure multi-tab context helpers shared by background tab-context-service and Side Panel UI.
 
-import { wrapUntrustedWebContext } from './untrusted-context.mjs'
-
 export const MAX_MULTI_TAB_SELECTION = 5
 export const DEFAULT_MULTI_TAB_MAX_CHARS = 36000
 
@@ -66,18 +64,4 @@ export function assembleMultiTabMarkdown(
     skipped,
     totalChars,
   }
-}
-
-export function formatMultiTabContextForPrompt(combined, { label = '' } = {}) {
-  const markdown = typeof combined === 'string' ? combined : combined?.markdown || ''
-  if (!String(markdown).trim()) return ''
-  const includedCount =
-    combined && typeof combined === 'object' && Number.isInteger(combined.includedCount)
-      ? combined.includedCount
-      : null
-  const resolvedLabel = label || (includedCount ? `${includedCount} tabs` : 'Multi-tab context')
-  return wrapUntrustedWebContext(markdown, {
-    kind: 'multi-tab',
-    label: resolvedLabel,
-  })
 }

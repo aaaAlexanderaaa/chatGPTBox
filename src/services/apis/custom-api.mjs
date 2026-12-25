@@ -145,7 +145,7 @@ export async function generateAnswersWithCustomApi(
       return
     } catch (error) {
       if (error.partialAnswer)
-        port.postMessage({ answer: error.partialAnswer, done: true, outcome: 'incomplete' })
+        port.postMessage({ answer: error.partialAnswer, done: false, session: null })
       throw error
     } finally {
       cleanupPortListeners()
@@ -213,9 +213,7 @@ export async function generateAnswersWithCustomApi(
       if (result.aborted) return
       if (!finished) {
         finish('incomplete')
-        return
       }
-      port.postMessage({ done: true })
     },
     async onError(resp) {
       cleanupPortListeners()

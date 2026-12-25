@@ -15,6 +15,7 @@ import { applyActionBadge, setUnreadTasksCount } from './action-badge.mjs'
 import { isExtensionPageSender, isExtensionSender } from './sender-trust.mjs'
 
 const MAX_PERSISTED_TASK_MATERIAL_CHARS = 4000
+const MAX_PERSISTED_TASK_PROMPT_CHARS = 4000
 const MAX_PERSISTED_SNAPSHOT_QUESTION_CHARS = 4000
 const DEFAULT_STREAM_FLUSH_INTERVAL_MS = 1500
 const MV3_KEEPALIVE_INTERVAL_MS = 20000
@@ -267,8 +268,11 @@ export function createAssistantTaskService({
     if (sender && !isExtensionSender(sender, browser)) {
       throw new Error('Assistant task creation requires an extension sender')
     }
+    const isPrivileged = !sender || isExtensionPageSender(sender, browser)
     const taskId =
-      typeof payload.taskId === 'string' && payload.taskId.trim() ? payload.taskId.trim() : uuidv4()
+      isPrivileged && typeof payload.taskId === 'string' && payload.taskId.trim()
+        ? payload.taskId.trim()
+        : uuidv4()
     if (activeRunners.has(taskId) || startingTaskIds.has(taskId)) {
       throw new Error(`Assistant task "${taskId}" is already active`)
     }
@@ -322,7 +326,11 @@ export function createAssistantTaskService({
 
       const initialRecord = await store.upsert({
         taskId,
-        tabId: Number.isInteger(sender?.tab?.id) ? sender.tab.id : payload.tabId ?? null,
+        tabId: Number.isInteger(sender?.tab?.id)
+          ? sender.tab.id
+          : isPrivileged
+          ? payload.tabId ?? null
+          : null,
         sourceUrl,
         sourceUrlNormalized: normalizeSourceUrl(sourceUrl),
         sourceTitle,
@@ -334,7 +342,7 @@ export function createAssistantTaskService({
         track: resolved.track,
         alternateEngine: resolved.alternateEngine,
         displayPrompt,
-        prompt: question,
+        prompt: trimPersistedText(question, MAX_PERSISTED_TASK_PROMPT_CHARS),
         material: trimPersistedText(payload.material, MAX_PERSISTED_TASK_MATERIAL_CHARS),
         attachments: stripAttachmentBytes(payload.attachments),
         status: 'preparing',
@@ -603,9 +611,11 @@ export function createAssistantTaskService({
       return true
     }
     const isPrivileged = Boolean(port.sender && isExtensionPageSender(port.sender, browser))
+    const senderTabId = port.sender?.tab?.id
     if (isPrivileged) privilegedPorts.add(port)
     subscribers.add(port)
     watchedTaskIds.set(port, new Set())
+    const pendingWatches = new Set()
 
     if (isPrivileged) {
       void store.list().then((tasks) => {
@@ -622,30 +632,59 @@ export function createAssistantTaskService({
       const watched = watchedTaskIds.get(port)
       if (msg.type === 'watch' && watched) {
         if (msg.taskId && msg.taskId !== '*') {
-          watched.add(msg.taskId)
-          void store.get(msg.taskId).then((task) => {
-            if (!task) return
-            try {
-              port.postMessage({ type: 'task_update', task })
-            } catch {
-              // ignore
-            }
-          })
-          void store.markRead(msg.taskId).then(updateBadgeFromStore)
+          const requestedTaskId = String(msg.taskId)
+          if (isPrivileged) {
+            watched.add(requestedTaskId)
+            void store.get(requestedTaskId).then((task) => {
+              if (!task) return
+              try {
+                port.postMessage({ type: 'task_update', task })
+              } catch {
+                // ignore
+              }
+            })
+            void store.markRead(requestedTaskId).then(updateBadgeFromStore)
+          } else if (Number.isInteger(senderTabId)) {
+            pendingWatches.add(requestedTaskId)
+            void store.get(requestedTaskId).then((task) => {
+              if (!pendingWatches.delete(requestedTaskId)) return
+              if (!subscribers.has(port) || !task || task.tabId !== senderTabId) return
+              watched.add(requestedTaskId)
+              try {
+                port.postMessage({ type: 'task_update', task })
+              } catch {
+                // ignore
+              }
+              void store.markRead(requestedTaskId).then(updateBadgeFromStore)
+            })
+          }
         } else if (isPrivileged) {
           watched.add('*')
           void store.markRead().then(updateBadgeFromStore)
         }
       } else if (msg.type === 'unwatch' && watched) {
-        watched.delete(msg.taskId || '*')
+        if (msg.taskId) {
+          pendingWatches.delete(String(msg.taskId))
+          watched.delete(String(msg.taskId))
+        } else {
+          pendingWatches.clear()
+          watched.delete('*')
+        }
       } else if (msg.type === 'mark_read') {
-        if (msg.taskId || isPrivileged) {
+        if (isPrivileged) {
           void store.markRead(msg.taskId).then(updateBadgeFromStore)
+        } else if (msg.taskId && Number.isInteger(senderTabId)) {
+          const requestedTaskId = String(msg.taskId)
+          void store.get(requestedTaskId).then((task) => {
+            if (!task || task.tabId !== senderTabId) return
+            return store.markRead(requestedTaskId).then(updateBadgeFromStore)
+          })
         }
       }
     })
 
     port.onDisconnect.addListener(() => {
+      pendingWatches.clear()
       subscribers.delete(port)
       watchedTaskIds.delete(port)
     })

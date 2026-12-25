@@ -23,6 +23,7 @@ export async function handleEngineHttp(req, res, url, { call, readBody, begin, l
     res.writeHead(status, {
       'Content-Type': 'application/json',
       'x-should-retry': 'false',
+      ...(status === 413 ? { Connection: 'close' } : {}),
       ...extraHeaders,
     })
     res.end(JSON.stringify(value))

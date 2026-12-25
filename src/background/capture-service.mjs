@@ -7,6 +7,8 @@ import { isExtensionPageSender, isExtensionSender } from './sender-trust.mjs'
 import { MAX_IMAGE_ATTACHMENT_BYTES, parseImageDataUrl } from '../services/apis/shared.mjs'
 
 const SUPPORTED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+const MAX_IMAGE_REDIRECT_HOPS = 5
+const REDIRECT_STATUS_CODES = new Set([301, 302, 303, 307, 308])
 
 class ResponseTooLargeError extends Error {
   constructor(message = 'Image is empty or exceeds the 8 MB limit.') {
@@ -33,6 +35,7 @@ function isPrivateOrLocalIpv4(octets) {
   const [a, b] = octets
   if (a === 0) return true // 0.0.0.0/8 unspecified/local
   if (a === 10) return true // 10.0.0.0/8 RFC 1918
+  if (a === 100 && b >= 64 && b <= 127) return true // 100.64.0.0/10 RFC 6598 CGNAT
   if (a === 127) return true // 127.0.0.0/8 loopback
   if (a === 169 && b === 254) return true // 169.254.0.0/16 link-local / metadata
   if (a === 172 && b >= 16 && b <= 31) return true // 172.16.0.0/12 RFC 1918
@@ -251,10 +254,50 @@ export async function fetchImageAttachmentByUrl(
 
   const controller = typeof AbortController === 'function' ? new AbortController() : null
   try {
-    const response = await fetchImpl(trimmed, {
-      credentials: 'include',
-      ...(controller ? { signal: controller.signal } : {}),
-    })
+    const initialOrigin = initialCheck.parsed.origin
+    let currentParsed = initialCheck.parsed
+    let response = null
+
+    for (let hop = 0; hop <= MAX_IMAGE_REDIRECT_HOPS; hop += 1) {
+      const sameOrigin = currentParsed.origin === initialOrigin
+      response = await fetchImpl(currentParsed.href, {
+        ...(sameOrigin ? { credentials: 'include' } : { credentials: 'omit' }),
+        redirect: 'manual',
+        ...(controller ? { signal: controller.signal } : {}),
+      })
+      if (response?.type === 'opaqueredirect') {
+        await response.body?.cancel?.().catch(() => {})
+        controller?.abort()
+        return { ok: false, error: 'Blocked opaque redirect while fetching image.' }
+      }
+      const status = Number(response?.status)
+      if (!REDIRECT_STATUS_CODES.has(status)) {
+        break
+      }
+      const location = response.headers?.get?.('location')
+      await response.body?.cancel?.().catch(() => {})
+      if (!location) {
+        return { ok: false, error: `Could not download image (HTTP ${status}).` }
+      }
+      if (hop >= MAX_IMAGE_REDIRECT_HOPS) {
+        controller?.abort()
+        return { ok: false, error: 'Too many redirects while fetching image.' }
+      }
+      let nextUrl
+      try {
+        nextUrl = new URL(location, currentParsed.href).href
+      } catch {
+        controller?.abort()
+        return { ok: false, error: 'Invalid redirect URL while fetching image.' }
+      }
+      const hopCheck = validateImageFetchUrl(nextUrl, { restrictPrivateHosts })
+      if (!hopCheck.ok) {
+        controller?.abort()
+        return hopCheck
+      }
+      currentParsed = hopCheck.parsed
+    }
+
     if (restrictPrivateHosts && response?.url) {
       const finalCheck = validateImageFetchUrl(response.url, { restrictPrivateHosts: true })
       if (!finalCheck.ok) {

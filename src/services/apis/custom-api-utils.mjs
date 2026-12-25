@@ -63,15 +63,31 @@ function extractReasoningDetailsText(details) {
     .join('')
 }
 
-function extractReasoningText(source) {
+function extractReasoningObjectText(value) {
+  if (typeof value === 'string') return value
+  if (Array.isArray(value)) return extractReasoningDetailsText(value)
+  if (!value || typeof value !== 'object') return ''
+  if (typeof value.text === 'string') return value.text
+  if (typeof value.summary === 'string') return value.summary
+  if (typeof value.content === 'string') return value.content
+  return extractReasoningDetailsText(value.reasoning_details || value.summary)
+}
+
+function extractReasoningText(source, { allowDirectText = false } = {}) {
   if (!source || typeof source !== 'object') return ''
-  if (typeof source.reasoning_content === 'string') return source.reasoning_content
-  if (typeof source.reasoning === 'string') return source.reasoning
-  if (typeof source.thinking === 'string') return source.thinking
-  if (typeof source.thinking_content === 'string') return source.thinking_content
-  if (typeof source.text === 'string') return source.text
-  if (typeof source.summary === 'string') return source.summary
-  return extractReasoningDetailsText(source.reasoning_details)
+  for (const key of ['reasoning_content', 'reasoning', 'thinking', 'thinking_content']) {
+    if (source[key] != null) {
+      const extracted = extractReasoningObjectText(source[key])
+      if (extracted) return extracted
+    }
+  }
+  const details = extractReasoningDetailsText(source.reasoning_details)
+  if (details) return details
+  if (allowDirectText) {
+    if (typeof source.text === 'string') return source.text
+    if (typeof source.summary === 'string') return source.summary
+  }
+  return ''
 }
 
 export function extractCustomApiChunkText(data) {
@@ -81,7 +97,9 @@ export function extractCustomApiChunkText(data) {
 
   if (data.type === 'response.reasoning.delta') {
     const reasoning =
-      typeof data.delta === 'string' ? data.delta : extractReasoningText(data.delta)
+      typeof data.delta === 'string'
+        ? data.delta
+        : extractReasoningText(data.delta, { allowDirectText: true })
     return { recognized: true, hasContent: Boolean(reasoning), content: '', reasoning, replace: false }
   }
   if (data.type === 'response.output_text.delta') {

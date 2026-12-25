@@ -35,6 +35,10 @@ function hasErrorPayload(value) {
  */
 export async function generateAnswersWithAzureOpenaiApi(port, question, session) {
   const { controller, messageListener, disconnectListener } = setAbortController(port)
+  const cleanupPortListeners = () => {
+    port.onMessage.removeListener(messageListener)
+    port.onDisconnect.removeListener(disconnectListener)
+  }
   const config = await getUserConfig()
   const l1 = resolveL1Credentials(session, config)
   const provider = l1?.providerId ? findL1Provider(config, l1.providerId) : null
@@ -62,7 +66,7 @@ export async function generateAnswersWithAzureOpenaiApi(port, question, session)
 
   let answer = ''
   let finished = false
-  const finish = (outcome) => {
+  const finish = (outcome = 'completed') => {
     if (finished) return
     finished = true
     if (outcome === 'completed') pushRecord(session, question, answer)
@@ -98,6 +102,10 @@ export async function generateAnswersWithAzureOpenaiApi(port, question, session)
       onMessage(message) {
         console.debug('sse message', message)
         if (finished) return
+        if (message.trim() === '[DONE]') {
+          finish('completed')
+          return
+        }
         let data
         try {
           data = JSON.parse(message)
@@ -105,7 +113,10 @@ export async function generateAnswersWithAzureOpenaiApi(port, question, session)
           console.debug('json error', error)
           return
         }
-        if (data.error) throw new Error(data.error.message || 'Azure stream failed')
+        if (data.error) {
+          cleanupPortListeners()
+          throw new Error(data.error.message || 'Azure stream failed')
+        }
         // A `content: null` delta means "no text in this chunk" — appending it
         // would render the literal "null" in the answer.
         if (typeof data.choices?.[0]?.delta?.content === 'string') {
@@ -119,13 +130,11 @@ export async function generateAnswersWithAzureOpenaiApi(port, question, session)
       },
       async onStart() {},
       async onEnd(result = {}) {
+        cleanupPortListeners()
         if (!result.aborted && !finished) finish('incomplete')
-        port.onMessage.removeListener(messageListener)
-        port.onDisconnect.removeListener(disconnectListener)
       },
       async onError(resp) {
-        port.onMessage.removeListener(messageListener)
-        port.onDisconnect.removeListener(disconnectListener)
+        cleanupPortListeners()
         if (resp instanceof Error) throw resp
         const error = await resp.json().catch(() => ({}))
         throw new Error(

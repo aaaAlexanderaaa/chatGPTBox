@@ -348,6 +348,74 @@ describe('WP-8 component mount integration tests', () => {
     )
   })
 
+  it('blocks "Send original once" in InlineBubble whenever hasSecrets is true, while allowing it for non-secret PII warnings', async () => {
+    const warnCfg = {
+      modelName: 'openai/gpt-4o-mini',
+      fastEngineSelection: 'openai/gpt-4o-mini',
+      outboundRedactionMode: 'warn',
+      chatgptNativePasteBuiltins: { apiKeys: true, email: true },
+      chatgptNativePasteTerms: [],
+      chatgptNativePasteGlossary: [],
+      l1Providers: [
+        {
+          id: 'openai',
+          format: 'openai-compat',
+          baseUrl: 'https://api.openai.com/v1',
+          apiKey: 'sk-test-123456',
+          models: [{ id: 'gpt-4o-mini', enabled: true }],
+        },
+      ],
+    }
+    vi.spyOn(Browser.storage.local, 'get').mockResolvedValue(warnCfg)
+    const sendSpy = vi.spyOn(Browser.runtime, 'sendMessage').mockResolvedValue({ ok: true })
+
+    // 1. Secret detected (OpenAI-style API key) -> must NOT render "Send original once"
+    await act(async () => {
+      render(
+        <InlineBubble
+          title="Explain"
+          prompt="Debug token sk-proj-abcdefghijklmnopqrstuvwxyz123456"
+          instruction="Explain"
+          scope="selection"
+          intent="fast"
+          sourceUrl="https://example.com/doc"
+          initialConfig={warnCfg}
+          onClose={() => {}}
+        />,
+        root,
+      )
+    })
+    await act(tick)
+    await act(tick)
+
+    expect(sendSpy).not.toHaveBeenCalled()
+    expect(root.textContent).toContain('Send redacted')
+    expect(root.textContent).not.toContain('Send original once')
+
+    // 2. Non-secret PII only (email) -> "Send original once" remains available in warn mode
+    act(() => render(null, root))
+    await act(async () => {
+      render(
+        <InlineBubble
+          title="Explain"
+          prompt="Contact alice@example.com for details"
+          instruction="Explain"
+          scope="selection"
+          intent="fast"
+          sourceUrl="https://example.com/doc"
+          initialConfig={warnCfg}
+          onClose={() => {}}
+        />,
+        root,
+      )
+    })
+    await act(tick)
+    await act(tick)
+
+    expect(root.textContent).toContain('Send redacted')
+    expect(root.textContent).toContain('Send original once')
+  })
+
   it('routes ConversationCard initial question through beforeSend and clears inherited ChatGPT Web image pointers on follow-up', async () => {
     const prevStorageOnChanged = Browser.storage.local.onChanged
     Browser.storage.local.onChanged = { addListener: vi.fn(), removeListener: vi.fn() }
