@@ -13,6 +13,7 @@ IDs, and task instructions apply only to their original work.
 
 | Record                                                                 | State and remaining limit                                                                                                                                                                   |
 | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [v6 Personal Outpost overhaul](2026-12-25-v6-personal-outpost.md) | Completed: three-wave Chromium MV3 slimdown, runtime/L1/gateway hardening, property & token-parity guards, monolith splits, 3 orthogonal surfaces & Popup Health-Light Hub, Personal Sync Pack & 3 Side Panel exits, sandboxed PDF, prompt-injection boundary, and ChatGPT Web degradation telemetry |
 | [Browser assistant overhaul](2026-12-11-browser-assistant-overhaul.md) | Completed: mouse-first Command Bar, 100% Shadow DOM, all-site paste/outbound redaction, multimodal/PDF/picker/multi-tab capture, diff writing, page-aware Side Panel, dual-track routing |
 | [Gemini concurrency](2026-11-16-gemini-concurrency.md) | Completed: three independent write slots, isolated holds and same-conversation exclusion |
 | [Drafts shared settings](2026-11-15-drafts-shared-settings.md) | Completed: More settings, shared preferences and preserved credentials/recovery |

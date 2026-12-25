@@ -394,9 +394,18 @@ ChatGPT-Toolkit 的原生消息标签与绑定经验留给第二批参考，不�
 用户确认一次瀑布式落地全站浏览器助手能力升级（详见[交付记录](../plans/2026-12-11-browser-assistant-overhaul.md)）：
 
 - **鼠标优先入口，快捷键可选**：划词默认弹出 2–3 个场景按钮的轻量胶囊并带一键站点静音（可设为按住修饰键触发或关闭）；工具栏弹窗置顶一键入口（侧边栏、命令条、框选截图、点选区块、当前站点静音与粘贴脱敏、当前页历史记录）；右键菜单覆盖网页、选文、输入框和图片；命令条默认快捷键为 `Alt+K`，侧边栏为 `Alt+Shift+S`。
-- **三大统一工作面与 Shadow DOM 隔离**：通用浏览器助手浮层（划词胶囊、命令条、轻量流式气泡、助手窗口、浮窗、搜索卡片、跳转提示、点选区块与截图遮挡器）全部挂载在 Shadow DOM 内，不向宿主网页注入样式表，并隔离网页快捷键与输入法组合事件；ChatGPT 官网原生增强栏（`native-chatgpt-ui.js`）与跨站粘贴状态提示条（仅含非敏感状态/取消控件）仍按设计挂载于宿主 DOM。
+- **Shadow DOM 隔离边界**：通用浏览器助手浮层（划词胶囊、命令条、轻量流式气泡、助手窗口、跳转提示、点选区块与截图遮挡器）全部挂载在 Shadow DOM 内，不向宿主网页注入样式表，并隔离网页快捷键与输入法组合事件；ChatGPT 官网原生增强栏（`native-chatgpt-ui.js`）与跨站粘贴状态提示条（仅含非敏感状态/取消控件）按设计挂载于宿主 DOM。
 - **快响 / 深思考双轨与后台持续任务**：可分别为快响应（划词解释、翻译、改写）和深思考（整页速览、PDF 阅读、多标签综合、一键升级深度思考）指定引擎；气泡请求在扩展后台运行，关闭气泡不中断任务，并在侧边栏任务箱汇总与无缝接管。
-- **全站隐私保护与本地临时还原**：支持按站点扩展 MV3 粘贴脱敏（`claude.ai`、`gemini.google.com`、`perplexity.ai`、`chat.deepseek.com` 及自定义域名），并在命令条、气泡、悬浮对话窗、侧边栏与弹窗统一执行外发提示词脱敏（提醒 / 自动脱敏 / 敏感时改用本地 Ollama）。侧边栏提供仅存内存的非密钥占位符本地还原显示开关，切会话或关闭即销毁，绝不落盘。
+- **全站隐私保护与本地临时还原**：支持按站点扩展 MV3 粘贴脱敏（`claude.ai`、`gemini.google.com`、`perplexity.ai`、`chat.deepseek.com` 及自定义域名），并在命令条、气泡、浏览器助手与侧边栏统一执行外发提示词脱敏（提醒 / 自动脱敏 / 敏感时改用本地 Ollama）。侧边栏提供仅存内存的非密钥占位符本地还原显示开关，切会话或关闭即销毁，绝不落盘。
 - **结构化上下文、多模态与离线 PDF**：正文提取使用 Readability + Turndown 转 Markdown 并保留原文锚点；支持点选区块、框选截图与涂黑遮挡、图片右键/粘贴/选择（最多 4 张）、Chrome 侧边栏手动勾选 2–5 个标签页汇总，以及内置隔离的离线 `pdfjs-dist` + 中日韩字库解析。
 - **词/字级 Diff 改写与可选草稿保护**：输入框改写与空白起草提供词/汉字级高亮 Diff 与纯文本切换及实时流式预览；网页长输入草稿保护默认关闭，开启后仅存扩展本地存储（7 天过期，排除密码、支付框、受保护 AI 站点与常见密钥）。
 - **流式 Markdown 与错误恢复**：长回答按块增量渲染、默认折叠不截断的思考块带计时、表格一键复制 CSV/Markdown、智能自动滚动与回到底部悬浮条，以及不自动重放未确认写请求的内联错误恢复卡片。
+
+### v6 三工作面收口、个人同步包与安全隔离（2026-12-25）
+
+在三波 v6 Personal Outpost 重构中（详见[执行记录](../plans/2026-12-25-v6-personal-outpost.md)），浏览器助手进一步收敛为个人优先的 Chromium MV3 架构：
+
+- **三正交工作面收口**：正式退役旧版悬浮对话窗（`FloatingToolbar` / `DecisionCard`）、17 个搜索引擎注入卡片（`site-adapters`）、弹窗聊天页签（`ChatPanel`）与独立对话窗命令，收敛为：（1）页内 3 秒微层（`content-script.js <= 80 KiB`，`popover="manual"` 顶层 Shadow DOM 挂载，区域截图与图片动作走 `InlineBubble` 并一键接力侧边栏）；（2）Chrome 侧边栏（`IndependentPanel.html`）作为唯一深度工作台；（3）工具栏弹窗（`popup.html?popup=true`）作为单屏 3 秒控制与环境健康灯中枢（Bridge / Drafts、快/深引擎、隐私防护三枚可点击健康灯，无内嵌聊天页签）。
+- **单源预置目录与物理上下文推断**：由纯数据模块 [preset-metadata.mjs](../../src/browser-assistant/preset-metadata.mjs) 统一向壳层与功能库提供预置定义、三语标签与物理上下文推断（输入框→改写/快轨，选文→问答/快轨，整页→问答/深轨），覆盖选项默认折叠按需展开。
+- **上游 Personal Sync Pack 与下游 3 个零积灰出口**：通过 `npm run pack:personal`（`scripts/build-personal-sync-pack.mjs` / `src/config/personal-sync-pack.mjs`）在 `数据、历史与诊断` 中幂等导入导出无密钥个人技能与脱敏规则包；Chrome 侧边栏通过 **Export / Send**（`src/browser-assistant/personal-exits.mjs`）提供 Research Context Packet、Drafts Reading Card（含超长剪贴板回退与可选 `outboundWebhookUrl`）以及 Source Candidate Capture（规范链接 TOML/JSON 与可选 `sourceInboxWebhookUrl`）。
+- **MV3 沙盒 PDF、提示词注入边界与静默降级可观测**：离线 PDF 解析迁入独立 `null` 源 MV3 沙盒页（`PdfSandbox.html`，`src/pages/PdfSandbox/sandbox-entry.mjs`）；网页、PDF 与多标签内容统一经 `src/services/untrusted-context.mjs` 封装为 `<untrusted_web_context>` 数据块并转义闭合标签；ChatGPT Web 借助 `src/services/clients/chatgpt-web/degradation-telemetry.mjs` 记录 Sentinel PoW 难度与静默模型替换，并在弹窗 `Engines` 健康灯与 `ChatGPT Web` 设置页提供非阻塞告警。
