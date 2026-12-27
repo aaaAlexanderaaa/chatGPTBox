@@ -223,6 +223,8 @@ configuration exports and diagnostic captures private when they contain credenti
 
 ### Unreleased
 
+### v6.0.0
+
 - Converged onto the v6 Personal Outpost Chromium MV3 architecture across three orthogonal surfaces (in-page `<= 80 KiB` `popover="manual"` Shadow DOM micro-layer with single-source presets, Chrome Side Panel as sole deep workspace, and single-screen Toolbar Popup Control & Ambient Health-Light Hub), retiring legacy floating chat windows, Popup chat tabs, 17 search-engine injection cards, Firefox MV2, DeepSeek Harness, Grok Web, and 10 non-core UI locales.
 - Hardened L1 reasoning APIs, background assistant tasks (fail-closed sender checks, 20s MV3 keepalive, incomplete-stream contract), streaming byte limits and SSRF checks, all-site paste redaction sync, and local gateway WebSocket/413/ledger durability; added deterministic property and Direction A token-parity guards plus modular splits of Privacy, ApiServer, and ConversationCard.
 - Added the secret-free Personal Sync Pack (`npm run pack:personal`), three zero-dust Side Panel downstream exits (Research Context Packet, Drafts Reading Card / optional webhook, Source Candidate Capture / optional inbox webhook), MV3 sandboxed offline PDF parsing (`PdfSandbox.html`), indirect prompt injection data-boundary framing (`<untrusted_web_context>`), and ChatGPT Web PoW friction / silent model-downgrade observability.

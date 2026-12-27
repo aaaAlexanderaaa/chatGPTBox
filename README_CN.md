@@ -217,6 +217,8 @@ ChatGPTBox 运行在浏览器中，也可配合本地网关和 MCP 进程使用�
 
 ### 尚未发布
 
+### v6.0.0
+
 - 收敛至 v6 个人前哨 Chromium MV3 架构与三正交工作面（页内 `<= 80 KiB` `popover="manual"` Shadow DOM 微层与单源预置目录、Chrome 侧边栏唯一深度工作台、一屏工具栏弹窗控制与环境健康灯中枢），退役旧悬浮对话窗、弹窗聊天页签、17 个搜索引擎注入卡片、Firefox MV2、DeepSeek Harness、Grok Web 与 10 种非核心语言包。
 - 加固 L1 现代推理模型 API、后台助手任务服务（严格发送方校验、20 秒 MV3 保活、不完整流契约）、流式字节上限与 SSRF 校验、全站粘贴脱敏同步及本地网关 WebSocket / 413 / 账本淘汰可靠性；新增确定性属性守卫与 Direction A Token 一致性检查，并按职责拆分 Privacy、ApiServer 与 ConversationCard 模块。
 - 新增无密钥 Personal Sync Pack（`npm run pack:personal`）、侧边栏 3 个零积灰出口（Research Context Packet、Drafts Reading Card / 可选 Webhook、Source Candidate Capture / 可选 Inbox Webhook）、MV3 沙盒隔离离线 PDF 解析（`PdfSandbox.html`）、间接提示词注入数据边界（`<untrusted_web_context>`）以及 ChatGPT Web PoW 摩擦与静默模型降级可观测告警。
