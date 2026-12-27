@@ -7,6 +7,7 @@ import {
   isPdfDocument,
 } from './markdown-extract.mjs'
 export { selectedInputText, captureInput, captureContext } from './input-context.mjs'
+export { inferPhysicalContext } from './preset-metadata.mjs'
 export { extractStructuredPageMarkdown, htmlElementToMarkdown, isPdfDocument }
 
 const EXCLUDED = `script, style, noscript, nav, header, footer, aside, button, input, textarea, select, ${EDITABLE_SELECTOR}, [hidden], [aria-hidden="true"], [data-chatgptbox-assistant], [class*="chatgptbox-"], #chatgptbox-container`

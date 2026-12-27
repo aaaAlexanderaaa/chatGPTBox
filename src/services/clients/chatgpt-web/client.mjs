@@ -1,7 +1,6 @@
 // ChatGPT Web conversation client (SSE / stream-handoff / resume / poll orchestration).
 
 import { fetchSSE } from '../../../utils/fetch-sse.mjs'
-import { isEmpty } from 'lodash-es'
 import {
   DEFAULT_CHATGPT_WEB_CONVERSATION_POLL_INTERVAL_SECONDS,
   DEFAULT_CHATGPT_WEB_CONVERSATION_POLL_TIMEOUT_SECONDS,
@@ -11,6 +10,10 @@ import { pushRecord, setAbortController } from '../../apis/shared.mjs'
 import { v4 as uuidv4 } from 'uuid'
 import { t } from 'i18next'
 import { createChatgptWebResponseDiagnostics } from './response-diagnostics.mjs'
+import {
+  evaluateChatgptWebHealth,
+  recordChatgptWebHealthTelemetry,
+} from './degradation-telemetry.mjs'
 import { getChatgptWebPageIntegrity, buildChatgptWebPageHeaders } from './page-integrity.mjs'
 import { createChatgptWebPageTransport } from './page-transport.mjs'
 import { requireChatgptProject } from './image-upload.mjs'
@@ -748,7 +751,9 @@ async function runChatgptWebRequest(port, question, session, accessToken, dispat
           }
           const error = await resp.json().catch(() => ({}))
           const failure = new Error(
-            !isEmpty(error) ? JSON.stringify(error) : `${resp.status} ${resp.statusText}`,
+            error && (typeof error !== 'object' || Object.keys(error).length > 0)
+              ? JSON.stringify(error)
+              : `${resp.status} ${resp.statusText}`,
           )
           failure.status = resp.status
           if (resp.status === 401) {
@@ -867,6 +872,14 @@ async function runChatgptWebRequest(port, question, session, accessToken, dispat
 
   function finishMessage() {
     session.chatgptWebResponseDiagnostics = responseDiagnostics.snapshot()
+    const integrityTelemetry =
+      pageTransport?.getLastIntegrityTelemetry?.() || pageContext?.integrityTelemetry || null
+    session.chatgptWebHealth = evaluateChatgptWebHealth({
+      requestedModel: usedModel,
+      responseDiagnostics: session.chatgptWebResponseDiagnostics,
+      integrityTelemetry,
+    })
+    void recordChatgptWebHealthTelemetry(session.chatgptWebHealth)
     if (state.answerRendering) session.chatgptWebRendering = state.answerRendering
     else delete session.chatgptWebRendering
     void appendChatgptWebDebugLog(config, 'completed', {
@@ -879,6 +892,7 @@ async function runChatgptWebRequest(port, question, session, accessToken, dispat
       parentMessageId: session.parentMessageId || null,
       answerLength: state.answer.length,
       responseDiagnostics: session.chatgptWebResponseDiagnostics,
+      health: session.chatgptWebHealth,
     })
     pushRecord(session, question, state.answer)
     console.debug('conversation history', { content: session.conversationRecords })

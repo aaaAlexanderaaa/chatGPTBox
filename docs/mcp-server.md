@@ -4,7 +4,7 @@ status: current
 authority: normative
 implementation: implemented
 verification_status: partial
-last_reconciled: 2026-12-15
+last_reconciled: 2026-12-25
 ---
 
 # ChatGPTBox MCP Server
@@ -37,7 +37,7 @@ storage. Gateway port defaults to 18080 (`--gateway-port` or
 `CHATGPT_GATEWAY_PORT`); MCP port defaults to 18081 (`--port` or
 `CHATGPT_MCP_PORT`). In `Settings → Local API & MCP → External engine access`, the engine must be enabled
 and `Allow external API access` must be turned on. That single per-engine toggle
-applies to API, MCP, and Drafts, including Grok and Gemini when enabled.
+applies to API, MCP, and Drafts across active web engines (ChatGPT Web and Gemini Web; Grok Web and DeepSeek Harness were retired to git history).
 
 To accept MCP clients on other devices, explicitly bind the MCP server to all IPv4 interfaces. For an API gateway already running on port 18081, start the MCP server on a different port:
 
@@ -74,8 +74,8 @@ browser bridge is ready; service status and engine readiness are separate.
 All four MCP tools return Markdown by default: the gateway projects `safe-html`
 and GenUI answers to Markdown unless a caller explicitly opts into `safe-html`,
 and the MCP server applies the same conversion as a safeguard so `content` and
-`structuredContent` remain Markdown (`format: "markdown"`) across ChatGPT Web,
-Grok Web, and Gemini Web.
+`structuredContent` remain Markdown (`format: "markdown"`) across ChatGPT Web
+and Gemini Web.
 
 A cancelled or timed-out wait can leave the original engine running. Continue
 by reading the known `run_id`, not by sending the question again. A completed run
@@ -170,7 +170,7 @@ The MCP server sends one `POST /engines/:id/runs` with an idempotency key and
 receives a local run receipt. It waits on `GET /runs/:id`, every 10 seconds by
 default. Ordinary polls never read the provider. When the run is recoverable,
 exact readonly recovery is bounded to once per minute and shared by the
-background owner. ChatGPT and Gemini support it; Grok reports it as unadapted.
+background owner. Both ChatGPT Web and Gemini Web support exact readonly recovery.
 Missing local output, bridge reconnects, and lost acknowledgements never
 trigger another generation request.
 Idempotency keys belong to the configured gateway's ledger. Changing the gateway

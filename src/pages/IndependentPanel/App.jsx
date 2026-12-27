@@ -10,7 +10,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import '../../styles/globals.css'
 import './styles-new.css'
 import { useConfig } from '../../hooks/use-config.mjs'
-import { isUsingDshEngine } from '../../config/engine-selection.mjs'
 import { setUserConfig } from '../../config/storage.mjs'
 import { useTranslation } from 'react-i18next'
 import ConfirmButton from '../../components/ConfirmButton'
@@ -40,6 +39,10 @@ import { PageContextBar } from './PageContextBar.jsx'
 import { evaluateOutboundRedaction } from '../../services/outbound-redaction.mjs'
 import { createEphemeralRestoreMap } from '../../redaction/ephemeral-restore.mjs'
 import { extractPdfFromBytes } from '../../services/pdf-reader.mjs'
+import {
+  formatQuestionWithUntrustedContext,
+  stripUntrustedContextForDisplay,
+} from '../../services/untrusted-context.mjs'
 import { getSelectionString } from '../../config/engine-selection.mjs'
 import { copyTextWhenReady } from '../../utils/clipboard.mjs'
 import PropTypes from 'prop-types'
@@ -111,7 +114,7 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
     if (!nextId || nextId === currentSession?.sessionId) return true
     if (currentStop.current) {
       try {
-        if (!isUsingDshEngine(currentSession)) currentStop.current()
+        currentStop.current()
       } catch (e) {
         /* empty */
       }
@@ -359,7 +362,7 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
   const handleBeforeSend = async ({ question, attachments = [], session, isRetry = false }) => {
     const includeContext = !isRetry && Boolean(attachedContext?.markdown)
     const rawCombined = includeContext
-      ? `${question}\n\n---\nContext (${attachedContext.label}):\n${attachedContext.markdown}`
+      ? formatQuestionWithUntrustedContext(question, attachedContext)
       : question
     const engineSelection = getSelectionString(session)
     const sourceUrl = (includeContext ? attachedContext?.sourceUrl : '') || activeTab?.url || ''
@@ -399,7 +402,7 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
     } else if (check.action === 'redacted') {
       finalQuestion = check.redactedText
       displayQuestion = includeContext
-        ? check.redactedText.split('\n\n---\nContext (')[0]
+        ? stripUntrustedContextForDisplay(check.redactedText, question)
         : check.redactedText
       outboundConversationRecords = check.redactedConversationRecords || null
       recordReversible(check.reversibleEntries)
@@ -416,7 +419,7 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
       if (choice === 'redacted' && (check.redactedText || check.redactedConversationRecords)) {
         finalQuestion = check.redactedText ?? rawCombined
         displayQuestion = includeContext
-          ? finalQuestion.split('\n\n---\nContext (')[0]
+          ? stripUntrustedContextForDisplay(finalQuestion, question)
           : finalQuestion
         outboundConversationRecords = check.redactedConversationRecords || null
         recordReversible(check.reversibleEntries)
@@ -522,7 +525,7 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
       {isNarrow && !collapsed && (
         <button
           type="button"
-          aria-label="Close sidebar"
+          aria-label={t('Close sidebar')}
           className="fixed inset-0 z-40 bg-black/40"
           onClick={() => setCollapsed(true)}
         />
@@ -578,7 +581,7 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
               <button
                 type="button"
                 onClick={() => setSessionSearch('')}
-                aria-label="Clear search"
+                aria-label={t('Clear search')}
                 className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
               >
                 <X className="w-4 h-4" />
@@ -740,6 +743,8 @@ function App({ embedded = false, showSettingsButton = true, onOpenSettings } = {
             activeTab={activeTab}
             panelWindowId={panelWindowId}
             attachedContext={attachedContext}
+            session={currentSession}
+            config={config}
             onAttachContext={(ctx) => {
               setPdfDropHint('')
               setAttachedContext(ctx)

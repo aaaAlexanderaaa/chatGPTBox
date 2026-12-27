@@ -1,7 +1,5 @@
-import { defaults } from 'lodash-es'
 import Browser from 'webextension-polyfill'
 import { isChatgptAccessTokenExpired } from '../utils/chatgpt-auth-token.mjs'
-import { isMobile } from '../utils/is-mobile.mjs'
 import { defaultExtractor } from './extractors.mjs'
 import { clampNumericConfig } from './numeric-config.mjs'
 import {
@@ -18,21 +16,17 @@ import {
   DEFAULT_CHATGPT_WEB_HISTORY_HYDRATE_RETRY_COUNT,
   DEFAULT_CHATGPT_WEB_HISTORY_SYNC_INTERVAL_HOURS,
   DEFAULT_CHATGPT_WEB_HISTORY_SYNC_RPM,
-  DEFAULT_FLOATING_WINDOW_HEIGHT,
-  DEFAULT_FLOATING_WINDOW_WIDTH,
   DEFAULT_MAX_CONVERSATION_CONTEXT_LENGTH,
   DEFAULT_MAX_RESPONSE_TOKEN_LENGTH,
   DEFAULT_PAGE_CONTEXT_MAX_CHARS,
 } from './limits.mjs'
 import {
   ACTIVATION_ONLY_KEYS,
-  BUILTIN_SITE_KEYS,
   LEGACY_CREDENTIAL_KEYS,
   RUNTIME_STATE_KEYS,
 } from './schema.mjs'
 import { isChatgptWebThinkingEffort } from '../services/clients/chatgpt-web/thinking.mjs'
 import { migrateArrayField, normalizeStoredModelSelection } from './migrations.mjs'
-import { getModuleConfigDefaults } from '../modules/index.mjs'
 import {
   PROVIDER_SCHEMA_VERSION,
   coerceStoredEngineSelection,
@@ -106,18 +100,12 @@ export const defaultConfig = {
   sitePreferences: {},
   inputDraftGuardEnabled: false,
   functionUsageByDomain: {},
-  insertAtTop: isMobile(),
-  alwaysFloatingSidebar: false,
   allowEscToCloseAll: false,
   lockWhenAnswer: true,
   answerScrollMargin: DEFAULT_ANSWER_SCROLL_MARGIN,
   autoRegenAfterSwitchModel: false,
-  selectionToolsNextToInputBox: false,
-  alwaysPinWindow: false,
   focusAfterAnswer: true,
   sendMessageShortcut: 'enter',
-  floatingWindowWidth: DEFAULT_FLOATING_WINDOW_WIDTH,
-  floatingWindowHeight: DEFAULT_FLOATING_WINDOW_HEIGHT,
   pageContextMaxChars: DEFAULT_PAGE_CONTEXT_MAX_CHARS,
 
   azureApiKey: '',
@@ -168,35 +156,29 @@ export const defaultConfig = {
   disableWebModeHistory: true,
   debugChatgptWebRequests: false,
   protocolProbeEnabled: true,
+  outboundWebhookUrl: '',
+  sourceInboxWebhookUrl: '',
   hideContextMenu: false,
   cropText: true,
   siteRegex: 'match nothing',
   useSiteRegexOnly: false,
-  inputQuery: '',
-  appendQuery: '',
-  prependQuery: '',
   providerSchemaVersion: PROVIDER_SCHEMA_VERSION,
   l1Providers: createDefaultL1Providers(),
   geminiWebReady: false,
   geminiWebAccountModels: [],
   geminiWebThinkingLevel: '',
   chatgptWebEnabledModels: [CHATGPT_WEB_DEFAULT_MODEL_SLUG],
-  grokWebEnabledModels: [],
   showLegacyProviderNotice: false,
   // Account-available ChatGPT Web slugs (D-15): written by the background
   // whenever the model catalog refreshes; empty = unknown, pickers filter
   // nothing.
   chatgptWebAccountModels: [],
-  grokWebSignedIn: false,
-  grokWebAccountTier: '',
-  grokWebAccountModels: [],
   // Per-site engine assignment (D-14): site key -> { modelName, apiMode }.
   // An absent/empty entry means "follow the global default engine".
   siteEngineOverrides: {},
 
   // others
 
-  alwaysCreateNewConversationWindow: false,
   independentPanelSidebarCollapsed: false,
   customApiModes: [
     {
@@ -221,7 +203,6 @@ export const defaultConfig = {
     },
   ],
   customContentExtractors: [{ ...defaultExtractor }],
-  activeSiteAdapters: [...BUILTIN_SITE_KEYS],
   accessToken: '',
   tokenSavedOn: 0,
   notificationJumpBackTabId: 0,
@@ -246,11 +227,28 @@ export const defaultConfig = {
     'code',
     'ask',
   ],
-  siteAdapters: [...BUILTIN_SITE_KEYS],
+}
 
-  // Optional engine modules contribute their config keys through the module
-  // seam (D-10: the settings skeleton ships first, domains migrate in).
-  ...getModuleConfigDefaults(),
+function sanitizeStoredHttpUrl(value) {
+  if (typeof value !== 'string') return ''
+  const trimmed = value.trim()
+  if (!trimmed) return ''
+  try {
+    const parsed = new URL(trimmed)
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname
+      ? parsed.toString()
+      : ''
+  } catch {
+    return ''
+  }
+}
+
+function applyDefaults(target, source) {
+  const result = { ...target }
+  for (const [key, value] of Object.entries(source)) {
+    if (result[key] === undefined) result[key] = value
+  }
+  return result
 }
 
 const CONFIG_STORAGE_KEYS = [...Object.keys(defaultConfig), 'customScriptMigrationDone']
@@ -323,7 +321,7 @@ export async function getUserConfig() {
     if (options.customChatGptWebApiUrl === 'https://chat.openai.com')
       options.customChatGptWebApiUrl = 'https://chatgpt.com'
     const storedProviderSchemaVersion = options.providerSchemaVersion
-    const config = defaults(options, defaultConfig)
+    const config = applyDefaults(options, defaultConfig)
     Object.assign(config, nativeChatgptConfig(config))
     const migrationPatch = {}
 
@@ -337,18 +335,14 @@ export async function getUserConfig() {
       config.providerSchemaVersion = PROVIDER_SCHEMA_VERSION
       config.l1Providers = createDefaultL1Providers()
       config.chatgptWebEnabled = true
-      config.grokWebEnabled = false
       config.chatgptWebEnabledModels = [CHATGPT_WEB_DEFAULT_MODEL_SLUG]
-      config.grokWebEnabledModels = []
       config.apiMode = null
       config.siteEngineOverrides = sanitizeSiteEngineOverrides(config.siteEngineOverrides, config)
       Object.assign(migrationPatch, {
         providerSchemaVersion: PROVIDER_SCHEMA_VERSION,
         l1Providers: config.l1Providers,
         chatgptWebEnabled: true,
-        grokWebEnabled: false,
         chatgptWebEnabledModels: config.chatgptWebEnabledModels,
-        grokWebEnabledModels: [],
         apiMode: null,
         siteEngineOverrides: config.siteEngineOverrides,
       })
@@ -367,12 +361,8 @@ export async function getUserConfig() {
       config.siteEngineOverrides = sanitizedSiteOverrides
     }
     config.chatgptWebEnabled = config.chatgptWebEnabled !== false
-    config.grokWebEnabled = config.grokWebEnabled === true
     if (!Array.isArray(config.chatgptWebEnabledModels)) {
       config.chatgptWebEnabledModels = [CHATGPT_WEB_DEFAULT_MODEL_SLUG]
-    }
-    if (!Array.isArray(config.grokWebEnabledModels)) {
-      config.grokWebEnabledModels = []
     }
 
     // Guard against invalid numeric values (e.g. NaN) persisted by user input/imports.
@@ -388,7 +378,8 @@ export async function getUserConfig() {
     // Only treat an explicit boolean `true` as enabled.
     config.debugChatgptWebRequests = config.debugChatgptWebRequests === true
     config.protocolProbeEnabled = config.protocolProbeEnabled !== false
-    config.dshModuleEnabled = config.dshModuleEnabled === true
+    config.outboundWebhookUrl = sanitizeStoredHttpUrl(config.outboundWebhookUrl)
+    config.sourceInboxWebhookUrl = sanitizeStoredHttpUrl(config.sourceInboxWebhookUrl)
     config.apiServerEnabled = config.apiServerEnabled === true
     config.apiServerKeepHistory = config.apiServerKeepHistory === true
     if (!['enter', 'mod+enter'].includes(config.sendMessageShortcut)) {
@@ -405,7 +396,7 @@ export async function getUserConfig() {
       typeof config.deepEngineSelection === 'string' ? config.deepEngineSelection.trim() : ''
     config.mutedSites = normalizeDomainList(config.mutedSites)
     config.sitePreferences = normalizeSitePreferences(config.sitePreferences)
-    config.inputDraftGuardEnabled = config.inputDraftGuardEnabled !== false
+    config.inputDraftGuardEnabled = config.inputDraftGuardEnabled === true
     if (
       !config.functionUsageByDomain ||
       typeof config.functionUsageByDomain !== 'object' ||
@@ -544,25 +535,6 @@ export async function getUserConfig() {
       config.apiMode = null
       migrationPatch.modelName = coercedSelection
       migrationPatch.apiMode = null
-    }
-
-    const storedSiteAdapters = Array.isArray(options.siteAdapters)
-      ? options.siteAdapters
-      : config.siteAdapters
-    const newSiteAdapters = defaultConfig.siteAdapters.filter(
-      (key) => !storedSiteAdapters.includes(key),
-    )
-    if (newSiteAdapters.length > 0) {
-      config.siteAdapters = [...storedSiteAdapters, ...newSiteAdapters]
-      const storedActive = Array.isArray(options.activeSiteAdapters)
-        ? options.activeSiteAdapters
-        : config.activeSiteAdapters
-      const newActive = defaultConfig.activeSiteAdapters.filter((key) =>
-        newSiteAdapters.includes(key),
-      )
-      config.activeSiteAdapters = Array.from(new Set([...storedActive, ...newActive]))
-      migrationPatch.siteAdapters = config.siteAdapters
-      migrationPatch.activeSiteAdapters = config.activeSiteAdapters
     }
 
     if (Object.keys(migrationPatch).length > 0) {

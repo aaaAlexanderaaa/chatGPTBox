@@ -1,21 +1,15 @@
 import PropTypes from 'prop-types'
 import Browser from 'webextension-polyfill'
 import FileSaver from 'file-saver'
-import { render } from 'preact'
 import { X, Pin, ExternalLink, PanelRight, Archive, ArrowDown, Download } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { createElementAtPosition } from '../../utils'
-import { attachContentShadowMount } from '../../content-script/shadow-mount.mjs'
-import { resolveEffectiveTheme } from '../../content-script/shadow-host.mjs'
-import FloatingToolbar from '../FloatingToolbar'
 import DeleteButton from '../DeleteButton'
 import {
   isUsingChatgptWebEngine,
   isUsingGeminiWebEngine,
-  isUsingGrokWebEngine,
 } from '../../config/engine-selection.mjs'
-import { grokWebConversationUrl } from '../../config/grok-web.mjs'
 import { geminiWebConversationUrl } from '../../config/gemini-web.mjs'
+import { RuntimeMessage } from '../../protocol/messages.mjs'
 import { ModelPicker } from './ModelPicker.jsx'
 
 const logo = Browser.runtime.getURL('logo.png')
@@ -41,6 +35,15 @@ export function CardHeader({
   onJumpToBottom,
 }) {
   const { t } = useTranslation()
+
+  const handleOpenSidePanel = () => {
+    void Browser.runtime
+      .sendMessage({
+        type: RuntimeMessage.OpenSidePanel,
+        data: {},
+      })
+      .catch(() => {})
+  }
 
   return (
     <div
@@ -114,21 +117,6 @@ export function CardHeader({
               <ExternalLink size={16} />
             </a>
           )}
-        {!config.disableWebModeHistory &&
-          session &&
-          session.conversationId &&
-          isUsingGrokWebEngine(session) && (
-            <a
-              title={t('Continue on official website')}
-              href={grokWebConversationUrl(session.conversationId)}
-              target="_blank"
-              rel="nofollow noopener noreferrer"
-              className="gpt-util-icon"
-              style="color: inherit;"
-            >
-              <ExternalLink size={16} />
-            </a>
-          )}
         {isUsingGeminiWebEngine(session) && session.geminiWebTabId && (
           <a
             title={t('Inspect the existing Gemini result on its website')}
@@ -145,27 +133,9 @@ export function CardHeader({
           <button
             type="button"
             className="gpt-util-icon"
-            aria-label={t('Float the Window')}
-            title={t('Float the Window')}
-            onClick={() => {
-              const position = { x: window.innerWidth / 2 - 300, y: window.innerHeight / 2 - 200 }
-              const toolbarContainer = createElementAtPosition(position.x, position.y)
-              toolbarContainer.className = 'chatgptbox-toolbar-container-not-queryable'
-              const shadowMount = attachContentShadowMount(
-                toolbarContainer,
-                resolveEffectiveTheme(config, document),
-              )
-              render(
-                <FloatingToolbar
-                  session={session}
-                  selection=""
-                  container={toolbarContainer}
-                  closeable={true}
-                  triggered={true}
-                />,
-                shadowMount,
-              )
-            }}
+            aria-label={t('Open in Side Panel')}
+            title={t('Open in Side Panel')}
+            onClick={handleOpenSidePanel}
           >
             <PanelRight size={16} />
           </button>
@@ -235,4 +205,5 @@ CardHeader.propTypes = {
   onClearConversation: PropTypes.func.isRequired,
   onStoreToPanel: PropTypes.func.isRequired,
   onJumpToBottom: PropTypes.func.isRequired,
+  beforeSend: PropTypes.func,
 }

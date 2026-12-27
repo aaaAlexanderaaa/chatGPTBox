@@ -61,7 +61,7 @@ describe('getUserConfig migrations', () => {
       maxConversationContextLength: 64,
       l1Providers: expect.arrayContaining([expect.objectContaining({ id: 'tokendance' })]),
       chatgptWebEnabled: true,
-      grokWebEnabled: false,
+      inputDraftGuardEnabled: false,
       apiServerEnabled: false,
       apiServerPort: 18080,
       apiServerBridgeToken: '',
@@ -194,14 +194,21 @@ describe('getUserConfig migrations', () => {
     expect(config.apiServerPort).toBe(65535) // max port
   })
 
-  it('coerces non-boolean flags to strict booleans', async () => {
-    store.set('dshModuleEnabled', 1)
+  it('coerces non-boolean flags to strict booleans (including default-off inputDraftGuardEnabled)', async () => {
+    store.set('inputDraftGuardEnabled', 'true')
     store.set('apiServerEnabled', 'true')
     store.set('debugChatgptWebRequests', undefined)
     const config = await getUserConfig()
-    expect(config.dshModuleEnabled).toBe(false) // only explicit `true` counts
+    expect(config.inputDraftGuardEnabled).toBe(false) // strict opt-in: only explicit `true` counts
     expect(config.apiServerEnabled).toBe(false)
     expect(config.debugChatgptWebRequests).toBe(false)
+
+    expect(sanitizeImportedConfig({ inputDraftGuardEnabled: 'yes' }).inputDraftGuardEnabled).toBe(
+      false,
+    )
+    expect(sanitizeImportedConfig({ inputDraftGuardEnabled: true }).inputDraftGuardEnabled).toBe(
+      true,
+    )
   })
 
   it('rewrites the legacy chat.openai.com web url to chatgpt.com', async () => {
@@ -262,7 +269,6 @@ describe('getUserConfig migrations', () => {
     expect(EXCLUDED_TRANSFER_KEYS.has('engineExposure')).toBe(true)
     expect(EXCLUDED_TRANSFER_KEYS.has('chatgptAccountId')).toBe(true)
     expect(EXCLUDED_TRANSFER_KEYS.has('chatgptWebAccountModels')).toBe(true)
-    expect(EXCLUDED_TRANSFER_KEYS.has('grokWebAccountModels')).toBe(true)
 
     const sanitized = sanitizeImportedConfig({
       themeMode: 'dark',
@@ -349,6 +355,5 @@ describe('getUserConfig migrations', () => {
     expect(patch.apiServerApiToken).toBeUndefined()
     expect(patch.engineExposure).toBeUndefined()
     expect(patch.geminiWebReady).toBeUndefined()
-    expect(patch.grokWebSignedIn).toBeUndefined()
   })
 })

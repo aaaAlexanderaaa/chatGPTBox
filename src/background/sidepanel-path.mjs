@@ -1,10 +1,10 @@
-// Per-tab side-panel path. OpenSidePanel may put the dsh cockpit in the
-// panel; tabs.onUpdated must not snap every tab back to IndependentPanel.html.
+// Per-tab side-panel path. Whitelists IndependentPanel.html so sidePanel
+// requests can never be pointed outside the extension.
 
 export const DEFAULT_SIDE_PANEL_PATH = 'IndependentPanel.html'
 
-export function whitelistSidePanelPath(requestedPath) {
-  return requestedPath === 'dsh.html' ? 'dsh.html' : DEFAULT_SIDE_PANEL_PATH
+export function whitelistSidePanelPath() {
+  return DEFAULT_SIDE_PANEL_PATH
 }
 
 export function createSidePanelPathStore() {

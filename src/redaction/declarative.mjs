@@ -98,12 +98,27 @@ export function parseDeclarativeRedactionConfig(inputText) {
       }
     }
     if (parsed && typeof parsed === 'object') {
-      const rawGlossary = Array.isArray(parsed.glossary) ? parsed.glossary : []
-      const rawRegex = Array.isArray(parsed.regex)
-        ? parsed.regex
-        : Array.isArray(parsed.rules)
-        ? parsed.rules
-        : []
+      const allowedTopKeys = new Set(['glossary', 'regex', 'rules'])
+      const unknownKeys = Object.keys(parsed).filter((key) => !allowedTopKeys.has(key))
+      if (unknownKeys.length > 0) {
+        throw new Error(
+          `Invalid JSON configuration: unsupported top-level key(s): ${unknownKeys.join(', ')}. Use "glossary" and/or "regex".`,
+        )
+      }
+      if (parsed.glossary !== undefined && !Array.isArray(parsed.glossary)) {
+        throw new Error('Invalid JSON configuration: "glossary" must be an array.')
+      }
+      if (parsed.regex !== undefined && !Array.isArray(parsed.regex)) {
+        throw new Error('Invalid JSON configuration: "regex" must be an array.')
+      }
+      if (parsed.rules !== undefined && !Array.isArray(parsed.rules)) {
+        throw new Error('Invalid JSON configuration: "rules" must be an array.')
+      }
+      if (parsed.regex !== undefined && parsed.rules !== undefined) {
+        throw new Error('Invalid JSON configuration: specify either "regex" or "rules", not both.')
+      }
+      const rawGlossary = parsed.glossary ?? []
+      const rawRegex = parsed.regex ?? parsed.rules ?? []
       const mappedRegex = rawRegex.map((item) => {
         if (!item || typeof item !== 'object') return item
         return {
@@ -247,7 +262,8 @@ function needsStructuredGlossaryItem(item) {
       /^(?:#|-\s)/.test(item.term) ||
       /(?:=>|->|→|\t)/.test(item.term) ||
       /^['"]|['"]$/.test(item.term) ||
-      /^['"]|['"]$/.test(item.replacement),
+      /^['"]|['"]$/.test(item.replacement) ||
+      /^\s|\s$/.test(item.replacement),
   )
 }
 

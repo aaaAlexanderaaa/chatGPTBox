@@ -20,19 +20,16 @@ async function deleteOldDir() {
   await fs.rm(outdir, { recursive: true, force: true })
 }
 
-async function runWebpack(isWithoutKatex, minimal, callback) {
+async function runWebpack(callback) {
   const shared = [
     'preact',
     'webextension-polyfill',
-    'countries-list',
     'i18next',
     'react-i18next',
     './src/utils',
     './src/_locales/i18n-react',
     // Always share the UI kit so Markdown/KaTeX/highlight land in one JS+CSS
     // pair instead of being copied into every page that renders a chat.
-    // The without-katex pass still rewrites markdown.jsx via the replacement
-    // plugin below, so this entry stays valid for both builds.
     './src/components',
   ]
 
@@ -50,6 +47,10 @@ async function runWebpack(isWithoutKatex, minimal, callback) {
         import: './src/components/MarkdownRender/genui-charts-entry.mjs',
         chunkLoading: false,
       },
+      PdfSandbox: {
+        import: './src/pages/PdfSandbox/sandbox-entry.mjs',
+        chunkLoading: false,
+      },
       PasteReview: {
         import: './src/pages/PasteReview/index.jsx',
         dependOn: 'shared',
@@ -65,15 +66,11 @@ async function runWebpack(isWithoutKatex, minimal, callback) {
         import: './src/content-script/index.jsx',
         dependOn: 'shared',
       },
-      // Self-contained origin-scoped proxies (no dependOn: 'shared',
-      // chunkLoading: false) so chatgpt.com and grok.com neither double-load
-      // shared.js nor collide with content-script.js on self.webpackChunkchatgptbox.
+      // Self-contained origin-scoped proxy (no dependOn: 'shared',
+      // chunkLoading: false) so chatgpt.com neither double-loads shared.js
+      // nor collides with content-script.js on self.webpackChunkchatgptbox.
       'chatgpt-proxy': {
         import: './src/content-script/chatgpt-proxy-entry.mjs',
-        chunkLoading: false,
-      },
-      'grok-proxy': {
-        import: './src/content-script/grok-proxy-entry.mjs',
         chunkLoading: false,
       },
       background: {
@@ -96,16 +93,6 @@ async function runWebpack(isWithoutKatex, minimal, callback) {
         import: './src/pages/ApiServer/index.jsx',
         dependOn: 'shared',
       },
-      dsh: {
-        import: './src/modules/dsh/ui/index.jsx',
-        dependOn: 'shared',
-      },
-      // Self-contained on purpose (no dependOn, chunkLoading: false): it is
-      // injected as a lone file into harness-origin tabs by downlink-bridge.mjs.
-      'dsh-downlink': {
-        import: './src/modules/dsh/content/downlink.mjs',
-        chunkLoading: false,
-      },
       shared: shared,
     },
     output: {
@@ -127,14 +114,10 @@ async function runWebpack(isWithoutKatex, minimal, callback) {
       concatenateModules: !isAnalyzing,
     },
     plugins: [
-      minimal
-        ? new webpack.ProvidePlugin({
-            Buffer: ['buffer', 'Buffer'],
-          })
-        : new webpack.ProvidePlugin({
-            process: 'process/browser.js',
-            Buffer: ['buffer', 'Buffer'],
-          }),
+      new webpack.ProvidePlugin({
+        process: 'process/browser.js',
+        Buffer: ['buffer', 'Buffer'],
+      }),
       new ProgressBarPlugin({
         format: '  build [:bar] :percent (:elapsed seconds)',
         clear: false,
@@ -145,18 +128,6 @@ async function runWebpack(isWithoutKatex, minimal, callback) {
       new BundleAnalyzerPlugin({
         analyzerMode: isAnalyzing ? 'static' : 'disable',
       }),
-      ...(isWithoutKatex
-        ? [
-            new webpack.NormalModuleReplacementPlugin(/markdown\.jsx/, (result) => {
-              if (result.request) {
-                result.request = result.request.replace(
-                  'markdown.jsx',
-                  'markdown-without-katex.jsx',
-                )
-              }
-            }),
-          ]
-        : []),
     ],
     resolve: {
       extensions: ['.jsx', '.mjs', '.js'],
@@ -165,12 +136,8 @@ async function runWebpack(isWithoutKatex, minimal, callback) {
         // language set. Pinning the alias keeps a future lowlight major from
         // silently pulling highlight.js/lib/all into every chat surface.
         lowlight$: path.resolve(__dirname, 'node_modules/lowlight/lib/common.js'),
-        ...(minimal
-          ? { buffer: path.resolve(__dirname, 'node_modules/buffer') }
-          : {
-              util: path.resolve(__dirname, 'node_modules/util'),
-              buffer: path.resolve(__dirname, 'node_modules/buffer'),
-            }),
+        util: path.resolve(__dirname, 'node_modules/util'),
+        buffer: path.resolve(__dirname, 'node_modules/buffer'),
       },
     },
     module: {
@@ -251,10 +218,9 @@ async function runWebpack(isWithoutKatex, minimal, callback) {
           },
         },
         {
-          // Content-script CSS is injected into arbitrary pages. Relative
-          // `url()` font paths resolve against the page origin, and a single
-          // CSS file is reused for Chromium and Firefox, so chrome-extension://
-          // URLs cannot be baked in. Inline woff2 once (via shared.css).
+          // Content-script CSS is injected into arbitrary pages where relative
+          // `url()` font paths resolve against the page origin. Inline woff2
+          // once (via shared.css) and extract @font-face into katex-fonts.css.
           test: /\.woff2$/,
           type: 'asset/inline',
         },
@@ -295,14 +261,6 @@ const CJK_CMAP_PATTERN =
   /^(?:Adobe-(?:GB1|CNS1|Japan1|Korea1)|Uni(?:GB|CNS|JIS|KS)|GB|CNS|B5|ETen|HKscs|Identity)/
 
 async function copyStaticSupportAssets(targetDir) {
-  const lazyLocales = ['de', 'es', 'fr', 'in', 'it', 'ja', 'ko', 'pt', 'ru', 'tr']
-  await fs.ensureDir(`${targetDir}/locales`)
-  await Promise.all(
-    lazyLocales.map((lang) =>
-      fs.copy(`src/_locales/${lang}/main.json`, `${targetDir}/locales/${lang}.json`),
-    ),
-  )
-
   // Offline pdfjs-dist runtime + trimmed CJK cmaps (loaded lazily only on PDF tabs).
   const pdfTarget = `${targetDir}/pdfjs`
   const cmapTarget = `${pdfTarget}/cmaps`
@@ -333,9 +291,7 @@ async function copyFiles(entryPoints, targetDir) {
   await copyStaticSupportAssets(targetDir)
 }
 
-async function finishOutput(outputDirSuffix) {
-  // The without-katex pass may not emit shared.css (no KaTeX font stylesheet
-  // in that graph). Manifests and HTML always reference it, so keep a stub.
+async function finishOutput() {
   if (!(await fs.pathExists('build/shared.css'))) {
     await fs.writeFile('build/shared.css', '/* shared stylesheet placeholder */\n')
   }
@@ -355,12 +311,13 @@ async function finishOutput(outputDirSuffix) {
     { src: 'build/native-chatgpt-ui.js', dst: 'native-chatgpt-ui.js' },
     { src: 'build/native-chatgpt-ui.css', dst: 'native-chatgpt-ui.css' },
     { src: 'build/genui-charts.js', dst: 'genui-charts.js' },
+    { src: 'build/PdfSandbox.js', dst: 'PdfSandbox.js' },
+    { src: 'src/pages/PdfSandbox/index.html', dst: 'PdfSandbox.html' },
     { src: 'build/PasteReview.js', dst: 'PasteReview.js' },
     { src: 'build/PasteReview.css', dst: 'PasteReview.css' },
     { src: 'src/pages/PasteReview/index.html', dst: 'PasteReview.html' },
     { src: 'LICENSE', dst: 'LICENSE' },
     { src: 'src/logo.png', dst: 'logo.png' },
-    { src: 'src/rules.json', dst: 'rules.json' },
 
     { src: 'build/shared.js', dst: 'shared.js' },
     { src: 'build/shared.css', dst: 'shared.css' },
@@ -370,7 +327,6 @@ async function finishOutput(outputDirSuffix) {
     { src: 'build/content-script.js', dst: 'content-script.js' },
     { src: 'build/content-script-ui.js', dst: 'content-script-ui.js' },
     { src: 'build/chatgpt-proxy.js', dst: 'chatgpt-proxy.js' },
-    { src: 'build/grok-proxy.js', dst: 'grok-proxy.js' },
 
     { src: 'build/background.js', dst: 'background.js' },
 
@@ -389,31 +345,15 @@ async function finishOutput(outputDirSuffix) {
     { src: 'build/ApiServer.js', dst: 'ApiServer.js' },
     { src: 'build/ApiServer.css', dst: 'ApiServer.css' },
     { src: 'src/pages/ApiServer/index.html', dst: 'ApiServer.html' },
-
-    { src: 'build/dsh.js', dst: 'dsh.js' },
-    { src: 'build/dsh.css', dst: 'tokens.css' },
-    { src: 'src/modules/dsh/ui/index.html', dst: 'dsh.html' },
-
-    { src: 'build/dsh-downlink.js', dst: 'dsh-downlink.js' },
   ]
 
-  // chromium
-  const chromiumOutputDir = `./${outdir}/chromium${outputDirSuffix}`
+  // Chromium MV3
+  const chromiumOutputDir = `./${outdir}/chromium`
   await copyFiles(
     [...commonFiles, { src: 'src/manifest.json', dst: 'manifest.json' }],
     chromiumOutputDir,
   )
   if (isProduction && !isChromiumOnly) await zipFolder(chromiumOutputDir)
-
-  if (isChromiumOnly) return
-
-  // firefox
-  const firefoxOutputDir = `./${outdir}/firefox${outputDirSuffix}`
-  await copyFiles(
-    [...commonFiles, { src: 'src/manifest.v2.json', dst: 'manifest.json' }],
-    firefoxOutputDir,
-  )
-  if (isProduction) await zipFolder(firefoxOutputDir)
 }
 
 function generateWebpackCallback(finishOutputFunc) {
@@ -433,18 +373,7 @@ function generateWebpackCallback(finishOutputFunc) {
 
 async function build() {
   await deleteOldDir()
-  if (isProduction && !isAnalyzing && !isChromiumOnly) {
-    await runWebpack(
-      true,
-      true,
-      generateWebpackCallback(() => finishOutput('-without-katex-and-tiktoken')),
-    )
-  }
-  await runWebpack(
-    false,
-    false,
-    generateWebpackCallback(() => finishOutput('')),
-  )
+  await runWebpack(generateWebpackCallback(() => finishOutput()))
 }
 
 build().catch((error) => {

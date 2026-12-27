@@ -37,9 +37,14 @@ export function splitStreamingMarkdownBlocks(source) {
     const fenceMatch = FENCE_RE.exec(line)
     if (fenceMatch && !inThink) {
       const marker = fenceMatch[1]
+      const rest = line.slice(fenceMatch[0].length)
       if (!openFenceChar) {
-        openFenceChar = marker[0]
-        openFenceLen = marker.length
+        // CommonMark §4.5: backtick fence info strings cannot contain backticks
+        // (e.g. a single-line triple-backtick inline code span ```inline``` is not an opener).
+        if (marker[0] !== '`' || !rest.includes('`')) {
+          openFenceChar = marker[0]
+          openFenceLen = marker.length
+        }
       } else if (marker[0] === openFenceChar && marker.length >= openFenceLen && trimmed === marker) {
         openFenceChar = ''
         openFenceLen = 0

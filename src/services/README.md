@@ -35,7 +35,6 @@ client-side logic (auth, websocket lifecycle, request signing):
 | Client                    | Used by                     |
 |---------------------------|-----------------------------|
 | `clients/chatgpt-web/`    | `apis/chatgpt-web.mjs`      |
-| `clients/grok-web/`       | `apis/grok-web.mjs`         |
 | `clients/gemini-web/`     | `background/gemini-web-service.mjs` (and split `gemini-web-{journal,tabs,history,maintenance}.mjs`) |
 
 The rule of thumb: if it can be expressed as plain HTTP/SSE, put it in `apis/`.

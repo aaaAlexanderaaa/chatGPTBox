@@ -2,7 +2,7 @@
 doc_type: design-system
 status: current
 authority: normative
-last_reconciled: 2026-12-11
+last_reconciled: 2026-12-25
 ---
 
 # ChatGPTBox Design System (Direction A)
@@ -37,16 +37,26 @@ isolation to each surface's posture.
 
 ## 3. Surface Postures & Density Matrix
 
+ChatGPTBox converges onto three orthogonal interactive surfaces — the in-page
+3-second micro-layer, the Chrome Side Panel deep workspace, and the 1-screen
+Toolbar Popup hub — alongside Full Settings, the API Server Bridge console,
+and the offline Drafts reading view (floating chat windows, Popup chat tabs,
+and legacy search-engine injection cards are retired):
+
 | Posture | Surfaces | Density | Theme & Isolation |
 | --- | --- | --- | --- |
-| **Transient** | Toolbar Popup (with Quick Hub bar), Selection Micro-Capsule, Global Command Bar, Inline Streaming Bubble, Marginalia Popover, PasteReview | `Regular (1.0x)` | Extension theme (`light` default, zero-FOUC first paint in Popup); all page overlays run inside isolated Shadow DOM roots with Direction A tokens and keyboard/IME event fencing |
-| **Sovereign** | Full Settings (4 grouped sidebar sections → 8 core pages + dynamic enabled-engine sub-items, global search & `@modified` filter, `<760px` slide-over drawer), Independent Panel / Side Panel (`<760px` collapsed session drawer, page-context bar, task inbox, URL history), DeepSeek Harness | `Regular (1.0x)` | Daylight Cool Fog outer frame + white content cards; URL-synced navigation (`pushState` / `popstate`); responsive reflow (`@media` / `ResizeObserver`) |
-| **Embedded** | Browser Assistant, Floating Chat, Search Cards, Jump-Back Notice, ChatGPT Enhancement Dock | `Regular (1.0x)` | Browser Assistant, Floating Chat, Search Cards, and Jump-Back Notice run inside isolated Shadow DOM roots with explicit `px` sizing and `[data-theme]` on both host and mount; ChatGPT Enhancement Dock adapts to `chatgpt.com` light/dark theme |
-| **Daemonic / Ops** | API Server Bridge | `Compact (0.75x)` | Light structural cards + local dark terminal log pane; `Node / Bridge / Engine` health clearly separated |
+| **Transient (Surface 1 & Surface 3)** | Toolbar Popup 1-screen Control & Ambient Health-Light Hub ([PopupNew.jsx](../../src/popup/PopupNew.jsx), [QuickHubBar.jsx](../../src/popup/QuickHubBar.jsx), [HealthLightsStrip.jsx](../../src/popup/components/HealthLightsStrip.jsx), [QuickSettingsTab.jsx](../../src/popup/components/QuickSettingsTab.jsx); zero embedded chat tab: Header → 4 Primary Actions → Current Site Strip → 3 Ambient Health Lights → Compact Quick Controls), Selection Micro-Capsule, Global Command Bar, `InlineBubble`, Diff Rewrite Preview, Marginalia Popover, `PasteReview` | `Regular (1.0x)` | Extension theme (`light` default, zero-FOUC first paint in Popup); all in-page overlays run inside isolated Shadow DOM roots promoted via `popover="manual"` / `showPopover()` top-layer mounting (with active `<dialog>` awareness and fail-safe `z-index` fallback) and keyboard/IME event fencing |
+| **Sovereign (Surface 2 & Settings)** | Chrome Side Panel (`IndependentPanel.html`, sole deep-work surface: `<760px` collapsed session drawer, page-context bar, Export/Send 3-exit popover, task inbox, URL history) and Full Settings (`options.html`: 4 grouped sidebar sections → 8 core pages + dynamic enabled-engine sub-items, global search & `@modified` filter, `<760px` slide-over drawer) | `Regular (1.0x)` | Daylight Cool Fog outer frame + white content cards; URL-synced navigation (`pushState` / `popstate`); responsive reflow (`@media` / `ResizeObserver`) |
+| **Embedded** | Browser Assistant dialog, Jump-Back Notice, Element Picker, Region Capture overlay, ChatGPT Enhancement Dock | `Regular (1.0x)` | Generic overlays run inside isolated Shadow DOM roots with `popover="manual"` top-layer mounting, explicit `px` sizing, and `[data-theme]` on both host and mount; ChatGPT Enhancement Dock adapts to `chatgpt.com` light/dark theme |
+| **Daemonic / Ops** | API Server Bridge ([src/pages/ApiServer/](../../src/pages/ApiServer/), slimmed to Bridge status/settings/logs with a direct link to Options ChatGPT history) | `Compact (0.75x)` | Light structural cards + local dark terminal log pane; `Node / Bridge / Engine` health clearly separated |
 | **Deep Reading** | Drafts Offline HTML Preview | `Spacious (1.35x)` | Warm Sand (`#faf9f6`) sheet, `42rem` prose measure, local horizontal scroll for wide tables/diagrams |
 
 ## 4. Token Ownership & Cross-Boundary Build Rules
 
-- [src/styles/tokens.css](../../src/styles/tokens.css) is the single authoritative token source for all extension surfaces (`light` default, explicit `[data-theme='dark']`, and system-resolved `[data-theme='auto']`).
+- **Single-source Direction A token parity** (mechanically verified across light, dark, and `@media (prefers-color-scheme: dark)` `auto` modes by [tests/bundle-budget-and-tokens.test.mjs](../../tests/bundle-budget-and-tokens.test.mjs)):
+  - [src/styles/tokens.css](../../src/styles/tokens.css) is the authoritative token source for all extension pages (`light` default, `[data-theme='dark']`, and system-resolved `[data-theme='auto']`).
+  - [src/content-script/styles/tokens.css](../../src/content-script/styles/tokens.css) mirrors the full Direction A token palette after `all: initial` for Shadow DOM content-UI surfaces, including `:host([data-theme='auto'])` and `[data-chatgptbox-shadow-mount][data-theme='auto']`.
+  - `SHADOW_BASE_CSS` in [src/content-script/shadow-host.mjs](../../src/content-script/shadow-host.mjs) mirrors the 24 lightweight `--cb-*` tokens (light, dark, auto-dark) plus `:host([popover])` UA style resets for the zero-Preact shell overlays.
 - [src/styles/globals.css](../../src/styles/globals.css) imports `tokens.css` and owns Tailwind base/utilities for extension pages.
-- The static `<all_urls>` entry (`content-script.js`, `< 80 KiB`) is a lightweight zero-CSS trigger shell that renders the Shadow DOM Selection Micro-Capsule and Global Command Bar directly without loading heavy bundles. `shared.js` and `content-script-ui.js` load on demand when a result or rich surface activates, injecting zero stylesheets into host pages (`CONTENT_UI_CSS_FILES = []`) and keeping all UI styles inside Shadow DOM roots. Full builds expose `katex-fonts.css` (pre-inlined `data:font/woff2` `@font-face` rules only) for Shadow DOM math rendering, `locales/*.json` for lazy non-core languages, and `pdfjs/` for offline PDF parsing in Side Panel. Injected content scripts never bundle ECharts (`genui-charts.js`), ChatGPT proxy transport (`chatgpt-proxy.js`), or site-specific ChatGPT native enhancements (`native-chatgpt-ui.js`). The `-without-katex-and-tiktoken` archive omits KaTeX and Tiktoken assets.
+- **Top-layer Shadow DOM mounting**: `createShadowOverlay` in [src/content-script/shadow-host.mjs](../../src/content-script/shadow-host.mjs) checks `findActiveModalDialog` (`dialog:modal` with `dialog[open]` fallback) and promotes overlays via `popover="manual"` / `showPopover()`, stripping `popover` on throw so UA `[popover]:not(:popover-open)` never hides the overlay under `z-index` fallback.
+- **Bundle & sandbox boundaries**: The static `<all_urls>` entry (`content-script.js`, `<= 80 KiB`) renders the Selection Micro-Capsule, Global Command Bar (backed by single-source [preset-metadata.mjs](../../src/browser-assistant/preset-metadata.mjs)), and opt-in draft guard without loading heavy bundles. `shared.js` and `content-script-ui.js` load on demand with zero host stylesheets (`CONTENT_UI_CSS_FILES = []`). Chromium MV3 builds bundle inline `en`/`zh-hans`/`zh-hant` locales, expose `katex-fonts.css` (pre-inlined `data:font/woff2` `@font-face` rules only) for Shadow DOM math rendering, and isolate offline `pdfjs-dist` parsing inside the `null`-origin MV3 `PdfSandbox.html` page (`src/pages/PdfSandbox/index.html`, `src/pages/PdfSandbox/sandbox-entry.mjs`). Injected content scripts never bundle ECharts (`genui-charts.js`), ChatGPT proxy transport (`chatgpt-proxy.js`), or site-specific ChatGPT native enhancements (`native-chatgpt-ui.js`), and extension pages lazy-load `genui-charts.js` on demand.

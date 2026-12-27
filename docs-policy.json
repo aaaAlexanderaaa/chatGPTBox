@@ -31,5 +31,12 @@
     "docs/product/definition.md",
     "docs/product/contracts.md",
     "docs/product/browser-assistant.md"
+  ],
+  "governanceFiles": [
+    "AGENTS.md",
+    "docs/contracts/development.md",
+    "docs/contracts/documentation.md",
+    "docs-policy.json",
+    "scripts/check-docs.mjs"
   ]
 }

@@ -2,22 +2,22 @@ import { describe, expect, it, vi } from 'vitest'
 import { applyActionBadge, resolveActionBadge } from '../src/background/action-badge.mjs'
 
 describe('resolveActionBadge', () => {
-  it('lets a pending dsh approval win over a ChatGPT 429 lock', () => {
-    expect(resolveActionBadge({ dshWaiting: 2, rateLimited: true })).toEqual({
-      text: '2',
-      color: '#d97706',
-    })
-  })
-
-  it('shows 429 only when nothing is waiting', () => {
-    expect(resolveActionBadge({ dshWaiting: 0, rateLimited: true })).toEqual({
+  it('lets a ChatGPT 429 lock win over unread assistant task counts', () => {
+    expect(resolveActionBadge({ rateLimited: true, unreadTasks: 5 })).toEqual({
       text: '429',
       color: '#b91c1c',
     })
   })
 
+  it('shows unread assistant tasks when not rate-limited', () => {
+    expect(resolveActionBadge({ rateLimited: false, unreadTasks: 3 })).toEqual({
+      text: '3',
+      color: '#0071e3',
+    })
+  })
+
   it('clears the badge when neither signal is active', () => {
-    expect(resolveActionBadge({ dshWaiting: 0, rateLimited: false })).toEqual({
+    expect(resolveActionBadge({ rateLimited: false, unreadTasks: 0 })).toEqual({
       text: '',
       color: null,
     })

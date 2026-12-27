@@ -10,7 +10,20 @@ export const CHATGPT_WEB_DEBUG_LOG_KEY = 'chatgptWebDebugLog'
 export const MAX_RESPONSE_TOKEN_LENGTH_LIMIT = 384000
 export const MAX_CONVERSATION_CONTEXT_LENGTH_LIMIT = 200
 export const DEFAULT_MAX_RESPONSE_TOKEN_LENGTH = 384000
+// Values at or above the legacy 384000 default sentinel mean "use the provider's
+// own model output ceiling" so modern L1 APIs do not reject requests with HTTP 400.
+export const API_MAX_OUTPUT_TOKENS_UNBOUNDED_SENTINEL = DEFAULT_MAX_RESPONSE_TOKEN_LENGTH
+export const LEGACY_COMPLETIONS_DEFAULT_MAX_TOKENS = 4096
+export const DEFAULT_AZURE_OPENAI_API_VERSION = '2024-10-21'
 export const DEFAULT_MAX_CONVERSATION_CONTEXT_LENGTH = 64
+
+export function resolveApiMaxOutputTokens(value) {
+  const num = Number(value)
+  if (!Number.isFinite(num)) return undefined
+  const intVal = Math.floor(num)
+  if (intVal < 1 || intVal >= API_MAX_OUTPUT_TOKENS_UNBOUNDED_SENTINEL) return undefined
+  return intVal
+}
 export const DEFAULT_CHATGPT_WEB_CONVERSATION_POLL_TIMEOUT_SECONDS = 2700
 export const MIN_CHATGPT_WEB_CONVERSATION_POLL_TIMEOUT_SECONDS = 30
 export const MAX_CHATGPT_WEB_CONVERSATION_POLL_TIMEOUT_SECONDS = 7200
@@ -46,12 +59,6 @@ export const MAX_API_SERVER_PORT = 65535
 export const DEFAULT_ANSWER_SCROLL_MARGIN = 200
 export const MIN_ANSWER_SCROLL_MARGIN = 0
 export const MAX_ANSWER_SCROLL_MARGIN = 2000
-export const DEFAULT_FLOATING_WINDOW_WIDTH = 450
-export const MIN_FLOATING_WINDOW_WIDTH = 320
-export const MAX_FLOATING_WINDOW_WIDTH = 1200
-export const DEFAULT_FLOATING_WINDOW_HEIGHT = 600
-export const MIN_FLOATING_WINDOW_HEIGHT = 360
-export const MAX_FLOATING_WINDOW_HEIGHT = 1100
 export const DEFAULT_PAGE_CONTEXT_MAX_CHARS = 30000
 export const MIN_PAGE_CONTEXT_MAX_CHARS = 4000
 export const MAX_PAGE_CONTEXT_MAX_CHARS = 200000
@@ -69,16 +76,6 @@ export const CONFIG_LIMITS = Object.freeze({
     default: DEFAULT_ANSWER_SCROLL_MARGIN,
     min: MIN_ANSWER_SCROLL_MARGIN,
     max: MAX_ANSWER_SCROLL_MARGIN,
-  }),
-  floatingWindowWidth: Object.freeze({
-    default: DEFAULT_FLOATING_WINDOW_WIDTH,
-    min: MIN_FLOATING_WINDOW_WIDTH,
-    max: MAX_FLOATING_WINDOW_WIDTH,
-  }),
-  floatingWindowHeight: Object.freeze({
-    default: DEFAULT_FLOATING_WINDOW_HEIGHT,
-    min: MIN_FLOATING_WINDOW_HEIGHT,
-    max: MAX_FLOATING_WINDOW_HEIGHT,
   }),
   pageContextMaxChars: Object.freeze({
     default: DEFAULT_PAGE_CONTEXT_MAX_CHARS,

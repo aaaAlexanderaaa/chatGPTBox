@@ -6,11 +6,10 @@
 
 <div align="center">
 
-浏览器中的 AI 助手：选择工具、网站集成、浮动聊天界面和独立对话面板。
+个人优先、源码公开的 Chromium MV3 浏览器 AI 助手：页内 3 秒微层、Chrome 侧边栏深度工作台、一屏弹窗控制与健康灯中枢、本地隐私脱敏与本地 API / MCP 网关。
 
 [![license][license-image]][license-url]
 [![release][release-image]][release-url]
-[![verify][verify-image]][verify-url]
 
 [English](./README.md) &nbsp;&nbsp;|&nbsp;&nbsp; 中文
 
@@ -20,35 +19,25 @@
 
 ## 功能
 
-- 鼠标优先的全站浏览器助手：全 Shadow DOM 隔离的划词轻量胶囊（支持一键静音当前站）、工具栏弹窗中枢、完整右键菜单（网页/选文/输入框/图片）、全局命令条（`Alt+K`）以及页面感知 Chrome 侧边栏（`Alt+Shift+S`）。参见[使用说明](./docs/browser-assistant.md)。
-- 结构化上下文与多模态输入：Readability + Turndown Markdown 正文提取、DOM 点选区块、框选区域截图与涂黑遮挡、图片粘贴/上传（最多 4 张）、内置离线 PDF 解析（`pdfjs-dist` + 中日韩字库），以及侧边栏手动勾选 2–5 个多标签汇总。
-- 原地阅读与写作增强：词/汉字级 Diff 改写预览、空白输入框起草、自动高亮与悬停边注、可选的网页长草稿防丢失保护、快响/深思考双轨引擎、后台任务持续运行与侧边栏接管、内联错误恢复卡与增量流式 Markdown（支持表格一键复制 CSV/Markdown）。
-- 全站本地隐私脱敏：支持为多个 AI 网站开启 MV3 本地粘贴脱敏，在所有入口统一执行外发提示词脱敏（支持敏感时自动切换本地 Ollama），并在侧边栏提供仅存内存的非密钥占位符本地还原显示。
-- 网站集成支持搜索引擎和各类网站，包括 Google、GitHub、YouTube、Reddit、Stack Overflow、arXiv、Bilibili 和知乎。
-- Web 引擎：ChatGPT Web（默认，无需 API Key）、Gemini Web 和 Grok Web（实验性）。通过 DeepSeek Harness 连接本机 agent，或配置 OpenAI 兼容、Anthropic、Ollama、Completions 和 Azure 提供商；默认提供商为 TokenDance。
-- 本地 API 服务桥接、MCP 服务（`ask_chatgpt`、`ask_gemini`、`ask_engine`、`get_engine_run`）、macOS 登录自启管理（`npm run services`），以及统一支持 ChatGPT 和 Gemini（`:c ` / `:g ` 前缀）的 Drafts 动作。
-- Markdown 渲染支持代码块、语法高亮和 KaTeX。
+- **三正交工作面**：
+  - **页内 3 秒微层**（`content-script.js <= 80 KiB`，零宿主 CSS，Shadow DOM 配合 `popover="manual"` 顶层挂载）：划词轻量胶囊（支持一键静音当前站）、全局命令条（`Alt+K`，按物理焦点自动推断范围与快/深轨）、`InlineBubble` 流式回答、词/汉字级 Diff 改写预览、空白输入框起草、自动高亮与悬停边注、可选网页长草稿防丢失保护，以及 ChatGPT 官网增强栏（`chatgpt.com` 草稿改写、默认模型锁定与本地粘贴检查）。参见[使用说明](./docs/browser-assistant.md)。
+  - **Chrome 侧边栏（`Alt+Shift+S`，唯一深度工作台）**：多轮对话、Readability + Turndown 正文提取（含 GitHub 讨论与 YouTube 字幕）、DOM 点选区块、可黑框涂抹的可见区域截图、图片粘贴/上传（最多 4 张）、MV3 沙盒隔离离线 PDF 解析（`PdfSandbox.html` + `pdfjs-dist` + 中日韩字库）、手动勾选 2–5 个多标签汇总、间接提示词注入数据边界封装（`<untrusted_web_context>`）、后台任务接管与本页历史会话。
+  - **工具栏弹窗（3 秒控制与环境健康灯中枢）**：单屏零闪烁控制中心（不内嵌聊天页签），提供 4 个主入口（`侧边栏`、`命令条`、`框选截图`、`点选区块`）、当前站点静音/粘贴脱敏/历史条、**3 枚可点击环境健康灯**（Bridge / Drafts 标签页状态、快/深引擎与账号暂停 / 缺失密钥 / ChatGPT Web 健康告警、隐私防护），以及紧凑常用控件。
+- **侧边栏 3 个零积灰下游出口**：通过侧边栏 **导出 / 发送** 一键导出或发送 **调研资料包**（带 YAML frontmatter 的 Markdown 复制/下载）、**Drafts 阅读卡片**（`drafts://x-callback-url/create`，超长自动剪贴板回退，并可在 `设置 → 数据、历史与诊断` 配置可选的阅读卡片 Webhook），以及 **信源候选**（自动清理追踪参数的规范链接 TOML/JSON，并可在 `设置 → 数据、历史与诊断` 配置可选的信源候选收件箱 Webhook）。
+- **个人同步包（Personal Sync Pack）**：通过 `npm run pack:personal` 将本地技能 Markdown（`*.md` / `SKILL.md`）与脱敏规则打包为无密钥同步包（`chatgptbox.personal-sync-pack` v1），在 `数据、历史与诊断` 中幂等导入导出，绝不触碰 API 密钥、令牌或站点开关。
+- **全站本地隐私脱敏**：支持按站点开启 MV3 `document_start` 本地粘贴脱敏，在页内助手与侧边栏统一执行外发提示词脱敏（提醒 / 自动脱敏 / 敏感时改用本地 Ollama），并在侧边栏提供仅存内存的非密钥占位符本地还原显示。
+- **活跃引擎与语言**：**ChatGPT Web**（默认，无需 API Key）和 **Gemini Web**，以及自定义 OpenAI 兼容预设（完整支持现代流式推理模型）、Anthropic、Ollama、Completions 和 Azure 提供商。界面语言内置 `en`、`zh-hans`、`zh-hant`。
+- **本地 API 服务桥接、MCP 服务与 Drafts 动作**：本地 OpenAI 兼容网关、MCP 服务（`ask_chatgpt`、`ask_gemini`、`ask_engine`、`get_engine_run`）、macOS 登录自启管理（`npm run services`），以及统一支持 ChatGPT 和 Gemini（`:c ` / `:g ` 前缀）的 Drafts 动作。
+- **Markdown 渲染**：增量分块渲染，支持代码块、语法高亮、表格一键复制 CSV/Markdown 与 KaTeX 公式。
 
 ## 截图
 
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="./screenshots/preview_site_integration.webp" alt="网站集成" /><br />
-      <b>网站集成</b><br />
-      <sub>与 DuckDuckGo 等搜索引擎集成，在搜索结果旁显示 AI 响应</sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="./screenshots/preview_google_integration.webp" alt="Google 集成" /><br />
-      <b>Google 集成</b><br />
-      <sub>在 Google 搜索结果旁显示 AI 助手面板</sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="50%">
       <img src="./screenshots/preview_options_page.webp" alt="设置页面（浅色）" /><br />
       <b>设置页面（浅色模式）</b><br />
-      <sub>Daylight Cool Fog 浅色设置中心，收敛为 5 个固定导航分组</sub>
+      <sub>Daylight Cool Fog 浅色设置中心，采用 4 个左侧导航分组</sub>
     </td>
     <td align="center" width="50%">
       <img src="./screenshots/preview_darkmode.webp" alt="设置页面（深色）" /><br />
@@ -58,33 +47,33 @@
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="./screenshots/preview_popup_window.webp" alt="弹出窗口" /><br />
-      <b>弹出窗口（浅色 / 深色）</b><br />
-      <sub>工具栏快速对话与常用开关，支持一键无缝转入独立面板</sub>
+      <img src="./screenshots/preview_popup_window.webp" alt="工具栏弹窗中枢" /><br />
+      <b>工具栏弹窗中枢</b><br />
+      <sub>单屏 3 秒控制中心：一键入口、当前站点控制、环境健康灯与紧凑快捷设置</sub>
     </td>
     <td align="center" width="50%">
       <img src="./screenshots/preview_context_menu.webp" alt="右键菜单" /><br />
       <b>右键菜单</b><br />
-      <sub>右键菜单提供聊天、摘要页面等功能的快捷入口</sub>
+      <sub>覆盖网页、选文、输入框与图片的快捷操作</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="./screenshots/preview_independent_panel.webp" alt="独立面板" /><br />
-      <b>独立对话面板</b><br />
-      <sub>专用多轮对话工作台，支持本地会话检索与完整 Markdown 渲染</sub>
+      <img src="./screenshots/preview_independent_panel.webp" alt="Chrome 侧边栏工作台" /><br />
+      <b>Chrome 侧边栏工作台</b><br />
+      <sub>深度对话工作台：多标签与沙盒 PDF 阅读、本页历史、任务箱与 3 个下游出口</sub>
     </td>
     <td align="center" width="50%">
-      <img src="./screenshots/preview_features_tab.webp" alt="站点与集成" /><br />
-      <b>站点与集成</b><br />
-      <sub>ChatGPT 官网增强（草稿改写、本地粘贴检查、默认模型锁定）与各站点适配开关</sub>
+      <img src="./screenshots/preview_features_tab.webp" alt="站点与增强" /><br />
+      <b>站点与增强</b><br />
+      <sub>ChatGPT 官网增强（草稿改写、默认模型锁定）、静音站点、按站点引擎覆盖与自定义提取规则</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="./screenshots/preview_modules_tab.webp" alt="引擎与模型" /><br />
-      <b>引擎与模型</b><br />
-      <sub>配置自定义 API 提供商、ChatGPT Web、Gemini Web、Grok Web 与 DeepSeek Harness</sub>
+      <img src="./screenshots/preview_modules_tab.webp" alt="引擎与 API" /><br />
+      <b>引擎与 API</b><br />
+      <sub>配置自定义 API 提供商、ChatGPT Web 与 Gemini Web</sub>
     </td>
     <td align="center" width="50%">
       <img src="./screenshots/preview_functions_tab.webp" alt="功能库" /><br />
@@ -96,14 +85,14 @@
 
 ## 安装
 
-这是一个社区分支，未在官方浏览器扩展商店上架。
+这是一个**个人优先、源码公开**的 Chromium Manifest V3 扩展分支，未在官方浏览器扩展商店上架。
 
-请从 [GitHub Releases](https://github.com/aaaAlexanderaaa/chatGPTBox/releases) 下载构建包，或从源码构建：
+请从 [GitHub Releases](https://github.com/aaaAlexanderaaa/chatGPTBox/releases) 下载 `chromium.zip`，或从源码构建：
 
 ```bash
 npm ci
-npm run dev        # 开发构建 → build/chromium/、build/firefox/
-npm run build      # 生产构建 → build/*.zip
+npm run dev        # 开发构建 → build/chromium/
+npm run build      # 生产构建 → build/chromium.zip
 npm run build:extension # 生产构建并更新 ../browser-extensions/chatgptbox/
 ```
 
@@ -111,32 +100,31 @@ npm run build:extension # 生产构建并更新 ../browser-extensions/chatgptbox
 
 加载扩展：
 
-- **基于 Chromium 的浏览器**：在扩展页面启用开发者模式，将 `build/chromium/` 作为未打包的扩展加载。
-- **Firefox**：将 `build/firefox/` 作为临时附加组件加载。
+- **基于 Chromium 的浏览器（Chrome / Brave / Edge）**：在 `chrome://extensions` 启用开发者模式，将 `build/chromium/` 作为未打包的扩展加载。
 
 ## 使用
 
-- 打开全局命令条：<kbd>Alt</kbd>+<kbd>K</kbd>（或点击工具栏弹窗中的“命令条”，可在浏览器快捷键中自定义）。
-- 打开页面感知侧边栏：<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>（或点击工具栏弹窗中的“侧边栏”）。
+- 打开全局命令条：<kbd>Alt</kbd>+<kbd>K</kbd>（或点击工具栏弹窗中的 `命令条`，可在浏览器快捷键中自定义）。
+- 打开页面感知 Chrome 侧边栏：<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>（或点击工具栏弹窗中的 `侧边栏`）。
 - 摘要页面：<kbd>Alt</kbd>+<kbd>B</kbd>（通过快捷键或右键菜单）。
-- 独立对话面板：<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd>。
-- 在页面上选择文本即可打开选择工具栏。
-- 点击扩展图标打开快速工作区，包含对话和日常设置。使用 `完整设置` 打开完整配置工作区。
+- 在网页上选中文本即可弹出 Shadow DOM 划词胶囊（支持一键静音当前站点）。
+- 点击扩展图标打开单屏控制与环境健康灯中枢（4 个主入口、当前站点控制、Bridge / 引擎 / 隐私健康灯与常用设置）。点击 `完整设置` 进入完整配置工作区。
+- 在 Chrome 侧边栏中点击 **导出 / 发送**，可直接复制或发送调研资料包、Drafts 阅读卡片或信源候选条目。
+- 运行 `npm run pack:personal -- --skills-dir <dir> --redaction <file> --out sync-pack.json` 生成个人同步包，并在 `网关与数据 -> 数据、历史与诊断` 中导入。
 
 ## 配置
 
-从扩展图标或扩展选项页面打开设置界面。
+从工具栏弹窗的 `完整设置` 或扩展选项页面打开设置界面。
 
-- 工具栏弹出窗口是快速工作区：快捷对话（支持“在面板中继续”）、默认引擎、主题、触发方式、语言，以及进入完整设置的入口。
-- 完整设置左侧固定为 5 个一级分组：`通用与外观`、`引擎与模型`（内含 `概览`、`ChatGPT Web`、`Gemini Web`、`Grok Web`、`DeepSeek Harness` 子标签）、`功能`、`站点与集成`、`隐私、桥接与数据`。
+- 工具栏弹出窗口是单屏控制与健康灯中枢：一键唤起侧边栏/命令条/框选截图/点选区块、当前站点静音与脱敏开关、3 枚可点击环境健康灯（Bridge / Drafts、快/深引擎及 ChatGPT Web 健康告警、隐私防护），以及主题、语言（`en`、`zh-hans`、`zh-hant`）、划词触发方式与快/深引擎选择。
+- 完整设置左侧为 4 个导航分组（8 个核心页面，外加已启用网页引擎的动态子页），支持全局搜索（`⌘K`）、`已修改` 筛选按钮与 `@modified` 搜索筛选：
 
 完整设置工作区的主要区域：
 
-- **通用与外观**：语言、触发方式、主题、强调色、代码配色与窗口行为。
-- **引擎与模型**：自定义 API 提供商（默认 TokenDance）、网页引擎开关与每引擎外部访问开关（`概览`），以及各网页/代理引擎的账号、模型与恢复子标签（`ChatGPT Web`、`Gemini Web`、`Grok Web`、`DeepSeek Harness`）。
-- **功能**：内置与自定义网页、划词和改写功能。
-- **站点与集成**：站点适配器（全部可关）、按站点覆盖引擎、自定义正文提取规则与可选的 ChatGPT 官网增强。
-- **隐私、桥接与数据**：网页引擎的 API 服务桥接、粘贴脱敏隐私入口、配置导出/导入与重置。
+- **工作区（Workspace）**：`通用与快捷键`（语言、快捷键、划词触发）、`外观与交互`（主题、强调色、代码配色、发送键与阅读舒适度）和 `功能`（内置与自定义网页、划词和改写功能）。
+- **引擎（Engines）**：`引擎与 API`（自定义 OpenAI 兼容预设与 API 提供商、网页引擎开关与快/深双轨路由），以及已启用网页引擎的动态子页（`ChatGPT Web`、`Gemini Web`）。
+- **站点与隐私（Sites & Privacy）**：`隐私与脱敏`（4 层本地粘贴检查、统一外发脱敏与实时测试沙盒）和 `站点与增强`（ChatGPT 官网增强、静音站点、按站点覆盖引擎与自定义正文提取规则）。
+- **网关与数据（Gateway & Data）**：`本地 API 与 MCP`（API 服务桥接、引擎外部访问开关与近期运行）和 `数据、历史与诊断`（默认脱敏密钥的配置导出/导入、Personal Sync Pack 导入/导出、可选个人出口 Webhook、ChatGPT 历史同步、诊断与安全重置）。
 
 提供商说明：
 
@@ -153,14 +141,14 @@ npm run build:extension # 生产构建并更新 ../browser-extensions/chatgptbox
 ## 开发
 
 按[贡献指南](CONTRIBUTING.md)准备运行环境后，执行 `npm ci` 和 `npm run dev`。
-开发产物位于 `build/chromium/`、`build/firefox/`；生产归档和浏览器加载方式也由
+开发产物位于 `build/chromium/`；生产归档（`build/chromium.zip`）和浏览器加载方式也由
 贡献指南维护。修改文档后运行 `npm run docs:check`。
 
 ## API 服务桥接
 
-ChatGPTBox 包含一个本地 OpenAI 兼容网关，通过扩展代理 ChatGPT Web：
+ChatGPTBox 包含一个本地 OpenAI 兼容网关，通过扩展代理 ChatGPT Web 与 Gemini Web：
 
-- 在扩展中打开 `隐私、桥接与数据 -> API 服务桥接 -> 打开 API 服务桥接`。
+- 在扩展中打开 `网关与数据 -> 本地 API 与 MCP -> 打开桥接控制台`。
 - 在该页面开启 `启用 API 服务桥接`。
 - 使用 `npm run api-server` 启动本地服务器。
 - 将 `~/.chatgptbox/gateway-api-token` 中的 API token 配置为 HTTP 客户端的 API key。
@@ -188,7 +176,7 @@ chrome.tabs.create({ url: chrome.runtime.getURL('ApiServer.html') })
 - `GET /runs/:runId`、`POST /runs/:runId/recover`、`POST /runs/:runId/cancel`、`POST /runs/:runId/release`
 - `GET /engines/:engineId/conversations`、`GET /engines/:engineId/conversations/:ref`
 - `GET /status`、`GET /health`
-- ChatGPT 与 Grok 兼容端点（`/chatgpt/conversations*`、`/grok/conversations*`）
+- ChatGPT 兼容端点（`/chatgpt/conversations*`）
 
 MCP 客户端还需启动 `npm run mcp-server`（或用 `npm run services -- install` 安装 macOS 登录自启服务），使用 Streamable HTTP 地址 `http://127.0.0.1:18081/mcp` 和 `~/.chatgptbox/mcp-token` 中的 Bearer token。MCP 服务暴露 `ask_chatgpt`、`ask_gemini`、`ask_engine` 和 `get_engine_run`，等待最终答案且不重发不确定的写请求。详见 [`docs/mcp-server.md`](./docs/mcp-server.md)。
 
@@ -228,6 +216,10 @@ ChatGPTBox 运行在浏览器中，也可配合本地网关和 MCP 进程使用�
 ## 更新日志
 
 ### 尚未发布
+
+- 收敛至 v6 个人前哨 Chromium MV3 架构与三正交工作面（页内 `<= 80 KiB` `popover="manual"` Shadow DOM 微层与单源预置目录、Chrome 侧边栏唯一深度工作台、一屏工具栏弹窗控制与环境健康灯中枢），退役旧悬浮对话窗、弹窗聊天页签、17 个搜索引擎注入卡片、Firefox MV2、DeepSeek Harness、Grok Web 与 10 种非核心语言包。
+- 加固 L1 现代推理模型 API、后台助手任务服务（严格发送方校验、20 秒 MV3 保活、不完整流契约）、流式字节上限与 SSRF 校验、全站粘贴脱敏同步及本地网关 WebSocket / 413 / 账本淘汰可靠性；新增确定性属性守卫与 Direction A Token 一致性检查，并按职责拆分 Privacy、ApiServer 与 ConversationCard 模块。
+- 新增无密钥 Personal Sync Pack（`npm run pack:personal`）、侧边栏 3 个零积灰出口（Research Context Packet、Drafts Reading Card / 可选 Webhook、Source Candidate Capture / 可选 Inbox Webhook）、MV3 沙盒隔离离线 PDF 解析（`PdfSandbox.html`）、间接提示词注入数据边界（`<untrusted_web_context>`）以及 ChatGPT Web PoW 摩擦与静默模型降级可观测告警。
 
 ### v5.1.3
 
@@ -412,5 +404,3 @@ ChatGPTBox 运行在浏览器中，也可配合本地网关和 MCP 进程使用�
 [license-url]: https://github.com/aaaAlexanderaaa/chatGPTBox/blob/master/LICENSE
 [release-image]: https://img.shields.io/github/v/release/aaaAlexanderaaa/chatGPTBox?display_name=tag
 [release-url]: https://github.com/aaaAlexanderaaa/chatGPTBox/releases/latest
-[verify-image]: https://github.com/aaaAlexanderaaa/chatGPTBox/actions/workflows/verify-configs.yml/badge.svg
-[verify-url]: https://github.com/aaaAlexanderaaa/chatGPTBox/actions/workflows/verify-configs.yml

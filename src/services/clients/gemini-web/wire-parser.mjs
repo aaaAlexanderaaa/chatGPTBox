@@ -31,10 +31,12 @@ export function cleanGeminiMarkdown(raw) {
 export function timestampFromProtoPair(pair) {
   if (!Array.isArray(pair) || pair.length === 0) return null
   const seconds = Number(pair[0])
-  const nanos = Number(pair[1] || 0)
+  const nanos = pair[1] == null || pair[1] === '' ? 0 : Number(pair[1])
   if (!Number.isFinite(seconds) || seconds <= 946684800 || seconds > 4102444800) return null
-  const ms = seconds * 1000 + Math.floor((Number.isFinite(nanos) ? nanos : 0) / 1e6)
-  return Number.isFinite(ms) ? new Date(ms).toISOString() : null
+  if (!Number.isFinite(nanos) || nanos < 0 || nanos >= 1e9) return null
+  const ms = seconds * 1000 + Math.floor(nanos / 1e6)
+  if (!Number.isFinite(ms) || Math.abs(ms) > 8.64e15) return null
+  return new Date(ms).toISOString()
 }
 
 // Extract top-level JSON values from Google's length-prefixed chunk stream

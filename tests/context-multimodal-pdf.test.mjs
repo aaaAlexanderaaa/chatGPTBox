@@ -110,7 +110,6 @@ describe('WP-4 multimodal image attachment normalization & provider formatting',
     const adapters = createNativeEngineAdapters()
     const chatgptAdapter = adapters.find((a) => a.describe().id === 'chatgptweb')
     const geminiAdapter = adapters.find((a) => a.describe().id === 'geminiweb')
-    const grokAdapter = adapters.find((a) => a.describe().id === 'grokweb')
 
     const cgReq = chatgptAdapter.fromLegacy({
       modelName: 'chatgptweb/gpt-5-2',
@@ -127,13 +126,6 @@ describe('WP-4 multimodal image attachment normalization & provider formatting',
       attachments: [{ type: 'image', dataUrl: SAMPLE_PNG_DATA_URL }],
     })
     expect(() => geminiAdapter.validate(gemReq)).toThrow(/attachments/i)
-
-    const grokReq = grokAdapter.fromLegacy({
-      modelName: 'grokweb/grok-chat-auto',
-      question: 'read this screenshot',
-      attachments: [{ type: 'image', dataUrl: SAMPLE_PNG_DATA_URL }],
-    })
-    expect(() => grokAdapter.validate(grokReq)).toThrow(/attachments/i)
   })
 })
 

@@ -1,6 +1,6 @@
 {
   "name": "ChatGPTBox",
-  "description": "Integrating ChatGPT into your browser deeply, everything you need is here",
+  "description": "Personal Chromium browser AI assistant with Shadow DOM micro-layer, Side Panel, local redaction, and optional local API/MCP bridge",
   "version": "5.1.3",
   "manifest_version": 3,
   "icons": {
@@ -39,17 +39,14 @@
   "side_panel": {
     "default_path": "IndependentPanel.html"
   },
-  "declarative_net_request": {
-    "rule_resources": [
-      {
-        "id": "ruleset",
-        "enabled": true,
-        "path": "rules.json"
-      }
+  "sandbox": {
+    "pages": [
+      "PdfSandbox.html"
     ]
   },
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'self'; connect-src 'self' http: https: ws: wss:"
+    "extension_pages": "script-src 'self'; object-src 'self'; connect-src 'self' http: https: ws: wss:",
+    "sandbox": "sandbox allow-scripts; script-src 'self' blob:; worker-src 'self' blob:; object-src 'none'"
   },
   "options_ui": {
     "page": "options.html",
@@ -76,26 +73,18 @@
       "css": [
         "native-chatgpt-ui.css"
       ]
-    },
-    {
-      "matches": [
-        "https://grok.com/*"
-      ],
-      "js": [
-        "grok-proxy.js"
-      ]
     }
   ],
   "web_accessible_resources": [
     {
       "resources": [
         "logo.png",
-        "locales/*.json",
         "katex-fonts.css"
       ],
       "matches": [
         "<all_urls>"
-      ]
+      ],
+      "use_dynamic_url": true
     }
   ],
   "commands": {
@@ -112,16 +101,6 @@
         "mac": "Alt+B"
       },
       "description": "Summarize this page"
-    },
-    "openConversationPage": {
-      "suggested_key": {
-        "default": "Ctrl+Shift+H",
-        "mac": "MacCtrl+Shift+H"
-      },
-      "description": "Open the independent conversation page"
-    },
-    "openConversationWindow": {
-      "description": "Open the independent conversation window"
     },
     "openSidePanel": {
       "suggested_key": {

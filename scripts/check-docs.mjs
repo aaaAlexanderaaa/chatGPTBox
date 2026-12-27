@@ -1,4 +1,5 @@
 /* eslint-env node */
+import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -207,6 +208,163 @@ function extractFrontmatterStatus(source) {
   return { status, body: blank(match[0]) + source.slice(match[0].length) }
 }
 
+const REQUIRED_POLICY_KEYS = [
+  'version',
+  'canonicalRoots',
+  'canonicalFiles',
+  'entrypoints',
+  'requiredFiles',
+]
+const OPTIONAL_POLICY_KEYS = ['governanceFiles']
+const ALLOWED_POLICY_KEYS = [...REQUIRED_POLICY_KEYS, ...OPTIONAL_POLICY_KEYS]
+
+function normalizeRepoPath(value) {
+  return String(value || '')
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^\.\//, '')
+}
+
+function readPolicy(root, resolveLocal, add) {
+  let policy
+  try {
+    policy = JSON.parse(readFileSync(path.join(root, 'docs-policy.json'), 'utf8'))
+  } catch (error) {
+    add('docs-policy.json', 'policy', `Cannot read policy: ${error.message}`)
+    return null
+  }
+
+  if (!policy || Array.isArray(policy) || policy.version !== 1) {
+    add('docs-policy.json', 'policy', 'Policy must be an object with version 1')
+    return null
+  }
+  for (const key of Object.keys(policy)) {
+    if (!ALLOWED_POLICY_KEYS.includes(key)) add('docs-policy.json', 'policy', `Unknown key: ${key}`)
+  }
+  const pathListKeys = [
+    ...REQUIRED_POLICY_KEYS.slice(1),
+    ...OPTIONAL_POLICY_KEYS.filter((key) => policy[key] !== undefined),
+  ]
+  for (const key of pathListKeys) {
+    if (!Array.isArray(policy[key]) || policy[key].some((value) => typeof value !== 'string')) {
+      add('docs-policy.json', 'policy', `${key} must be an array of repository paths`)
+      return null
+    }
+    for (const file of policy[key]) {
+      if (!file || path.isAbsolute(file) || !resolveLocal(file) || file.includes('\\')) {
+        add('docs-policy.json', 'policy', `Invalid or escaping path: ${file}`)
+      }
+    }
+  }
+  if (!policy.canonicalRoots.length && !policy.canonicalFiles.length) {
+    add('docs-policy.json', 'policy', 'At least one canonical root or file must be checked')
+  }
+  return policy
+}
+
+function listGitChangedFiles(root, { staged = false, diffBase = '' } = {}) {
+  const runGit = (args) =>
+    execFileSync('git', args, {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim()
+
+  let output = ''
+  if (staged) {
+    output = runGit(['diff', '--cached', '--name-only', '--diff-filter=ACMRD'])
+  } else if (diffBase) {
+    if (diffBase.startsWith('-')) {
+      throw new Error(`Invalid diff base ref: ${diffBase}`)
+    }
+    let base = diffBase
+    try {
+      base = runGit(['merge-base', diffBase, 'HEAD'])
+    } catch {
+      runGit(['rev-parse', '--verify', `${diffBase}^{commit}`])
+    }
+    output = runGit(['diff', '--name-only', '--diff-filter=ACMRD', base])
+  } else {
+    output = runGit(['diff', '--name-only', '--diff-filter=ACMRD', 'HEAD'])
+  }
+  return output ? output.split(/\r?\n/).filter(Boolean) : []
+}
+
+function classifyRingGuardFile(relPath, governanceSet) {
+  const normalized = normalizeRepoPath(relPath)
+  if (!normalized) return 'ignore'
+  if (governanceSet.has(normalized)) return 'governance'
+  if (
+    normalized.toLowerCase().endsWith('.md') ||
+    normalized.startsWith('tests/documentation/') ||
+    normalized === '.github/workflows/docs-check.yml' ||
+    normalized === '.gitignore'
+  ) {
+    return 'doc-sync'
+  }
+  return 'execution'
+}
+
+export function checkRingGuard(directory, { changedFiles, staged = false, diffBase = '' } = {}) {
+  const root = realpathSync(directory)
+  const findings = []
+  const add = (file, rule, message, severity = 'error', line = 1) => {
+    findings.push({ file, line, rule, severity, message })
+  }
+  const resolveLocal = (file) => {
+    const resolved = path.resolve(root, file)
+    return inside(root, resolved) && (!existsSync(resolved) || inside(root, realpathSync(resolved)))
+      ? resolved
+      : null
+  }
+
+  const policy = readPolicy(root, resolveLocal, add)
+  if (!policy || findings.length) {
+    return { findings, changedFiles: 0, governance: [], execution: [] }
+  }
+  if (staged && diffBase) {
+    add('docs-policy.json', 'ring-guard', 'Cannot combine --staged and --diff-base')
+    return { findings, changedFiles: 0, governance: [], execution: [] }
+  }
+
+  let files
+  if (Array.isArray(changedFiles)) {
+    files = changedFiles
+  } else {
+    try {
+      files = listGitChangedFiles(root, { staged, diffBase })
+    } catch (error) {
+      const detail = error.stderr ? String(error.stderr).trim() : error.message
+      add('docs-policy.json', 'ring-guard', `Cannot inspect git diff: ${detail}`)
+      return { findings, changedFiles: 0, governance: [], execution: [] }
+    }
+  }
+
+  const normalizedFiles = [...new Set(files.map(normalizeRepoPath).filter(Boolean))]
+  const governanceSet = new Set((policy.governanceFiles || []).map(normalizeRepoPath))
+  const governance = []
+  const execution = []
+  for (const file of normalizedFiles) {
+    const role = classifyRingGuardFile(file, governanceSet)
+    if (role === 'governance') governance.push(file)
+    else if (role === 'execution') execution.push(file)
+  }
+
+  if (governance.length && execution.length) {
+    add(
+      governance[0],
+      'ring-guard',
+      `Mixed meta-governance and runtime files in one change set: governance=[${governance.join(
+        ', ',
+      )}] mixed with execution=[${execution.join(
+        ', ',
+      )}]. Commit pure meta-governance changes separately from runtime code.`,
+    )
+  }
+
+  return { findings, changedFiles: normalizedFiles.length, governance, execution }
+}
+
 export function checkDocumentation(directory) {
   const root = realpathSync(directory)
   const findings = []
@@ -221,37 +379,8 @@ export function checkDocumentation(directory) {
       : null
   }
 
-  let policy
-  try {
-    policy = JSON.parse(readFileSync(path.join(root, 'docs-policy.json'), 'utf8'))
-  } catch (error) {
-    add('docs-policy.json', 'policy', `Cannot read policy: ${error.message}`)
-    return { findings, documents: 0 }
-  }
-
-  const policyKeys = ['version', 'canonicalRoots', 'canonicalFiles', 'entrypoints', 'requiredFiles']
-  if (!policy || Array.isArray(policy) || policy.version !== 1) {
-    add('docs-policy.json', 'policy', 'Policy must be an object with version 1')
-    return { findings, documents: 0 }
-  }
-  for (const key of Object.keys(policy)) {
-    if (!policyKeys.includes(key)) add('docs-policy.json', 'policy', `Unknown key: ${key}`)
-  }
-  for (const key of policyKeys.slice(1)) {
-    if (!Array.isArray(policy[key]) || policy[key].some((value) => typeof value !== 'string')) {
-      add('docs-policy.json', 'policy', `${key} must be an array of repository paths`)
-      return { findings, documents: 0 }
-    }
-    for (const file of policy[key]) {
-      if (!file || path.isAbsolute(file) || !resolveLocal(file) || file.includes('\\')) {
-        add('docs-policy.json', 'policy', `Invalid or escaping path: ${file}`)
-      }
-    }
-  }
-  if (!policy.canonicalRoots.length && !policy.canonicalFiles.length) {
-    add('docs-policy.json', 'policy', 'At least one canonical root or file must be checked')
-  }
-  if (findings.length) return { findings, documents: 0 }
+  const policy = readPolicy(root, resolveLocal, add)
+  if (!policy || findings.length) return { findings, documents: 0 }
 
   const read = (file) => {
     const resolved = resolveLocal(file)
@@ -332,17 +461,74 @@ export function checkDocumentation(directory) {
   return { findings: unique, documents: documents.size }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const result = checkDocumentation(process.cwd())
-  for (const finding of result.findings) {
-    console.log(
-      `${finding.severity}: ${finding.file}:${finding.line} [${finding.rule}] ${finding.message}`,
-    )
+export function parseCliArgs(argv) {
+  let ringGuard = false
+  let staged = false
+  let diffBase = ''
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]
+    if (arg === '--ring-guard') {
+      ringGuard = true
+    } else if (arg === '--staged') {
+      staged = true
+    } else if (arg === '--diff-base') {
+      const value = argv[i + 1]
+      if (!value || value.startsWith('-')) {
+        throw new Error('--diff-base requires a git ref argument')
+      }
+      diffBase = value
+      i += 1
+    } else if (arg.startsWith('--diff-base=')) {
+      const value = arg.slice('--diff-base='.length)
+      if (!value || value.startsWith('-')) {
+        throw new Error('--diff-base requires a git ref argument')
+      }
+      diffBase = value
+    } else {
+      throw new Error(`Unknown option: ${arg}`)
+    }
   }
-  const errors = result.findings.filter((finding) => finding.severity === 'error').length
-  const advisories = result.findings.length - errors
-  console.log(
-    `Documentation: ${result.documents} files, ${errors} errors, ${advisories} advisories`,
-  )
-  process.exitCode = errors ? 1 : 0
+  if ((staged || diffBase) && !ringGuard) {
+    throw new Error('--staged and --diff-base require --ring-guard')
+  }
+  if (staged && diffBase) {
+    throw new Error('Cannot combine --staged and --diff-base')
+  }
+  return { ringGuard, staged, diffBase }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    const options = parseCliArgs(process.argv.slice(2))
+    if (options.ringGuard) {
+      const result = checkRingGuard(process.cwd(), {
+        staged: options.staged,
+        diffBase: options.diffBase,
+      })
+      for (const finding of result.findings) {
+        console.log(
+          `${finding.severity}: ${finding.file}:${finding.line} [${finding.rule}] ${finding.message}`,
+        )
+      }
+      const errors = result.findings.filter((finding) => finding.severity === 'error').length
+      console.log(`Ring guard: ${result.changedFiles} changed files, ${errors} errors`)
+      process.exitCode = errors ? 1 : 0
+    } else {
+      const result = checkDocumentation(process.cwd())
+      for (const finding of result.findings) {
+        console.log(
+          `${finding.severity}: ${finding.file}:${finding.line} [${finding.rule}] ${finding.message}`,
+        )
+      }
+      const errors = result.findings.filter((finding) => finding.severity === 'error').length
+      const advisories = result.findings.length - errors
+      console.log(
+        `Documentation: ${result.documents} files, ${errors} errors, ${advisories} advisories`,
+      )
+      process.exitCode = errors ? 1 : 0
+    }
+  } catch (error) {
+    console.error(`error: ${error.message}`)
+    process.exitCode = 1
+  }
 }

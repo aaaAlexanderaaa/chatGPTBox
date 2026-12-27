@@ -1,6 +1,5 @@
 import {
   ChatgptProxyControlAction,
-  GrokProxyControlAction,
   GeminiProxyControlAction,
   RuntimeMessage,
 } from '../protocol/messages.mjs'
@@ -92,48 +91,6 @@ export const LEGACY_ENGINE_CONTROLS = [
     'chatgptweb',
     'chatgptweb.history.sync',
     'extension',
-  ],
-  [
-    GrokProxyControlAction.CreateConversation,
-    RuntimeMessage.GrokWebCreateConversation,
-    'grokweb',
-    Op.Generate,
-    'create',
-  ],
-  [
-    GrokProxyControlAction.SendConversationMessage,
-    RuntimeMessage.GrokWebSendConversationMessage,
-    'grokweb',
-    Op.Append,
-    'append',
-  ],
-  [
-    GrokProxyControlAction.ListConversations,
-    RuntimeMessage.GrokWebListConversations,
-    'grokweb',
-    Op.ListConversations,
-    'list',
-  ],
-  [
-    GrokProxyControlAction.GetConversation,
-    RuntimeMessage.GrokWebGetConversation,
-    'grokweb',
-    Op.ReadConversation,
-    'read',
-  ],
-  [
-    GrokProxyControlAction.RefreshConversation,
-    RuntimeMessage.GrokWebRefreshConversation,
-    'grokweb',
-    Op.ReadConversation,
-    'refresh',
-  ],
-  [
-    GrokProxyControlAction.ListModels,
-    RuntimeMessage.GrokWebListModels,
-    'grokweb',
-    Op.Generate,
-    'models',
   ],
   [
     GeminiProxyControlAction.ListModels,

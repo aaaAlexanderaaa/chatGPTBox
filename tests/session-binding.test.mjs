@@ -6,11 +6,6 @@ import {
   restoreChatgptWebSessionSnapshot,
   deleteChatgptWebSessionSnapshot,
 } from '../src/services/clients/chatgpt-web/thread-state.mjs'
-import {
-  saveGrokWebSessionSnapshot,
-  restoreGrokWebSessionOnto,
-  deleteGrokWebSessionSnapshot,
-} from '../src/services/clients/grok-web/thread-state.mjs'
 afterEach(() => vi.restoreAllMocks())
 it('reads and replaces an old imported bare-key snapshot only for its matching binding generation', async () => {
   const old = {
@@ -52,13 +47,13 @@ it('clears a switched conversation without losing its local identity or acceptin
     conversationId: 'old-thread',
     conversationRecords: [{ question: 'old', answer: 'answer' }],
   }
-  const switched = switchSessionEngine(initial, 'grokweb/fast')
+  const switched = switchSessionEngine(initial, 'geminiweb/gemini-4-neon-high')
   const data = { sessions: [switched] }
   vi.spyOn(Browser.storage.local, 'get').mockImplementation(async () => structuredClone(data))
   vi.spyOn(Browser.storage.local, 'set').mockImplementation(async (patch) =>
     Object.assign(data, structuredClone(patch)),
   )
-  const cleared = clearSessionConversation({ ...switched, conversationId: 'grok-thread' })
+  const cleared = clearSessionConversation({ ...switched, conversationId: 'gemini-thread' })
   expect(cleared).toMatchObject({
     sessionId: initial.sessionId,
     sessionName: initial.sessionName,
@@ -86,16 +81,13 @@ it('deletes every generation of one session without deleting a similarly named s
   }
   const data = {
     chatgptWebSessionSnapshots: structuredClone(snapshots),
-    grokWebThreadSnapshots: structuredClone(snapshots),
   }
   vi.spyOn(Browser.storage.local, 'get').mockImplementation(async () => structuredClone(data))
   vi.spyOn(Browser.storage.local, 'set').mockImplementation(async (patch) =>
     Object.assign(data, structuredClone(patch)),
   )
   await deleteChatgptWebSessionSnapshot('local')
-  await deleteGrokWebSessionSnapshot('local')
   expect(Object.keys(data.chatgptWebSessionSnapshots)).toEqual(['local-other:one'])
-  expect(Object.keys(data.grokWebThreadSnapshots)).toEqual(['local-other:one'])
 })
 it('keeps local records, same-provider bindings, and prevents old snapshots resurrecting across switches', async () => {
   const data = {}
@@ -114,20 +106,13 @@ it('keeps local records, same-provider bindings, and prevents old snapshots resu
   }
   await saveChatgptWebSessionSnapshot(initial)
   expect(switchSessionEngine(initial, 'chatgptweb/two').conversationId).toBe('chat-thread')
-  const grok = switchSessionEngine(initial, 'grokweb/fast')
-  expect(grok.conversationId).toBeNull()
-  expect(grok.conversationRecords).toEqual(initial.conversationRecords)
-  await saveGrokWebSessionSnapshot({
-    ...grok,
-    conversationId: 'grok-thread',
-    previousResponseID: 'response',
-  })
-  const back = switchSessionEngine(grok, 'chatgptweb/two')
+  const gemini = switchSessionEngine(initial, 'geminiweb/gemini-4-neon-high')
+  expect(gemini.conversationId).toBeNull()
+  expect(gemini.conversationRecords).toEqual(initial.conversationRecords)
+  const back = switchSessionEngine(gemini, 'chatgptweb/two')
   expect((await restoreChatgptWebSessionSnapshot(back)).conversationId).toBeNull()
-  const grokAgain = switchSessionEngine(back, 'grokweb/fast')
-  expect((await restoreGrokWebSessionOnto(grokAgain)).conversationId).toBeNull()
-  const remount = await restoreGrokWebSessionOnto({ ...grok, conversationId: null })
-  expect(remount.conversationId).toBe('grok-thread')
+  const remount = await restoreChatgptWebSessionSnapshot({ ...initial, conversationId: null })
+  expect(remount.conversationId).toBe('chat-thread')
 })
 
 it('persists rapid connection switches in invocation order with a captured session snapshot', async () => {
@@ -151,7 +136,7 @@ it('persists rapid connection switches in invocation order with a captured sessi
   })
   const first = updateSession({
     sessionId: 'local',
-    modelName: 'grokweb/fast',
+    modelName: 'geminiweb/gemini-4-neon-high',
     remoteBindingGeneration: 'first',
     remoteBindingParentGeneration: null,
     conversationRecords: [],

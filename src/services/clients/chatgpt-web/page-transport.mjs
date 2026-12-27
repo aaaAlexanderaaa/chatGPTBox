@@ -18,9 +18,11 @@ export function createChatgptWebPageTransport(context, page = globalThis.window)
         return fetch(url, { ...init, headers, body })
       },
       close() {},
+      getLastIntegrityTelemetry: () => context?.integrityTelemetry || null,
     }
   const pending = new Map()
   let closed = false
+  let lastIntegrityTelemetry = null
   const send = (data) =>
     page.postMessage(
       { source: 'chatgptbox-native-request', channel: context.channel, ...data },
@@ -41,6 +43,9 @@ export function createChatgptWebPageTransport(context, page = globalThis.window)
     entry.touch()
     try {
       if (data.type === 'headers' && !entry.responded) {
+        if (data.integrityTelemetry && typeof data.integrityTelemetry === 'object') {
+          lastIntegrityTelemetry = data.integrityTelemetry
+        }
         const response = new Response([204, 205, 304].includes(data.status) ? null : entry.stream, {
           status: data.status,
           statusText: data.statusText,
@@ -77,6 +82,7 @@ export function createChatgptWebPageTransport(context, page = globalThis.window)
   return {
     native: true,
     close,
+    getLastIntegrityTelemetry: () => lastIntegrityTelemetry,
     fetch(url, options = {}) {
       if (closed || options.signal?.aborted) return Promise.reject(abortError())
       return new Promise((resolve, reject) => {

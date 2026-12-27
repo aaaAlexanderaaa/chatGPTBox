@@ -32,11 +32,15 @@ export function createGatewayBridgeSession({
   stats,
   log,
   logError,
+  pingIntervalMs = 20000,
 }) {
   let bridgeWs = null
+  let bridgeReady = false
+  let pendingBridgeWs = null
   let pairedBridgeOrigin = ''
   const pendingRequests = new Map()
   const pendingControlRequests = new Map()
+  const socketTimers = new WeakMap()
   const bridgeRuntimeConfig = {
     requestTimeoutMs: defaultRequestTimeoutSeconds * 1000,
     thinkingRequestTimeoutMs: defaultThinkingRequestTimeoutSeconds * 1000,
@@ -83,6 +87,10 @@ export function createGatewayBridgeSession({
     return Boolean(bridgeWs && bridgeWs.readyState === 1)
   }
 
+  function isBridgeReady() {
+    return Boolean(bridgeWs && bridgeWs.readyState === 1 && bridgeReady)
+  }
+
   function getBridgeType() {
     return bridgeWs && bridgeWs.readyState === 1 ? 'websocket' : 'none'
   }
@@ -115,7 +123,9 @@ export function createGatewayBridgeSession({
 
     for (const [, req] of pendingControlRequests) {
       clearTimeout(req.timeout)
-      req.reject(new EngineError('BRIDGE_UNAVAILABLE', reason, { submission: 'possibly_submitted' }))
+      req.reject(
+        new EngineError('BRIDGE_UNAVAILABLE', reason, { submission: 'possibly_submitted' }),
+      )
     }
     pendingControlRequests.clear()
   }
@@ -217,8 +227,10 @@ export function createGatewayBridgeSession({
       })
 
       try {
-        if (operation && !operation.installationId && bridgeRuntimeConfig.installationId)
+        if (operation && !operation.installationId && bridgeRuntimeConfig.installationId) {
           operationLedger.update(operation, { installationId: bridgeRuntimeConfig.installationId })
+          operationLedger.flushSync?.()
+        }
         const sent = sendToBridge({
           type: 'control_request',
           id,
@@ -283,30 +295,100 @@ export function createGatewayBridgeSession({
       }
     })
 
-    wss.on('connection', (ws, req) => {
-      // Reaching here means the token check passed, so a replacement can only come
-      // from another authenticated bridge — normally the same page reconnecting.
-      if (bridgeWs && bridgeWs.readyState === 1) {
+    function stopHeartbeat(ws) {
+      const timer = socketTimers.get(ws)
+      if (timer) {
+        clearInterval(timer)
+        socketTimers.delete(ws)
+      }
+    }
+
+    function startHeartbeat(ws) {
+      let isAlive = true
+      ws.on('pong', () => {
+        isAlive = true
+      })
+      const pingInterval = setInterval(() => {
+        if (ws.readyState !== 1) {
+          stopHeartbeat(ws)
+          return
+        }
+        if (!isAlive) {
+          logError('WebSocket bridge missed heartbeat pong; terminating stale connection')
+          stopHeartbeat(ws)
+          ws.terminate()
+          return
+        }
+        isAlive = false
+        try {
+          ws.ping()
+        } catch {
+          stopHeartbeat(ws)
+          ws.terminate()
+        }
+      }, pingIntervalMs)
+      socketTimers.set(ws, pingInterval)
+    }
+
+    function adoptBridge(ws, origin, configMsg = null) {
+      const previousWs = bridgeWs
+      if (previousWs && previousWs !== ws) {
         log('Replacing existing WebSocket bridge connection')
-        bridgeWs.close(1000, 'Replaced by new bridge')
+        rejectAllPending('Extension bridge replaced by a new connection')
+        stopHeartbeat(previousWs)
+        if (previousWs.readyState === 0 || previousWs.readyState === 1) {
+          previousWs.close(1000, 'Replaced by new bridge')
+        }
       }
 
-      log('Extension bridge connected (WebSocket)')
-
       bridgeWs = ws
-      bridgeRuntimeConfig.engineProtocol = null
-      bridgeRuntimeConfig.installationId = null
-      pairedBridgeOrigin = isExtensionOrigin(req.headers.origin) ? req.headers.origin : ''
+      pairedBridgeOrigin = isExtensionOrigin(origin) ? origin : ''
+      if (configMsg) {
+        applyBridgeRuntimeConfig(configMsg)
+        bridgeReady = Boolean(
+          bridgeRuntimeConfig.engineProtocol && bridgeRuntimeConfig.installationId,
+        )
+      } else {
+        bridgeRuntimeConfig.engineProtocol = null
+        bridgeRuntimeConfig.installationId = null
+        bridgeReady = false
+      }
+    }
 
-      const pingInterval = setInterval(() => {
-        if (ws.readyState === 1) ws.ping()
-      }, 20000)
+    wss.on('connection', (ws, req) => {
+      const connOrigin = req.headers.origin || ''
+      startHeartbeat(ws)
+
+      // Reaching here means the token check passed, so a replacement can only come
+      // from another authenticated bridge — normally the same page reconnecting.
+      // When a healthy configured bridge is already active, hold the newcomer until
+      // its bridge_config arrives so replacement is atomic with no protocol-null window.
+      if (bridgeWs && bridgeWs.readyState === 1 && bridgeReady) {
+        if (pendingBridgeWs && pendingBridgeWs !== ws) {
+          stopHeartbeat(pendingBridgeWs)
+          if (pendingBridgeWs.readyState === 0 || pendingBridgeWs.readyState === 1) {
+            pendingBridgeWs.close(1000, 'Superseded pending bridge')
+          }
+        }
+        pendingBridgeWs = ws
+        log('New WebSocket bridge connected; awaiting bridge_config for atomic replacement')
+      } else {
+        log('Extension bridge connected (WebSocket)')
+        adoptBridge(ws, connOrigin, null)
+      }
 
       ws.on('close', () => {
-        clearInterval(pingInterval)
+        stopHeartbeat(ws)
+        if (pendingBridgeWs === ws) {
+          pendingBridgeWs = null
+          return
+        }
         if (bridgeWs !== ws) return
         log('Extension bridge disconnected (WebSocket)')
         bridgeWs = null
+        bridgeReady = false
+        bridgeRuntimeConfig.engineProtocol = null
+        bridgeRuntimeConfig.installationId = null
         pairedBridgeOrigin = ''
         if (!isBridgeConnected()) {
           rejectAllPending('Extension bridge disconnected')
@@ -330,6 +412,34 @@ export function createGatewayBridgeSession({
             if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'pong' }))
             return
           }
+          if (ws === pendingBridgeWs) {
+            if (msg.type === 'bridge_config') {
+              pendingBridgeWs = null
+              const hasCompleteConfig = Boolean(
+                msg.engineProtocol &&
+                  typeof msg.installationId === 'string' &&
+                  msg.installationId.trim(),
+              )
+              if (!hasCompleteConfig) {
+                logError('Rejected incomplete pending WebSocket bridge_config; keeping active bridge')
+                stopHeartbeat(ws)
+                if (ws.readyState === 0 || ws.readyState === 1) {
+                  ws.close(1008, 'Incomplete bridge_config')
+                }
+                return
+              }
+              adoptBridge(ws, connOrigin, msg)
+            }
+            return
+          }
+          if (ws !== bridgeWs) return
+          if (msg.type === 'bridge_config') {
+            applyBridgeRuntimeConfig(msg)
+            bridgeReady = Boolean(
+              bridgeRuntimeConfig.engineProtocol && bridgeRuntimeConfig.installationId,
+            )
+            return
+          }
           handleBridgeMessage(msg)
         } catch {
           logError('WebSocket bridge message handler failed; closing this bridge')
@@ -349,6 +459,7 @@ export function createGatewayBridgeSession({
     getRequestTimeoutMs,
     applyBridgeRuntimeConfig,
     isBridgeConnected,
+    isBridgeReady,
     getBridgeType,
     sendToBridge,
     rejectAllPending,

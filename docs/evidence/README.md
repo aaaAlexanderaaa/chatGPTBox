@@ -2,13 +2,18 @@
 doc_type: guide
 status: current
 authority: guidance
-last_reconciled: 2026-12-05
+last_reconciled: 2026-12-25
 ---
 
 # Verification evidence
 
 Evidence records state what was inspected or run, the result, and its scope.
 Keep temporary captures and account data outside Git.
+
+- [2026-12-25 discipline alignment](2026-12-25-discipline-update.md)
+  records the `template-project` (`2026.12.4`, commit `db6b3eb`) delta
+  comparison, opt-in Node `--ring-guard` adaptation, local carrier retention,
+  and contract/skill updates.
 
 - [2026-12-05 discipline alignment](2026-12-05-discipline-update.md)
   records the `template-project` (`2026.11.11`, commit `2861b1a`) delta
@@ -50,10 +55,15 @@ Keep temporary captures and account data outside Git.
   diagnostics, the later runtime-discovery repair, live Get/MCP validation and
   the limits of the historical diagnosis.
 
+- [2026-10-30 browser experience review](2026-10-30-browser-experience-review.md)
+  records the critical review and scope trade-offs for direct AI-website use,
+  local paste redaction, desktop-tool reuse comparison, and native draft
+  rewriting.
 - [2026-10-30 ChatGPT native input](2026-10-30-chatgpt-native-input.md)
   records local paste/rewrite and regex reviews, corrected defects, controlled
   browser and real guest-editor checks, and the October 31 installed v4.3.0 delivery.
-  Logged-in rich-editor and transition acceptance remain open.
+  Known ProseMirror extension-Undo, OS IME, and live BFCache limits remain
+  documented in [product contracts](../product/contracts.md).
 
 Earlier dated implementation reports remain at their original linked paths as
 historical records.

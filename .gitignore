@@ -10,6 +10,11 @@ build/
 /browser-extensions/
 /browser extension/
 *.log
+# Local environment secrets and private keys
+.env
+.env.*
+*.pem
+*.key
 # Browser captures may retain account/session data even when marked sanitized.
 *.har
 *.har.*

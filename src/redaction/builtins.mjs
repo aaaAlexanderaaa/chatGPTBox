@@ -102,13 +102,14 @@ export const BUILTIN_DETECTORS = Object.freeze([
     pack: 'secrets',
     label: 'Cloud & SaaS keys (AWS / Google / Slack / GitLab / Stripe)',
     createRegex: () =>
-      /\b(?:AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|xox[baprs]-[0-9A-Za-z-]{10,}|glpat-[0-9A-Za-z_-]{20,}|[sr]k_(?:live|test)_[0-9A-Za-z]{20,})\b/g,
+      /\b(?:AKIA[0-9A-Z]{16}\b|AIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])|xox[baprs]-[0-9A-Za-z-]{10,}(?![0-9A-Za-z-])|glpat-[0-9A-Za-z_-]{20,}(?![0-9A-Za-z_-])|[sr]k_(?:live|test)_[0-9A-Za-z]{20,}\b)/g,
   },
   {
     id: 'jwt',
     pack: 'secrets',
     label: 'JWT tokens',
-    createRegex: () => /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
+    createRegex: () =>
+      /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?![A-Za-z0-9_-])/g,
   },
   {
     id: 'privateKey',

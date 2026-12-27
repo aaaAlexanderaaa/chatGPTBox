@@ -1,16 +1,12 @@
-import { languages } from 'countries-list'
 import { getUserConfig } from './storage.mjs'
 import { normalizeLanguageKey, preferredLanguageKey } from './language-preference.mjs'
 
-export const languageList = { auto: { name: 'Auto', native: 'Auto' }, ...languages }
-languageList.zh.name = 'Chinese (Simplified)'
-languageList.zh.native = '简体中文'
-languageList.zhHant = { ...languageList.zh }
-languageList.zhHant.name = 'Chinese (Traditional)'
-languageList.zhHant.native = '正體中文'
-languageList.in = {}
-languageList.in.name = 'Indonesia'
-languageList.in.native = 'Indonesia'
+export const languageList = Object.freeze({
+  auto: { name: 'Auto', native: 'Auto' },
+  en: { name: 'English', native: 'English' },
+  zh: { name: 'Chinese (Simplified)', native: '简体中文' },
+  zhHant: { name: 'Chinese (Traditional)', native: '正體中文' },
+})
 
 export async function getUserLanguage() {
   return languageList[normalizeLanguageKey((await getUserConfig()).userLanguage)]?.name || 'English'

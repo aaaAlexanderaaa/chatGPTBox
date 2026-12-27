@@ -1,91 +1,237 @@
 /* eslint-env node */
-import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
+import * as acorn from 'acorn'
+import { transformSync } from '@babel/core'
 import { describe, expect, it } from 'vitest'
 
-// The module seam's structural guarantee (roadmap A1): modules may only
-// import `api.mjs` from the extension core, and core code may only reach
-// modules through the four aggregation files. eslint enforces the same rule
-// (see .eslintrc.json overrides); this test walks the tree so CI catches a
-// violation even when the lint step was skipped.
+const repoRoot = process.cwd()
+const srcRoot = path.join(repoRoot, 'src')
+const scriptsRoot = path.join(repoRoot, 'scripts')
 
-const root = path.resolve(process.cwd(), 'src')
-const modulesDir = path.join(root, 'modules')
-const seam = path.join(modulesDir, 'api.mjs')
-
-const AGGREGATION_BASENAMES = new Set([
-  'api.mjs',
-  'index.mjs',
-  'background-services.mjs',
-  'settings-cards.mjs',
-])
-
-function* walk(dir) {
+function* walkSourceFiles(dir) {
+  if (!existsSync(dir)) return
   for (const name of readdirSync(dir)) {
     const full = path.join(dir, name)
-    if (statSync(full).isDirectory()) yield* walk(full)
-    else if (/\.(mjs|jsx|js)$/.test(name)) yield full
+    const st = statSync(full)
+    if (st.isDirectory()) yield* walkSourceFiles(full)
+    else if (/\.(?:mjs|jsx|js)$/.test(name)) yield full
   }
 }
 
-const IMPORT_RE = /(?:^|\n)\s*(?:import|export)\s[^'"\n]*?from\s*['"]([^'"]+)['"]/g
+const astImportCache = new Map()
 
-function importsOf(file) {
-  const source = readFileSync(file, 'utf8')
-  return [...source.matchAll(IMPORT_RE)].map((match) => match[1])
+function parseProgram(filePath) {
+  let code = readFileSync(filePath, 'utf8')
+  // Strip optional shebang (e.g. scripts/mcp-server.mjs)
+  if (code.startsWith('#!')) {
+    code = code.slice(code.indexOf('\n') + 1)
+  }
+  if (filePath.endsWith('.jsx')) {
+    const transformed = transformSync(code, {
+      filename: filePath,
+      babelrc: false,
+      configFile: false,
+      plugins: [
+        [
+          '@babel/plugin-transform-react-jsx',
+          { runtime: 'automatic', importSource: 'preact' },
+        ],
+      ],
+    })
+    code = transformed?.code || ''
+  }
+  return acorn.parse(code, {
+    ecmaVersion: 'latest',
+    sourceType: 'module',
+    allowHashBang: true,
+  })
 }
 
-function resolveSpecifier(fromFile, specifier) {
-  if (!specifier.startsWith('.')) return null
-  return path.resolve(path.dirname(fromFile), specifier)
+function walkAst(node, visit) {
+  if (!node || typeof node !== 'object') return
+  visit(node)
+  for (const key of Object.keys(node)) {
+    if (key === 'loc' || key === 'start' || key === 'end') continue
+    const value = node[key]
+    if (Array.isArray(value)) {
+      for (const item of value) walkAst(item, visit)
+    } else if (value && typeof value.type === 'string') {
+      walkAst(value, visit)
+    }
+  }
 }
 
-describe('module boundary', () => {
-  const moduleFiles = [...walk(modulesDir)]
+function getFileSpecifiers(filePath) {
+  if (astImportCache.has(filePath)) return astImportCache.get(filePath)
+  const ast = parseProgram(filePath)
+  const staticSpecifiers = []
+  const allSpecifiers = []
 
-  it('found the module tree', () => {
-    expect(moduleFiles.length).toBeGreaterThan(0)
+  walkAst(ast, (node) => {
+    if (
+      (node.type === 'ImportDeclaration' ||
+        node.type === 'ExportNamedDeclaration' ||
+        node.type === 'ExportAllDeclaration') &&
+      node.source &&
+      typeof node.source.value === 'string'
+    ) {
+      staticSpecifiers.push(node.source.value)
+      allSpecifiers.push(node.source.value)
+    } else if (
+      node.type === 'ImportExpression' &&
+      node.source?.type === 'Literal' &&
+      typeof node.source.value === 'string'
+    ) {
+      allSpecifiers.push(node.source.value)
+    }
   })
 
-  it.each(moduleFiles.map((file) => [path.relative(root, file), file]))(
-    '%s imports only the seam from the core',
-    (_relative, file) => {
-      if (AGGREGATION_BASENAMES.has(path.basename(file)) && path.dirname(file) === modulesDir) {
-        return
+  const result = { staticSpecifiers, allSpecifiers }
+  astImportCache.set(filePath, result)
+  return result
+}
+
+const RESOLVE_EXTENSIONS = ['.mjs', '.jsx', '.js']
+
+function resolveLocalImport(fromFile, specifier) {
+  if (!specifier.startsWith('.')) return null
+  const clean = specifier.split('?')[0]
+  if (/\.(?:css|json|svg|png|jpg|woff2?)$/i.test(clean)) return null
+  const base = path.resolve(path.dirname(fromFile), clean)
+  if (existsSync(base) && statSync(base).isFile()) return base
+  for (const ext of RESOLVE_EXTENSIONS) {
+    const candidate = `${base}${ext}`
+    if (existsSync(candidate) && statSync(candidate).isFile()) return candidate
+  }
+  for (const ext of RESOLVE_EXTENSIONS) {
+    const indexCandidate = path.join(base, `index${ext}`)
+    if (existsSync(indexCandidate) && statSync(indexCandidate).isFile()) return indexCandidate
+  }
+  return null
+}
+
+function collectStaticImportGraph(entryFiles) {
+  const visitedFiles = new Set()
+  const packageImports = new Map() // pkg -> Array<fromRelativePath>
+  const stack = [...entryFiles]
+
+  while (stack.length > 0) {
+    const current = stack.pop()
+    if (visitedFiles.has(current)) continue
+    visitedFiles.add(current)
+
+    const { staticSpecifiers } = getFileSpecifiers(current)
+    for (const specifier of staticSpecifiers) {
+      if (specifier.startsWith('.')) {
+        const resolved = resolveLocalImport(current, specifier)
+        if (resolved && !visitedFiles.has(resolved)) {
+          stack.push(resolved)
+        }
+      } else {
+        const rootPkg = specifier.startsWith('@')
+          ? specifier.split('/').slice(0, 2).join('/')
+          : specifier.split('/')[0]
+        if (!packageImports.has(rootPkg)) packageImports.set(rootPkg, [])
+        packageImports.get(rootPkg).push(path.relative(repoRoot, current))
       }
-      for (const specifier of importsOf(file)) {
-        const resolved = resolveSpecifier(file, specifier)
-        if (!resolved) continue
-        const escapesModule =
-          !resolved.startsWith(`${modulesDir}${path.sep}`) && resolved !== modulesDir
-        if (escapesModule && resolved !== seam) {
-          expect.unreachable(
-            `"${specifier}" escapes the module; import the seam (api.mjs) or take an injected dependency`,
-          )
+    }
+  }
+
+  return { visitedFiles, packageImports }
+}
+
+const RETIRED_IMPORT_PATTERNS = [
+  /(?:^|\/)modules(?:\/|$)/,
+  /dsh-bridge/,
+  /DshDecisionCard/,
+  /dsh-decision-state/,
+  /DshEngineTab/,
+  /grok-web/,
+  /grok-proxy/,
+  /grok-probe/,
+  /GrokWebTab/,
+  /gateway-grok-routes/,
+  /grok-conversation-routes/,
+  /^countries-list(?:\/|$)/,
+  /^react-toastify(?:\/|$)/,
+]
+
+describe('AST-enforced bundle isolation & architecture boundaries', () => {
+  it('enforces that shared, background, and content-script never statically import re2js, pdfjs-dist, or echarts', () => {
+    const bundles = {
+      shared: [
+        path.join(srcRoot, 'utils/index.mjs'),
+        path.join(srcRoot, '_locales/i18n-react.mjs'),
+        path.join(srcRoot, 'components/index.mjs'),
+      ],
+      background: [path.join(srcRoot, 'background/index.mjs')],
+      'content-script': [path.join(srcRoot, 'content-script/shell.mjs')],
+    }
+    const forbiddenPackages = ['re2js', 'pdfjs-dist', 'echarts', 'countries-list', 'react-toastify']
+
+    for (const [bundleName, entries] of Object.entries(bundles)) {
+      const { visitedFiles, packageImports } = collectStaticImportGraph(entries)
+      expect(visitedFiles.size).toBeGreaterThan(0)
+      for (const pkg of forbiddenPackages) {
+        const importers = packageImports.get(pkg) || []
+        expect(
+          importers,
+          `Bundle "${bundleName}" must never statically import "${pkg}" (imported by: ${importers.join(', ')})`,
+        ).toEqual([])
+      }
+    }
+  })
+
+  it('has zero leftover imports to retired DSH, src/modules, Grok Web, or removed dependencies', () => {
+    expect(existsSync(path.join(srcRoot, 'modules'))).toBe(false)
+    expect(existsSync(path.join(srcRoot, 'services/clients/grok-web'))).toBe(false)
+    expect(existsSync(path.join(srcRoot, 'manifest.v2.json'))).toBe(false)
+    expect(existsSync(path.join(srcRoot, 'rules.json'))).toBe(false)
+
+    const violations = []
+    for (const file of [...walkSourceFiles(srcRoot), ...walkSourceFiles(scriptsRoot)]) {
+      const { allSpecifiers } = getFileSpecifiers(file)
+      for (const specifier of allSpecifiers) {
+        for (const pattern of RETIRED_IMPORT_PATTERNS) {
+          if (pattern.test(specifier)) {
+            violations.push(`${path.relative(repoRoot, file)} -> ${specifier}`)
+          }
         }
       }
-    },
-  )
+    }
+    expect(violations).toEqual([])
+  })
 
-  it('core files reach modules only through the aggregation files', () => {
-    const coreFiles = [...walk(root)].filter((file) => !file.startsWith(modulesDir))
-    for (const file of coreFiles) {
-      for (const specifier of importsOf(file)) {
-        const resolved = resolveSpecifier(file, specifier)
-        if (!resolved) continue
-        const inModules = resolved === modulesDir || resolved.startsWith(`${modulesDir}${path.sep}`)
-        if (!inModules) continue
-        const basename = path.basename(resolved)
-        const isAggregation = resolved === modulesDir || AGGREGATION_BASENAMES.has(basename)
-        // Aggregation basenames deeper inside modules/ (e.g. some module's own
-        // index.mjs) are still module internals — only the top-level files count.
-        const isTopLevel = path.dirname(resolved) === modulesDir
-        expect(
-          isAggregation &&
-            (!AGGREGATION_BASENAMES.has(basename) || isTopLevel || resolved === modulesDir),
-          `${path.relative(root, file)} reaches into modules via "${specifier}"`,
-        ).toBe(true)
-      }
+  it('hardens Chromium MV3 manifest web_accessible_resources with use_dynamic_url and removes retired assets', () => {
+    const manifest = JSON.parse(readFileSync(path.join(srcRoot, 'manifest.json'), 'utf8'))
+    expect(manifest.manifest_version).toBe(3)
+    expect(manifest.declarative_net_request).toBeUndefined()
+    expect(
+      manifest.content_scripts.some((entry) =>
+        (entry.js || []).some((file) => file.includes('grok-proxy')),
+      ),
+    ).toBe(false)
+    expect(Array.isArray(manifest.web_accessible_resources)).toBe(true)
+    expect(manifest.web_accessible_resources.length).toBeGreaterThan(0)
+    for (const entry of manifest.web_accessible_resources) {
+      expect(entry.use_dynamic_url).toBe(true)
+      expect(entry.resources || []).not.toContain('locales/*.json')
+    }
+  })
+
+  it('does not eagerly load genui-charts.js via static script tags in extension HTML pages', () => {
+    const htmlPages = [
+      'src/popup/index.html',
+      'src/options/index.html',
+      'src/pages/ApiServer/index.html',
+      'src/pages/IndependentPanel/index.html',
+    ]
+    for (const relative of htmlPages) {
+      const html = readFileSync(path.join(repoRoot, relative), 'utf8')
+      expect(html, `${relative} should load genui-charts.js lazily on demand`).not.toContain(
+        'genui-charts.js',
+      )
     }
   })
 })

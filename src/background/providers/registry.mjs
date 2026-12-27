@@ -1,9 +1,7 @@
-// Provider registry: L1 custom providers plus ChatGPT Web, Grok Web, Gemini Web, and DSH.
+// Provider registry: L1 custom providers plus ChatGPT Web and Gemini Web.
 
 import customApiProvider from './custom-api.mjs'
-import dshBridgeProvider from './dsh-bridge.mjs'
 import chatgptWebHostProvider from './chatgpt-web.mjs'
-import grokWebHostProvider from './grok-web.mjs'
 import geminiWebProvider from './gemini-web.mjs'
 import claudeApiProvider from './claude-api.mjs'
 import ollamaApiProvider from './ollama-api.mjs'
@@ -13,10 +11,8 @@ import { assertProviderAdapter } from './adapter-contract.mjs'
 import { resolveEngine } from '../../config/engine-selection.mjs'
 
 const RAW_PROVIDERS = [
-  dshBridgeProvider,
   customApiProvider,
   chatgptWebHostProvider,
-  grokWebHostProvider,
   geminiWebProvider,
   claudeApiProvider,
   ollamaApiProvider,
@@ -58,9 +54,6 @@ export async function executeApi(session, port, config, ctx) {
   let errorCode
   if (resolved.kind === 'chatgpt-web' && config?.chatgptWebEnabled === false) {
     error = 'ChatGPT Web is disabled. Enable it in Settings → Engines & API.'
-    errorCode = 'ENGINE_DISABLED'
-  } else if (resolved.kind === 'grok-web' && config?.grokWebEnabled !== true) {
-    error = 'Grok Web is disabled. Enable it in Settings → Engines & API.'
     errorCode = 'ENGINE_DISABLED'
   } else if (resolved.kind === 'gemini-web' && config?.geminiWebEnabled !== true) {
     error = 'Gemini Web is disabled. Enable it in Settings → Engines & API.'

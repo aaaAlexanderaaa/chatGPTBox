@@ -22,7 +22,6 @@ import {
   createGatewayCompletionHandlers,
 } from '../scripts/lib/gateway-completions.mjs'
 import { createGatewayChatgptHandlers } from '../scripts/lib/gateway-chatgpt-routes.mjs'
-import { createGatewayGrokHandlers } from '../scripts/lib/gateway-grok-routes.mjs'
 import { createGatewayWriteOperations } from '../scripts/lib/gateway-write-operations.mjs'
 
 const draftsWriteClientSource = fs.readFileSync(
@@ -70,9 +69,7 @@ describe('API gateway compatibility contract', () => {
       new URL('../src/engines/adapters.mjs', import.meta.url),
       'utf8',
     )
-    expect(adapterSource).toContain(
-      "if (definition.id === 'chatgptweb') return CHATGPT_WEB_DEFAULT_MODEL_SLUG",
-    )
+    expect(adapterSource).toContain('return CHATGPT_WEB_DEFAULT_MODEL_SLUG')
   })
 
   it('lets the gateway choose the current model for a new Drafts conversation', () => {
@@ -263,54 +260,11 @@ describe('API gateway compatibility contract', () => {
     expect(send).toHaveBeenCalledTimes(1)
   })
 
-  it('does not mark Grok pre-POST failures as ambiguous_dispatch and requires previousResponseID before ledger begin', async () => {
-    const ledger = {
-      records: new Map(),
-      begin: vi.fn(() => ({ kind: 'new', record: { operationId: 'grok-op' } })),
-      abort: vi.fn(),
-      ambiguous: vi.fn(),
-      complete: vi.fn(),
-    }
-    const writeOps = createGatewayWriteOperations({
-      operationLedger: ledger,
-      log() {},
-      logError() {},
-    })
-    const grok = createGatewayGrokHandlers({
-      bridge: {
-        isBridgeConnected: () => true,
-        sendControlRequestToBridge: async () => ({
-          dispatched: false,
-          error: 'Please login at https://grok.com first',
-        }),
-        bridgeRuntimeConfig: { requestTimeoutMs: 60_000 },
-      },
-      writeOps,
-      operationLedger: ledger,
-      readBodyObject: async (req) => req.body,
-    })
-
-    const missingPrevRes = makeRes()
-    await grok.handleGrokConversationMessage(
-      { headers: {}, body: { query: 'follow up' } },
-      missingPrevRes,
-      'conv-1',
-    )
-    expect(missingPrevRes.writeHead).toHaveBeenCalledWith(400, expect.anything())
-    expect(ledger.begin).not.toHaveBeenCalled()
-
-    const prePostRes = makeRes()
-    await grok.handleGrokConversationCreate({ headers: {}, body: { query: 'hi' } }, prePostRes)
-    expect(ledger.abort).toHaveBeenCalledTimes(1)
-    expect(ledger.ambiguous).not.toHaveBeenCalled()
-    expect(prePostRes.writeHead.mock.calls[0][0]).not.toBe(409)
-  })
-
-  it('obtains /v1/models from registered, enabled engine catalogs without restoring stale Grok slugs', async () => {
+  it('obtains /v1/models from registered, enabled engine catalogs without restoring stale slugs', async () => {
     const send = vi.fn(async (_action, command) =>
       command.method === 'engines.list'
-        ? [{ id: 'grokweb', route: 'grok-web', enabled: true }]
-        : { items: [], source: 'account-probe', availability: 'unknown' },
+        ? [{ id: 'geminiweb', route: 'gemini-web', enabled: true }]
+        : { items: [], source: 'page-check', availability: 'unknown' },
     )
     const { handleModels } = createGatewayCompletionHandlers({
       bridge: { sendControlRequestToBridge: send },
@@ -325,62 +279,8 @@ describe('API gateway compatibility contract', () => {
     expect(send).toHaveBeenCalledWith('engine.request', { method: 'engines.list' })
     expect(send).toHaveBeenCalledWith('engine.request', {
       method: 'engines.models',
-      payload: { engineId: 'grokweb', query: { refresh: true } },
+      payload: { engineId: 'geminiweb', query: { refresh: true } },
     })
-  })
-
-  it('maps post-dispatch Grok 429 to HTTP 429 instead of ambiguous_dispatch', async () => {
-    const ledger = {
-      records: new Map(),
-      begin: vi.fn(() => ({ kind: 'new', record: { operationId: 'grok-429-op' } })),
-      abort: vi.fn(),
-      ambiguous: vi.fn(),
-      complete: vi.fn(),
-    }
-    const writeOps = createGatewayWriteOperations({
-      operationLedger: ledger,
-      log() {},
-      logError() {},
-    })
-    const grok = createGatewayGrokHandlers({
-      bridge: {
-        isBridgeConnected: () => true,
-        sendControlRequestToBridge: async () => {
-          throw new Error('Grok Web request failed (429): Too Many Requests')
-        },
-        bridgeRuntimeConfig: { requestTimeoutMs: 60_000 },
-      },
-      writeOps,
-      operationLedger: ledger,
-      readBodyObject: async (req) => req.body,
-    })
-
-    const res = makeRes()
-    await grok.handleGrokConversationCreate({ headers: {}, body: { query: 'hi' } }, res)
-    expect(res.writeHead).toHaveBeenCalledWith(429, expect.anything())
-    expect(ledger.ambiguous).toHaveBeenCalledTimes(1)
-  })
-
-  it('maps null Grok conversation GET and refresh replies to HTTP 502', async () => {
-    const grok = createGatewayGrokHandlers({
-      bridge: {
-        isBridgeConnected: () => true,
-        sendControlRequestToBridge: async () => null,
-        bridgeRuntimeConfig: { requestTimeoutMs: 60_000 },
-      },
-      writeOps: {},
-      operationLedger: {},
-    })
-
-    const getRes = makeRes()
-    await grok.handleGrokConversationGet('conv-1', getRes)
-    expect(getRes.writeHead).toHaveBeenCalledWith(502, { 'Content-Type': 'application/json' })
-    expect(getRes.end.mock.calls[0][0]).toContain('Grok conversation get returned null')
-
-    const refreshRes = makeRes()
-    await grok.handleGrokConversationRefresh('conv-1', refreshRes)
-    expect(refreshRes.writeHead).toHaveBeenCalledWith(502, { 'Content-Type': 'application/json' })
-    expect(refreshRes.end.mock.calls[0][0]).toContain('Grok conversation refresh returned null')
   })
 
   it('preserves a common unknown-result error with its original run identity', () => {

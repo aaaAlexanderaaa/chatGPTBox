@@ -194,11 +194,9 @@ describe('WP-1 persistent task store, background runner, and action badge priori
     expect(t1.status).toBe('incomplete')
     expect(t1.outcome).toBe('incomplete')
 
-    expect(resolveActionBadge({ dshWaiting: 2, rateLimited: true, unreadTasks: 5 }).text).toBe('2')
-    expect(resolveActionBadge({ dshWaiting: 0, rateLimited: true, unreadTasks: 5 }).text).toBe(
-      '429',
-    )
-    expect(resolveActionBadge({ dshWaiting: 0, rateLimited: false, unreadTasks: 3 }).text).toBe('3')
+    expect(resolveActionBadge({ rateLimited: true, unreadTasks: 5 }).text).toBe('429')
+    expect(resolveActionBadge({ rateLimited: false, unreadTasks: 3 }).text).toBe('3')
+    expect(resolveActionBadge({ rateLimited: false, unreadTasks: 0 }).text).toBe('')
   })
 
   it('runs a background assistant task to completion even with no attached UI subscriber', async () => {

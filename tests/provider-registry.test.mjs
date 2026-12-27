@@ -22,10 +22,6 @@ function l1Config(format, id, modelId, extra = {}) {
 }
 
 const SESSION_BY_ROUTE = {
-  'dsh-bridge': {
-    session: { modelName: 'dsh/agent' },
-    config: {},
-  },
   'custom-api': {
     session: { modelName: 'tokendance/deepseek-v4.1-flash' },
     config: { l1Providers: createDefaultL1Providers() },
@@ -33,10 +29,6 @@ const SESSION_BY_ROUTE = {
   'chatgpt-web': {
     session: { modelName: 'chatgptweb/gpt-5-6-thinking' },
     config: {},
-  },
-  'grok-web': {
-    session: { modelName: 'grokweb/grok-chat-expert' },
-    config: { grokWebEnabled: true },
   },
   'gemini-web': {
     session: { modelName: 'geminiweb/gemini-4-neon-high' },
@@ -61,8 +53,8 @@ const SESSION_BY_ROUTE = {
 }
 
 describe('provider registry', () => {
-  it('has exactly 9 providers', () => {
-    expect(PROVIDERS.length).toBe(9)
+  it('has exactly 7 providers', () => {
+    expect(PROVIDERS.length).toBe(7)
   })
 
   it('each provider exposes { route, match, run }', () => {
@@ -79,10 +71,8 @@ describe('provider registry', () => {
   })
 
   const EXPECTED_ORDER = [
-    'dsh-bridge',
     'custom-api',
     'chatgpt-web',
-    'grok-web',
     'gemini-web',
     'claude-api',
     'ollama-api',
@@ -90,7 +80,7 @@ describe('provider registry', () => {
     'gpt-completion-api',
   ]
 
-  it('preserves L1/L2/L3 routing order', () => {
+  it('preserves L1/L2 routing order', () => {
     expect(PROVIDERS.map((p) => p.route)).toEqual(EXPECTED_ORDER)
   })
 
@@ -112,12 +102,9 @@ describe('provider registry', () => {
     expect(detectExecutionRoute(session, { chatgptWebEnabled: false })).toBe('unknown')
   })
 
-  it('does not match Grok Web when the enable slide is off', () => {
-    const session = { modelName: 'grokweb/grok-chat-expert' }
-    expect(detectExecutionRoute(session, { grokWebEnabled: false })).toBe('unknown')
-  })
-
-  it('does not keep moonshot or vendor API routes', () => {
+  it('does not keep retired DSH, Grok, moonshot, or vendor API routes', () => {
+    expect(PROVIDERS.map((p) => p.route)).not.toContain('dsh-bridge')
+    expect(PROVIDERS.map((p) => p.route)).not.toContain('grok-web')
     expect(PROVIDERS.map((p) => p.route)).not.toContain('moonshot-web')
     expect(PROVIDERS.map((p) => p.route)).not.toContain('chatgpt-api')
     expect(PROVIDERS.map((p) => p.route)).not.toContain('openrouter-api')

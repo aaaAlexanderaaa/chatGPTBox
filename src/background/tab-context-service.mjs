@@ -41,9 +41,62 @@ export async function listOpenTabsForExtensionPage(
   }))
 }
 
+export const MAX_PDF_PROBE_BYTES = 1024
+const PDF_MAGIC_LENGTH = 5
+
+async function readBoundedProbeBytes(response, maxBytes, controller) {
+  if (response.body && typeof response.body.getReader === 'function') {
+    const reader = response.body.getReader()
+    const head = new Uint8Array(PDF_MAGIC_LENGTH)
+    let total = 0
+    try {
+      for (let step = await reader.read(); !step.done; step = await reader.read()) {
+        const value = step.value
+        const chunk =
+          value instanceof Uint8Array
+            ? value
+            : value instanceof ArrayBuffer
+            ? new Uint8Array(value)
+            : new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+        if (chunk.byteLength === 0) continue
+        const needed = PDF_MAGIC_LENGTH - total
+        const slice = chunk.subarray(0, needed)
+        head.set(slice, total)
+        total += slice.byteLength
+        if (total >= PDF_MAGIC_LENGTH) {
+          await reader.cancel().catch(() => {})
+          controller?.abort()
+          break
+        }
+      }
+    } finally {
+      reader.releaseLock?.()
+    }
+    return total > 0 ? head.subarray(0, total) : null
+  }
+
+  const rawLength = response.headers?.get?.('content-length')
+  if (rawLength != null && rawLength !== '') {
+    const declared = Number(rawLength)
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      await response.body?.cancel?.().catch(() => {})
+      controller?.abort()
+      return null
+    }
+  }
+
+  if (typeof response.arrayBuffer === 'function') {
+    const buf = new Uint8Array(await response.arrayBuffer())
+    if (buf.byteLength > maxBytes) return null
+    return buf
+  }
+  return null
+}
+
 async function probePdfUrlResource(url, fetchImpl = globalThis.fetch) {
   if (typeof fetchImpl !== 'function' || !/^https?:\/\//i.test(url)) return null
-  const isPdfMime = (contentType) => /^application\/(?:x-)?pdf\b/i.test(String(contentType || '').trim())
+  const isPdfMime = (contentType) =>
+    /^application\/(?:x-)?pdf\b/i.test(String(contentType || '').trim())
   const controller = typeof AbortController === 'function' ? new AbortController() : null
   const timer = controller ? setTimeout(() => controller.abort(), 4000) : null
   try {
@@ -53,9 +106,18 @@ async function probePdfUrlResource(url, fetchImpl = globalThis.fetch) {
       ...(controller ? { signal: controller.signal } : {}),
     })
     if (head?.ok && isPdfMime(head.headers?.get?.('content-type'))) {
+      await head.body?.cancel?.().catch(() => {})
       return { pdfUrl: head.url || url }
     }
-    if (!head || [403, 405, 501].includes(head.status) || !head.headers?.get?.('content-type')) {
+    await head?.body?.cancel?.().catch(() => {})
+    const headContentType = String(head?.headers?.get?.('content-type') || '').trim()
+    const isAmbiguousBinaryMime = /^(?:application|binary)\/octet-stream\b/i.test(headContentType)
+    if (
+      !head ||
+      [403, 405, 501].includes(head.status) ||
+      !headContentType ||
+      isAmbiguousBinaryMime
+    ) {
       const ranged = await fetchImpl(url, {
         method: 'GET',
         credentials: 'include',
@@ -64,21 +126,24 @@ async function probePdfUrlResource(url, fetchImpl = globalThis.fetch) {
       })
       if (ranged?.ok) {
         if (isPdfMime(ranged.headers?.get?.('content-type'))) {
+          await ranged.body?.cancel?.().catch(() => {})
+          controller?.abort()
           return { pdfUrl: ranged.url || url }
         }
-        if (typeof ranged.arrayBuffer === 'function') {
-          const buf = new Uint8Array(await ranged.arrayBuffer())
-          if (
-            buf.length >= 5 &&
-            buf[0] === 0x25 &&
-            buf[1] === 0x50 &&
-            buf[2] === 0x44 &&
-            buf[3] === 0x46 &&
-            buf[4] === 0x2d
-          ) {
-            return { pdfUrl: ranged.url || url }
-          }
+        const buf = await readBoundedProbeBytes(ranged, MAX_PDF_PROBE_BYTES, controller)
+        if (
+          buf &&
+          buf.length >= 5 &&
+          buf[0] === 0x25 &&
+          buf[1] === 0x50 &&
+          buf[2] === 0x44 &&
+          buf[3] === 0x46 &&
+          buf[4] === 0x2d
+        ) {
+          return { pdfUrl: ranged.url || url }
         }
+      } else {
+        await ranged?.body?.cancel?.().catch(() => {})
       }
     }
   } catch {
@@ -160,7 +225,10 @@ export async function extractTabsContextForExtensionPage(
 ) {
   requireExtensionPageSender(sender, 'Extracting tab contexts requires an extension page')
   const requestedIds = Array.isArray(data?.tabIds)
-    ? [...new Set(data.tabIds.filter((id) => Number.isInteger(id)))].slice(0, MAX_MULTI_TAB_SELECTION)
+    ? [...new Set(data.tabIds.filter((id) => Number.isInteger(id)))].slice(
+        0,
+        MAX_MULTI_TAB_SELECTION,
+      )
     : []
   if (requestedIds.length === 0) {
     const query = Number.isInteger(data?.windowId)

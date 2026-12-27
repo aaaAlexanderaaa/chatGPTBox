@@ -14,14 +14,8 @@ import { cn } from '../../utils/cn.mjs'
 import { parseIntWithClamp } from '../../utils/index.mjs'
 import {
   DEFAULT_ANSWER_SCROLL_MARGIN,
-  DEFAULT_FLOATING_WINDOW_HEIGHT,
-  DEFAULT_FLOATING_WINDOW_WIDTH,
   MAX_ANSWER_SCROLL_MARGIN,
-  MAX_FLOATING_WINDOW_HEIGHT,
-  MAX_FLOATING_WINDOW_WIDTH,
   MIN_ANSWER_SCROLL_MARGIN,
-  MIN_FLOATING_WINDOW_HEIGHT,
-  MIN_FLOATING_WINDOW_WIDTH,
 } from '../../config/limits.mjs'
 
 const CODE_THEME_OPTIONS = [
@@ -93,8 +87,8 @@ AccentPicker.propTypes = {
 
 /**
  * AppearanceTab - Focused single-screen Appearance & Interaction page:
- * Theme & Send shortcut + core window toggles upfront; Accent/Code theme details
- * and window dimensions/scroll tolerance cleanly tucked into collapsible drawers.
+ * Theme & Send shortcut + reading interaction toggles upfront; Accent/Code theme
+ * details and auto-scroll lock threshold cleanly tucked into collapsible drawers.
  */
 export function AppearanceTab({ config, updateConfig, expandedSection = '', openNonce = 0 }) {
   const { t } = useTranslation()
@@ -103,18 +97,6 @@ export function AppearanceTab({ config, updateConfig, expandedSection = '', open
     label: t(opt.label),
   }))
 
-  const floatingWidth = parseIntWithClamp(
-    config.floatingWindowWidth,
-    DEFAULT_FLOATING_WINDOW_WIDTH,
-    MIN_FLOATING_WINDOW_WIDTH,
-    MAX_FLOATING_WINDOW_WIDTH,
-  )
-  const floatingHeight = parseIntWithClamp(
-    config.floatingWindowHeight,
-    DEFAULT_FLOATING_WINDOW_HEIGHT,
-    MIN_FLOATING_WINDOW_HEIGHT,
-    MAX_FLOATING_WINDOW_HEIGHT,
-  )
   const scrollMargin = parseIntWithClamp(
     config.answerScrollMargin,
     DEFAULT_ANSWER_SCROLL_MARGIN,
@@ -129,7 +111,7 @@ export function AppearanceTab({ config, updateConfig, expandedSection = '', open
       'GitHub Light',
   )}`
 
-  const windowDetailSummary = `${floatingWidth}×${floatingHeight}px · ${t('Scroll margin')} ${scrollMargin}px`
+  const scrollDetailSummary = `${t('Scroll margin')} ${scrollMargin}px`
 
   return (
     <div className="space-y-4">
@@ -161,19 +143,9 @@ export function AppearanceTab({ config, updateConfig, expandedSection = '', open
         <Divider />
 
         <SettingSection
-          title={t('Windows & Interaction')}
-          description={t('How chat windows open and behave while you browse')}
+          title={t('Reading & Interaction')}
+          description={t('How overlays and Side Panel conversations behave while you browse')}
         >
-          <ToggleRow
-            label={t('Always display floating window, disable sidebar for all site adapters')}
-            checked={config.alwaysFloatingSidebar === true}
-            onChange={(value) => updateConfig({ alwaysFloatingSidebar: value })}
-          />
-          <ToggleRow
-            label={t('Always pin floating window')}
-            checked={config.alwaysPinWindow === true}
-            onChange={(value) => updateConfig({ alwaysPinWindow: value })}
-          />
           <ToggleRow
             label={t('Lock scrollbar while answering')}
             checked={config.lockWhenAnswer !== false}
@@ -188,11 +160,6 @@ export function AppearanceTab({ config, updateConfig, expandedSection = '', open
             label={t('Allow ESC to close windows')}
             checked={config.allowEscToCloseAll === true}
             onChange={(value) => updateConfig({ allowEscToCloseAll: value })}
-          />
-          <ToggleRow
-            label={t('Selection tools next to input box')}
-            checked={config.selectionToolsNextToInputBox === true}
-            onChange={(value) => updateConfig({ selectionToolsNextToInputBox: value })}
           />
         </SettingSection>
       </div>
@@ -243,57 +210,11 @@ export function AppearanceTab({ config, updateConfig, expandedSection = '', open
 
       <DisclosureSection
         id="window-layout-advanced"
-        title={t('Window Dimensions & Search Placement')}
-        summary={windowDetailSummary}
+        title={t('Scrolling & Reading Comfort')}
+        summary={scrollDetailSummary}
         forceOpen={expandedSection === 'window-layout-advanced'}
         openNonce={openNonce}
       >
-        <ToggleRow
-          label={t('Insert ChatGPT at the top of search results')}
-          checked={config.insertAtTop === true}
-          onChange={(value) => updateConfig({ insertAtTop: value })}
-        />
-        <ToggleRow
-          label={t('Always Create New Conversation Window')}
-          checked={config.alwaysCreateNewConversationWindow === true}
-          onChange={(value) => updateConfig({ alwaysCreateNewConversationWindow: value })}
-        />
-        <NumberRow
-          label={t('Floating window width (px)')}
-          hint={t('Default width for floating chat cards (320–1200)')}
-          value={floatingWidth}
-          min={MIN_FLOATING_WINDOW_WIDTH}
-          max={MAX_FLOATING_WINDOW_WIDTH}
-          step={10}
-          onChange={(raw) =>
-            updateConfig({
-              floatingWindowWidth: parseIntWithClamp(
-                raw,
-                floatingWidth,
-                MIN_FLOATING_WINDOW_WIDTH,
-                MAX_FLOATING_WINDOW_WIDTH,
-              ),
-            })
-          }
-        />
-        <NumberRow
-          label={t('Floating window height (px)')}
-          hint={t('Default height for floating chat cards (360–1100)')}
-          value={floatingHeight}
-          min={MIN_FLOATING_WINDOW_HEIGHT}
-          max={MAX_FLOATING_WINDOW_HEIGHT}
-          step={10}
-          onChange={(raw) =>
-            updateConfig({
-              floatingWindowHeight: parseIntWithClamp(
-                raw,
-                floatingHeight,
-                MIN_FLOATING_WINDOW_HEIGHT,
-                MAX_FLOATING_WINDOW_HEIGHT,
-              ),
-            })
-          }
-        />
         <NumberRow
           label={t('Auto-scroll lock threshold (px)')}
           hint={t('Distance from bottom where streaming output keeps following')}

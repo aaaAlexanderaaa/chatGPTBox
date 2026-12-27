@@ -47,8 +47,6 @@ describe('NUMERIC_FIELDS table', () => {
       'chatgptWebHistoryHydrateOffset',
       'chatgptWebHistoryHydrateRetryCount',
       'answerScrollMargin',
-      'floatingWindowWidth',
-      'floatingWindowHeight',
       'pageContextMaxChars',
       'chatgptNativePasteScanLimit',
     ])

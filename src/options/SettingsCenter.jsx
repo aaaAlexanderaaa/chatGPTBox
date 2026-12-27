@@ -20,9 +20,7 @@ import { GeneralTab } from '../popup/components/GeneralTab.jsx'
 import { AppearanceTab } from '../popup/components/AppearanceTab.jsx'
 import { EnginesTab } from '../popup/components/EnginesTab.jsx'
 import { ChatgptWebTab } from '../popup/components/ChatgptWebTab.jsx'
-import { GrokWebTab } from '../popup/components/GrokWebTab.jsx'
 import { GeminiWebTab } from '../popup/components/GeminiWebTab.jsx'
-import { DshEngineTab } from '../popup/components/DshEngineTab.jsx'
 import { ToolsTab } from '../popup/components/ToolsTab.jsx'
 import { FeaturesTab } from '../popup/components/FeaturesTab.jsx'
 import { PrivacyRedactionPage } from './pages/PrivacyRedactionPage.jsx'
@@ -40,7 +38,7 @@ function SettingsCenter() {
     parseRouteFromLocation(window.location.search, window.location.hash),
   )
   const [expandedTarget, setExpandedTarget] = useState(() => ({
-    id: parseSectionFromLocation(window.location.search),
+    id: parseSectionFromLocation(window.location.search, window.location.hash),
     nonce: 0,
   }))
   const expandedSection = expandedTarget.id
@@ -111,7 +109,7 @@ function SettingsCenter() {
     const onPopState = () => {
       setActivePage(parseRouteFromLocation(window.location.search, window.location.hash))
       setExpandedTarget((prev) => ({
-        id: parseSectionFromLocation(window.location.search),
+        id: parseSectionFromLocation(window.location.search, window.location.hash),
         nonce: prev.nonce + 1,
       }))
     }
@@ -157,26 +155,31 @@ function SettingsCenter() {
     [config],
   )
 
-  const searchActive = Boolean(searchQuery.trim()) || onlyModified
+  const hasModifiedToken = /(?:^|\s)@modified(?=\s|$)/i.test(searchQuery)
+  const effectiveOnlyModified = onlyModified || hasModifiedToken
+  const normalizedQuery = searchQuery
+    .replace(/(?:^|\s)@modified(?=\s|$)/gi, ' ')
+    .trim()
+    .toLowerCase()
+  const searchActive = Boolean(normalizedQuery) || effectiveOnlyModified
   const searchResults = useMemo(() => {
     if (!searchActive) return []
-    const q = searchQuery.trim().toLowerCase()
     return SETTINGS_SEARCH_ITEMS.filter((item) => {
-      if (onlyModified && !isSearchItemModified(item, config)) return false
-      if (!q) return true
+      if (effectiveOnlyModified && !isSearchItemModified(item, config)) return false
+      if (!normalizedQuery) return true
       const label = item.label.toLowerCase()
       const translated = t(item.label).toLowerCase()
       const pageLabel = (ALL_PAGE_MAP.get(item.page)?.label || '').toLowerCase()
       const translatedPage = t(ALL_PAGE_MAP.get(item.page)?.label || '').toLowerCase()
       return (
-        label.includes(q) ||
-        translated.includes(q) ||
-        item.keywords.toLowerCase().includes(q) ||
-        pageLabel.includes(q) ||
-        translatedPage.includes(q)
+        label.includes(normalizedQuery) ||
+        translated.includes(normalizedQuery) ||
+        item.keywords.toLowerCase().includes(normalizedQuery) ||
+        pageLabel.includes(normalizedQuery) ||
+        translatedPage.includes(normalizedQuery)
       )
     })
-  }, [searchActive, searchQuery, onlyModified, config, t])
+  }, [searchActive, normalizedQuery, effectiveOnlyModified, config, t])
 
   const activeMeta = ALL_PAGE_MAP.get(activePage) || SETTINGS_SECTIONS[0]
   const activeEngineMeta = ENGINE_PAGES.find((e) => e.id === activePage) || null
@@ -210,11 +213,18 @@ function SettingsCenter() {
         <div className="flex items-center justify-between mt-2">
           <button
             type="button"
-            aria-pressed={onlyModified}
-            onClick={() => setOnlyModified((prev) => !prev)}
+            aria-pressed={effectiveOnlyModified}
+            onClick={() => {
+              if (hasModifiedToken) {
+                setSearchQuery((prev) => prev.replace(/(?:^|\s)@modified(?=\s|$)/gi, ' ').trim())
+                setOnlyModified(false)
+              } else {
+                setOnlyModified((prev) => !prev)
+              }
+            }}
             className={cn(
               'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] border transition-colors',
-              onlyModified
+              effectiveOnlyModified
                 ? 'border-primary bg-primary/10 text-primary font-medium'
                 : 'border-border text-muted-foreground hover:text-foreground',
             )}
@@ -486,18 +496,6 @@ function SettingsCenter() {
             </div>
           )}
 
-          {activePage === 'grokweb' && (
-            <div className="settings-card">
-              <GrokWebTab config={config} updateConfig={updateConfig} />
-            </div>
-          )}
-
-          {activePage === 'dsh' && (
-            <div className="settings-card">
-              <DshEngineTab config={config} updateConfig={updateConfig} />
-            </div>
-          )}
-
           {activePage === 'privacy' && (
             <PrivacyRedactionPage
               config={config}
@@ -532,6 +530,7 @@ function SettingsCenter() {
             <DataDiagnosticsPage
               config={config}
               updateConfig={updateConfig}
+              configReadState={configReadState}
               expandedSection={expandedSection}
               openNonce={openNonce}
             />

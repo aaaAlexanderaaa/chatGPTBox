@@ -10,10 +10,8 @@ import {
   listChatgptWebProjectsViaProxy,
   syncChatgptWebConversationCacheWithFallback,
 } from '../background/chatgpt-proxy-service.mjs'
-import { executeGrokWebControlRequest } from '../background/grok-proxy-service.mjs'
-import { runGrokWebTransport } from '../services/apis/grok-web.mjs'
 import { geminiWebService } from '../background/gemini-web-service.mjs'
-import { GrokProxyControlAction, isProviderAdmissionMessage } from '../protocol/messages.mjs'
+import { isProviderAdmissionMessage } from '../protocol/messages.mjs'
 import { WEB_ENGINE_DEFINITIONS } from './catalog.mjs'
 import { validateEngineShape } from './schema.mjs'
 import { EngineError, EngineOperation as Op, assertKnownFields } from './contract.mjs'
@@ -25,12 +23,12 @@ import { normalizeImageAttachments } from '../services/apis/shared.mjs'
 import { initSession } from '../services/init-session.mjs'
 import { setUserConfig } from '../config/storage.mjs'
 import { getSelectionString, parseEngineSelection } from '../config/engine-selection.mjs'
+import { pickDefaultChatgptWebSlug } from '../config/account-models.mjs'
 import {
   CHATGPT_WEB_DEFAULT_MODEL_SLUG,
   CHATGPT_WEB_DEFAULT_THINKING_EFFORT,
 } from '../config/limits.mjs'
 import { GEMINI_WEB_MODEL, isGeminiWebModel } from '../config/gemini-web.mjs'
-import { isGrokChatSlug, pickDefaultGrokWebSlug } from '../config/grok-web.mjs'
 import {
   getChatgptWebThinkingEffortOverride,
   isChatgptWebThinkingEffort,
@@ -167,7 +165,6 @@ export function createNativeEngineAdapters(deps = {}) {
   const gemini = deps.geminiService || geminiWebService
   const defaultTransports = {
     chatgptweb: runChatgptWebTransport,
-    grokweb: runGrokWebTransport,
     geminiweb: ({ session, channel }) => gemini.run({ session, channel }),
   }
   const transports = {
@@ -176,7 +173,6 @@ export function createNativeEngineAdapters(deps = {}) {
     ...(deps.transports || {}),
   }
   const chatgptRead = deps.chatgptRead || getChatgptWebConversationWithFallback
-  const grokControl = deps.grokControl || executeGrokWebControlRequest
   const now = deps.now || Date.now
   const catalog = (items, source, checkedAt = null) => ({
     items: items.map((id) => ({ id })),
@@ -235,11 +231,7 @@ export function createNativeEngineAdapters(deps = {}) {
         const chosen = payload.model || payload.modelSlug
         const modelId = chosen
           ? chosen.replace(`${definition.id}/`, '')
-          : definition.id === 'chatgptweb'
-          ? CHATGPT_WEB_DEFAULT_MODEL_SLUG
-          : definition.id === 'geminiweb'
-          ? GEMINI_WEB_MODEL
-          : pickDefaultGrokWebSlug(config.grokWebAccountTier)
+          : adapter.resolveModel({ operation: Op.Generate }, config || {})
         const session = initSession({
           question: prompt,
           modelName: `${definition.id}/${modelId}`,
@@ -280,13 +272,11 @@ export function createNativeEngineAdapters(deps = {}) {
                 parentMessageId: getChatgptWebConversationContinuationId(detail),
                 chatgptWebProjectId: detail.projectId || null,
               }
-            : definition.id === 'geminiweb'
-            ? {
+            : {
                 modelName: `geminiweb/${modelId || GEMINI_WEB_MODEL}`,
                 geminiWebServerTurnId: detail.serverHead,
                 geminiWebResponseId: detail.responseId,
-              }
-            : { previousResponseID: detail.previousResponseID }),
+              }),
         }
         return nativeSessionReference(session)
       },
@@ -340,12 +330,39 @@ export function createNativeEngineAdapters(deps = {}) {
             : {}),
         }
       },
-      resolveModel(request, config) {
+      resolveModel(request, config = {}) {
         if (request.modelId) return request.modelId
         if (request.operation === Op.Append) return undefined // runtime resolves the original binding
-        if (definition.id === 'chatgptweb') return CHATGPT_WEB_DEFAULT_MODEL_SLUG
-        if (definition.id === 'geminiweb') return GEMINI_WEB_MODEL
-        return pickDefaultGrokWebSlug(config.grokWebAccountTier)
+        const selected = parseEngineSelection(getSelectionString(config))
+        if (definition.id === 'chatgptweb') {
+          if (selected?.providerId === 'chatgptweb' && selected.modelId) return selected.modelId
+          const enabled = Array.isArray(config?.chatgptWebEnabledModels)
+            ? config.chatgptWebEnabledModels.filter(Boolean)
+            : []
+          const available = Array.isArray(config?.chatgptWebAccountModels)
+            ? config.chatgptWebAccountModels.filter(Boolean)
+            : []
+          if (enabled.length > 0) {
+            const matched =
+              available.length > 0 ? enabled.find((slug) => available.includes(slug)) : enabled[0]
+            if (matched) return matched
+          }
+          if (available.length > 0) {
+            return pickDefaultChatgptWebSlug({ availableSlugs: available })
+          }
+          return CHATGPT_WEB_DEFAULT_MODEL_SLUG
+        }
+        if (definition.id === 'geminiweb') {
+          if (selected?.providerId === 'geminiweb' && isGeminiWebModel(selected.modelId)) {
+            return selected.modelId
+          }
+          const available = Array.isArray(config?.geminiWebAccountModels)
+            ? config.geminiWebAccountModels.filter((model) => isGeminiWebModel(model))
+            : []
+          if (available.length > 0) return available[0]
+          return GEMINI_WEB_MODEL
+        }
+        return undefined
       },
       validate(request) {
         validateEngineShape(request.input, definition.inputSchema)
@@ -376,24 +393,18 @@ export function createNativeEngineAdapters(deps = {}) {
               'PARAMETER_UNSUPPORTED',
               'This adapter has no provider-specific request options.',
             )
-          if (definition.id === 'geminiweb') {
-            if (
-              !isGeminiWebModel(request.modelId) ||
-              (effort !== undefined && !['low', 'medium', 'high'].includes(effort))
-            )
-              throw new EngineError(
-                'PARAMETER_UNSUPPORTED',
-                'Choose a Gemini Web model selector and an optional thinking effort of low, medium, or high.',
-              )
-            if (request.input.prompt.length > 50000)
-              throw new EngineError(
-                'INPUT_UNSUPPORTED',
-                'Gemini accepts at most 50,000 prompt characters.',
-              )
-          } else if (!isGrokChatSlug(request.modelId) || effort !== undefined)
+          if (
+            !isGeminiWebModel(request.modelId) ||
+            (effort !== undefined && !['low', 'medium', 'high'].includes(effort))
+          )
             throw new EngineError(
               'PARAMETER_UNSUPPORTED',
-              'Choose an available Grok model without a thinking effort override.',
+              'Choose a Gemini Web model selector and an optional thinking effort of low, medium, or high.',
+            )
+          if (request.input.prompt.length > 50000)
+            throw new EngineError(
+              'INPUT_UNSUPPORTED',
+              'Gemini accepts at most 50,000 prompt characters.',
             )
         }
       },
@@ -443,19 +454,6 @@ export function createNativeEngineAdapters(deps = {}) {
               'The original conversation does not belong to the selected Project.',
             )
           original.parentMessageId = continuationId
-        } else if (definition.id === 'grokweb') {
-          const detail = await grokControl(GrokProxyControlAction.GetConversation, {
-            conversationId: original.conversationId,
-          })
-          if (
-            !detail?.previousResponseID ||
-            (context.nativeRef.head && detail.previousResponseID !== context.nativeRef.head)
-          )
-            throw new EngineError(
-              'BINDING_CHANGED',
-              'The native Grok conversation head changed or could not be verified.',
-            )
-          original.previousResponseID = detail.previousResponseID
         } else if (original.geminiWebServerTurnId) {
           const detail = await gemini.readConversation({
             conversationId: original.conversationId,
@@ -568,14 +566,6 @@ export function createNativeEngineAdapters(deps = {}) {
               : []
           return catalog(models, 'page-check', null)
         }
-        if (definition.id === 'grokweb')
-          return catalog(
-            context.config.grokWebSignedIn === true
-              ? context.config.grokWebAccountModels || []
-              : [],
-            'account-probe',
-            null,
-          )
         if (query.refresh === true) {
           const models = await (deps.chatgptModels || listChatgptWebModelsWithFallback)()
           if (models?.length)
@@ -710,11 +700,6 @@ export function createNativeEngineAdapters(deps = {}) {
           run: (query) => syncChatgptWebConversationCacheWithFallback(query),
         },
       }
-    } else if (definition.id === 'grokweb') {
-      adapter.readConversation = (query) =>
-        grokControl(GrokProxyControlAction.GetConversation, query)
-      adapter.listConversations = (query) =>
-        grokControl(GrokProxyControlAction.ListConversations, query)
     } else {
       adapter.review = (query, context) =>
         gemini.review({ ...query, protectedRuns: context.protectedRuns })

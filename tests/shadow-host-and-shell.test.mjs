@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { JSDOM } from 'jsdom'
 import {
   computeViewportSafePosition,
+  createShadowOverlay,
+  findActiveModalDialog,
   isImeComposing,
   isSiteMuted,
 } from '../src/content-script/shadow-host.mjs'
@@ -241,5 +243,56 @@ describe('WP-2 Shadow DOM host, positioning, mute, and keyboard/IME fence', () =
     expect(host2.shadowRoot.querySelector('.cb-chip.is-active').textContent).toMatch(
       /Selection|选文/,
     )
+  })
+
+  it('mounts inside active modal <dialog open> and promotes via popover="manual" + showPopover() when supported', () => {
+    const dom = new JSDOM('<html><body><dialog id="m" open><p>Modal</p></dialog></body></html>', {
+      url: 'https://example.com',
+      pretendToBeVisual: true,
+    })
+    cleanups.push(() => dom.window.close())
+    const doc = dom.window.document
+    const dialog = doc.getElementById('m')
+    expect(findActiveModalDialog(doc)).toBe(dialog)
+
+    const showSpy = vi.fn()
+    const hideSpy = vi.fn()
+    dom.window.HTMLElement.prototype.showPopover = showSpy
+    dom.window.HTMLElement.prototype.hidePopover = hideSpy
+
+    const overlay = createShadowOverlay({ doc, theme: 'auto', zIndex: 2147483645 })
+    cleanups.push(() => overlay.destroy())
+
+    expect(overlay.host.parentElement).toBe(dialog)
+    expect(overlay.topLayer).toBe(true)
+    expect(overlay.host.getAttribute('popover')).toBe('manual')
+    expect(showSpy).toHaveBeenCalledTimes(1)
+    expect(overlay.host.style.margin).toBe('0px')
+    expect(overlay.host.style.background).toBe('transparent')
+
+    overlay.destroy()
+    expect(hideSpy).toHaveBeenCalledTimes(1)
+    expect(overlay.host.isConnected).toBe(false)
+  })
+
+  it('falls back cleanly to high z-index and strips popover attribute when showPopover() throws', () => {
+    const dom = new JSDOM('<html><body><p>Plain page</p></body></html>', {
+      url: 'https://example.com',
+      pretendToBeVisual: true,
+    })
+    cleanups.push(() => dom.window.close())
+    const doc = dom.window.document
+
+    dom.window.HTMLElement.prototype.showPopover = vi.fn(() => {
+      throw new Error('InvalidStateError')
+    })
+
+    const overlay = createShadowOverlay({ doc, theme: 'light', zIndex: 2147483644 })
+    cleanups.push(() => overlay.destroy())
+
+    expect(overlay.host.parentElement).toBe(doc.body)
+    expect(overlay.topLayer).toBe(false)
+    expect(overlay.host.hasAttribute('popover')).toBe(false)
+    expect(overlay.host.style.zIndex).toBe('2147483644')
   })
 })

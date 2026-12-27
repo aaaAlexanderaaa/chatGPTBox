@@ -116,7 +116,8 @@ describe('one function catalog for all entries', () => {
       context = { url: 'https://example.com/', selection: 'Selected passage' }
     const fn = findFunction(value, 'custom_0', context)
     const run = prepareFunctionRun({ fn, context, config: value, language: 'Chinese (Simplified)' })
-    expect(run.prompt).toContain('Explain Selected passage at https://example.com/')
+    expect(run.prompt).toContain('<untrusted_web_context kind="selection" source="https://example.com/">')
+    expect(run.prompt).toContain('\nSelected passage\n</untrusted_web_context> at https://example.com/')
     expect(run.prompt).not.toContain('{{selection}}')
     expect(run.engine).toBe('local/text')
     expect(findFunction(value, 'custom_0', { selection: '' }).scope).toBe('page')

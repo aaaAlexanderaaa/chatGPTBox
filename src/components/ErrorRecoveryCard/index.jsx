@@ -43,16 +43,6 @@ export function classifyErrorRecovery(rawError) {
     }
   }
 
-  if (lower.includes('grok.com') && (lower.includes('login') || lower.includes('401') || lower.includes('403'))) {
-    return {
-      kind: 'web-auth',
-      canAutoRetry: true,
-      loginUrl: 'https://grok.com',
-      loginLabel: 'Open Grok login',
-      summary: 'Your Grok Web session needs to be refreshed.',
-    }
-  }
-
   if (lower.includes('gemini') && (lower.includes('login') || lower.includes('page-check') || lower.includes('rebind'))) {
     return {
       kind: 'web-auth',
@@ -76,10 +66,7 @@ export function classifyErrorRecovery(rawError) {
     }
   }
 
-  if (
-    lower.includes('18080') ||
-    lower.includes('dsh') && (lower.includes('offline') || lower.includes('econnrefused'))
-  ) {
+  if (lower.includes('18080')) {
     return {
       kind: 'local-offline',
       canAutoRetry: true,

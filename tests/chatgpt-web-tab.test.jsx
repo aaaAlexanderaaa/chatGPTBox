@@ -5,6 +5,7 @@ import { act } from 'preact/test-utils'
 import Browser from 'webextension-polyfill'
 import { EngineMethod } from '../src/engines/contract.mjs'
 import { RuntimeMessage } from '../src/protocol/messages.mjs'
+import { CHATGPT_WEB_HEALTH_TELEMETRY_KEY } from '../src/services/clients/chatgpt-web/degradation-telemetry.mjs'
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (value) => value }) }))
 
@@ -102,5 +103,81 @@ describe('ChatgptWebTab refreshCatalog', () => {
 
     expect(updateConfig).not.toHaveBeenCalled()
     expect(host.textContent).toContain('Could not fetch ChatGPT Web models')
+  })
+
+  it('renders localized PoW severity, observed time, recovery tip, and live storage.onChanged updates', async () => {
+    const listeners = new Set()
+    const prevOnChanged = Browser.storage.onChanged
+    Browser.storage.onChanged = {
+      addListener: vi.fn((fn) => listeners.add(fn)),
+      removeListener: vi.fn((fn) => listeners.delete(fn)),
+    }
+    vi.spyOn(Browser.storage.local, 'get').mockResolvedValue({})
+
+    host = document.createElement('div')
+    document.body.appendChild(host)
+
+    try {
+      await act(async () => {
+        render(
+          <ChatgptWebTab
+            config={{
+              accessToken: 'tok',
+              chatgptWebAccountModels: ['gpt-6-thinking'],
+              chatgptWebEnabledModels: ['gpt-6-thinking'],
+            }}
+            updateConfig={vi.fn()}
+          />,
+          host,
+        )
+      })
+      await act(async () => {
+        await Promise.resolve()
+      })
+      expect(host.querySelector('[data-chatgpt-web-health-alert="true"]')).toBeNull()
+      expect(listeners.size).toBe(1)
+
+      // Emit a live storage update with severe PoW alert
+      await act(async () => {
+        for (const fn of listeners) {
+          fn(
+            {
+              [CHATGPT_WEB_HEALTH_TELEMETRY_KEY]: {
+                newValue: {
+                  observedAt: Date.now(),
+                  requestedModel: 'gpt-6-thinking',
+                  actualModel: 'gpt-6-thinking',
+                  modelMismatch: false,
+                  powDifficulty: '000032',
+                  powSeverity: 'severe',
+                },
+              },
+            },
+            'local',
+          )
+        }
+      })
+
+      const banner = host.querySelector('[data-chatgpt-web-health-alert="true"]')
+      expect(banner).not.toBeNull()
+      expect(banner.textContent).toContain('Severe')
+      expect(banner.textContent).not.toContain('(severe')
+      expect(banner.textContent).toContain('000032')
+      expect(banner.textContent).toContain('Refresh chatgpt.com or switch models if quality drops.')
+
+      // Emit a live remote dismissal
+      await act(async () => {
+        for (const fn of listeners) {
+          fn({ [CHATGPT_WEB_HEALTH_TELEMETRY_KEY]: { newValue: undefined } }, 'local')
+        }
+      })
+      expect(host.querySelector('[data-chatgpt-web-health-alert="true"]')).toBeNull()
+
+      // Unmounting cleans up the listener
+      act(() => render(null, host))
+      expect(listeners.size).toBe(0)
+    } finally {
+      Browser.storage.onChanged = prevOnChanged
+    }
   })
 })

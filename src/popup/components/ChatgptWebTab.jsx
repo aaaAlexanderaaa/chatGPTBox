@@ -1,6 +1,6 @@
 import PropTypes from 'prop-types'
 import Browser from 'webextension-polyfill'
-import { useMemo, useState } from 'preact/hooks'
+import { useEffect, useMemo, useState } from 'preact/hooks'
 import { useTranslation } from 'react-i18next'
 import { ArrowRight, Search } from 'lucide-react'
 import { SettingSection, Divider } from './SettingComponents.jsx'
@@ -8,6 +8,25 @@ import { ChatgptWebSettingsSection } from './ChatgptWebSettingsSection.jsx'
 import { CHATGPT_WEB_DEFAULT_MODEL_SLUG } from '../../config/limits.mjs'
 import { EngineMethod } from '../../engines/contract.mjs'
 import { RuntimeMessage } from '../../protocol/messages.mjs'
+import {
+  CHATGPT_WEB_HEALTH_TELEMETRY_KEY,
+  clearChatgptWebHealthTelemetry,
+  isChatgptWebHealthStale,
+  readChatgptWebHealthTelemetry,
+} from '../../services/clients/chatgpt-web/degradation-telemetry.mjs'
+
+function formatObservedTime(observedAt, locale) {
+  const ts = Number(observedAt)
+  if (!Number.isFinite(ts) || ts <= 0) return ''
+  try {
+    return new Date(ts).toLocaleTimeString(locale || undefined, {
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+  } catch {
+    return new Date(ts).toISOString().slice(11, 16)
+  }
+}
 
 export function ChatgptWebTab({
   config,
@@ -16,7 +35,7 @@ export function ChatgptWebTab({
   expandedSection = '',
   openNonce = 0,
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const catalog = Array.isArray(config.chatgptWebAccountModels)
     ? config.chatgptWebAccountModels.filter(Boolean)
     : []
@@ -27,7 +46,35 @@ export function ChatgptWebTab({
   const [refreshing, setRefreshing] = useState(false)
   const [modelFilter, setModelFilter] = useState('')
   const [onlyEnabled, setOnlyEnabled] = useState(false)
+  const [healthTelemetry, setHealthTelemetry] = useState(null)
   const signedIn = Boolean(config.accessToken)
+
+  useEffect(() => {
+    let active = true
+    void readChatgptWebHealthTelemetry().then((telemetry) => {
+      if (active) setHealthTelemetry(telemetry)
+    })
+    const storageChanges = Browser.storage?.onChanged || Browser.storage?.local?.onChanged
+    const onStorageChanged = (changes, area) => {
+      if (area && area !== 'local') return
+      if (!changes || !Object.hasOwn(changes, CHATGPT_WEB_HEALTH_TELEMETRY_KEY)) return
+      const next = changes[CHATGPT_WEB_HEALTH_TELEMETRY_KEY]?.newValue
+      setHealthTelemetry(next && typeof next === 'object' ? next : null)
+    }
+    storageChanges?.addListener?.(onStorageChanged)
+    return () => {
+      active = false
+      storageChanges?.removeListener?.(onStorageChanged)
+    }
+  }, [])
+
+  const activeHealthAlert = useMemo(() => {
+    if (!healthTelemetry || isChatgptWebHealthStale(healthTelemetry)) return null
+    const hasPowWarning =
+      healthTelemetry.powSeverity === 'severe' || healthTelemetry.powSeverity === 'elevated'
+    if (!healthTelemetry.modelMismatch && !hasPowWarning) return null
+    return healthTelemetry
+  }, [healthTelemetry])
 
   const toggleModel = (slug, on) => {
     const next = on ? [...new Set([...enabled, slug])] : enabled.filter((item) => item !== slug)
@@ -115,6 +162,52 @@ export function ChatgptWebTab({
             </button>
           </div>
         </div>
+        {activeHealthAlert && (
+          <div
+            role="status"
+            data-chatgpt-web-health-alert="true"
+            className="flex flex-wrap items-start justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
+            style={{
+              color: 'var(--status-warn, #9a4a00)',
+              backgroundColor: 'var(--status-warn-bg, #fff4d6)',
+              borderColor: 'var(--status-warn-border, #e5b75a)',
+            }}
+          >
+            <div className="space-y-0.5 min-w-0">
+              {activeHealthAlert.modelMismatch && (
+                <p className="font-medium">
+                  {t('Silent model downgrade detected')}:{' '}
+                  <span className="font-mono">{activeHealthAlert.requestedModel || 'unknown'}</span>{' '}
+                  → <span className="font-mono">{activeHealthAlert.actualModel || 'unknown'}</span>
+                </p>
+              )}
+              {(activeHealthAlert.powSeverity === 'severe' ||
+                activeHealthAlert.powSeverity === 'elevated') && (
+                <p className={activeHealthAlert.modelMismatch ? 'opacity-90' : 'font-medium'}>
+                  {t('High Sentinel PoW friction')} (
+                  {activeHealthAlert.powSeverity === 'severe' ? t('Severe') : t('Elevated')}
+                  {activeHealthAlert.powDifficulty ? `, ${activeHealthAlert.powDifficulty}` : ''})
+                </p>
+              )}
+              <p className="text-[11px] opacity-85">
+                {formatObservedTime(activeHealthAlert.observedAt, i18n?.language)
+                  ? `${formatObservedTime(activeHealthAlert.observedAt, i18n?.language)} · `
+                  : ''}
+                {t('Refresh chatgpt.com or switch models if quality drops.')}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setHealthTelemetry(null)
+                void clearChatgptWebHealthTelemetry()
+              }}
+              className="text-xs px-2 py-0.5 rounded border border-current/30 hover:bg-black/5 shrink-0"
+            >
+              {t('Dismiss')}
+            </button>
+          </div>
+        )}
         {refreshError ? <p className="text-xs text-destructive">{refreshError}</p> : null}
       </SettingSection>
 

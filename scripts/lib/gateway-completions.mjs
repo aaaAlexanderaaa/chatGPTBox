@@ -60,7 +60,17 @@ export function createGatewayCompletionHandlers({
     let body
     try {
       body = JSON.parse(await readBody(req))
-    } catch {
+    } catch (error) {
+      if (error?.statusCode === 413 || error?.status === 413) {
+        sendJson(res, 413, {
+          error: {
+            message: error.message || 'Request body too large',
+            type: 'invalid_request_error',
+            dispatched: false,
+          },
+        })
+        return
+      }
       res.writeHead(400, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ error: { message: 'Invalid JSON', type: 'invalid_request_error' } }))
       return
@@ -114,7 +124,7 @@ export function createGatewayCompletionHandlers({
     try {
       projectId = normalizeChatgptProjectId(body.project_id || body.projectId)
       if (Array.isArray(messages)) ({ messages, images } = normalizeGatewayImageMessages(messages))
-      if ((images.length || projectId) && (model.startsWith('grok') || isGeminiRequest))
+      if ((images.length || projectId) && isGeminiRequest)
         throw new Error('Image and Project inputs currently require ChatGPT Web')
     } catch (error) {
       res.writeHead(400, { 'Content-Type': 'application/json' })

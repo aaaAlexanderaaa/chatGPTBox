@@ -12,7 +12,6 @@ import {
 } from './lib/bridge-auth.mjs'
 import { allowedClientOrigin, isAllowedHost, clientRole } from './lib/gateway-access.mjs'
 import { OperationLedger } from './lib/operation-ledger.mjs'
-import { matchGrokConversationRoute } from './lib/grok-conversation-routes.mjs'
 import {
   InvalidPathEncodingError,
   decodeRequestId,
@@ -24,7 +23,6 @@ import { createGatewayBridgeSession } from './lib/gateway-bridge-session.mjs'
 import { createGatewayWriteOperations } from './lib/gateway-write-operations.mjs'
 import { createGatewayCompletionHandlers } from './lib/gateway-completions.mjs'
 import { createGatewayChatgptHandlers } from './lib/gateway-chatgpt-routes.mjs'
-import { createGatewayGrokHandlers } from './lib/gateway-grok-routes.mjs'
 
 // ---------------------------------------------------------------------------
 // Configuration: CLI args > env vars > defaults
@@ -181,7 +179,6 @@ const chatgptRoutes = createGatewayChatgptHandlers({
   attachmentStore,
   imageSendOperations,
 })
-const grokRoutes = createGatewayGrokHandlers({ bridge, writeOps, operationLedger })
 
 // ---------------------------------------------------------------------------
 // Status & Health
@@ -331,13 +328,6 @@ async function handleHttpRequest(req, res) {
   const conversationRefreshMatch = url.pathname.match(
     /^\/chatgpt\/conversations\/([^/]+)\/refresh$/,
   )
-  let grokRoute
-  try {
-    grokRoute = matchGrokConversationRoute(url.pathname)
-  } catch (error) {
-    if (error instanceof URIError) throw new InvalidPathEncodingError('Invalid URL path encoding')
-    throw error
-  }
 
   if (url.pathname === '/chatgpt/attachments' && req.method === 'POST') {
     await chatgptRoutes.handleAttachmentUpload(req, res)
@@ -413,16 +403,6 @@ async function handleHttpRequest(req, res) {
       decodeRequestId(conversationRefreshMatch[1]),
       url,
     )
-  } else if (grokRoute?.kind === 'collection' && req.method === 'GET') {
-    await grokRoutes.handleGrokConversationList(url, res)
-  } else if (grokRoute?.kind === 'collection' && req.method === 'POST') {
-    await grokRoutes.handleGrokConversationCreate(req, res)
-  } else if (grokRoute?.kind === 'item' && req.method === 'GET') {
-    await grokRoutes.handleGrokConversationGet(grokRoute.id, res)
-  } else if (grokRoute?.kind === 'messages' && req.method === 'POST') {
-    await grokRoutes.handleGrokConversationMessage(req, res, grokRoute.id)
-  } else if (grokRoute?.kind === 'refresh' && req.method === 'POST') {
-    await grokRoutes.handleGrokConversationRefresh(grokRoute.id, res)
   } else {
     res.writeHead(404, { 'Content-Type': 'application/json' })
     res.end(
@@ -444,7 +424,8 @@ const server = http.createServer((req, res) => {
   // this boundary, including URL/ID parsing and routes that await local storage.
   void handleHttpRequest(req, res).catch((error) => {
     const invalidPath = error instanceof InvalidPathEncodingError
-    if (!invalidPath) {
+    const payloadTooLarge = error?.statusCode === 413 || error?.status === 413
+    if (!invalidPath && !payloadTooLarge) {
       stats.totalErrors++
       // Raw URLs and error messages can contain bridge tokens or request data.
       logError(`HTTP request handler failed (${error?.name || 'Error'})`)
@@ -457,10 +438,16 @@ const server = http.createServer((req, res) => {
       }
       // Preserve safe read retries; an operation ID means a write has started.
       if (res.hasHeader('X-Operation-Id')) res.setHeader('x-should-retry', 'false')
-      sendJson(res, invalidPath ? 400 : 500, {
+      const status = invalidPath ? 400 : payloadTooLarge ? 413 : 500
+      sendJson(res, status, {
         error: {
-          message: invalidPath ? 'Invalid URL path encoding' : 'Internal server error',
-          type: invalidPath ? 'invalid_request_error' : 'server_error',
+          message: invalidPath
+            ? 'Invalid URL path encoding'
+            : payloadTooLarge
+            ? error?.message || 'Request body too large'
+            : 'Internal server error',
+          type: invalidPath || payloadTooLarge ? 'invalid_request_error' : 'server_error',
+          ...(payloadTooLarge ? { dispatched: false } : {}),
         },
       })
     } catch {

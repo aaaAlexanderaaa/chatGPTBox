@@ -8,69 +8,6 @@
     "eslint:recommended",
     "plugin:react/recommended"
   ],
-  "overrides": [
-    {
-      "files": [
-        "src/modules/**/*"
-      ],
-      "excludedFiles": [
-        "src/modules/api.mjs",
-        "src/modules/index.mjs",
-        "src/modules/background-services.mjs",
-        "src/modules/settings-cards.mjs"
-      ],
-      "rules": {
-        "no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "group": [
-                  "..",
-                  "../*",
-                  "../**"
-                ],
-                "message": "Module code never imports extension core code (not even src/modules/api.mjs \u2014 registration happens in index.mjs). Everything the module needs arrives through injected dependencies. The precise rule is enforced by tests/module-boundary.test.mjs; see src/modules/api.mjs."
-              }
-            ]
-          }
-        ],
-        "react/prop-types": "off"
-      }
-    },
-    {
-      "files": [
-        "src/**/*"
-      ],
-      "excludedFiles": [
-        "src/modules/api.mjs",
-        "src/modules/index.mjs",
-        "src/modules/background-services.mjs",
-        "src/modules/settings-cards.mjs",
-        "src/config/storage.mjs",
-        "src/background/index.mjs",
-        "src/background/message-router.mjs",
-        "src/options/index.jsx",
-        "src/popup/components/DshEngineTab.jsx",
-        "src/background/providers/dsh-bridge.mjs"
-      ],
-      "rules": {
-        "no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "group": [
-                  "**/modules/**"
-                ],
-                "message": "Core code reaches modules only via src/modules/{api,index,background-services,settings-cards}.mjs, imported from the sanctioned entry points only \u2014 never a module's internals."
-              }
-            ]
-          }
-        ]
-      }
-    }
-  ],
   "parserOptions": {
     "ecmaVersion": "latest",
     "sourceType": "module"

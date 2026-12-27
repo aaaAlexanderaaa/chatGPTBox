@@ -6,8 +6,10 @@
 // If necessary, I will refactor.
 
 import { getUserConfig } from '../../config/storage.mjs'
+import { resolveApiMaxOutputTokens } from '../../config/limits.mjs'
 import { fetchSSE } from '../../utils/fetch-sse.mjs'
 import { getConversationPairs } from '../../utils/get-conversation-pairs.mjs'
+import { isReasoningModelId } from '../../utils/model-name-convert.mjs'
 import {
   buildMultimodalUserContent,
   completionOutcome,
@@ -68,9 +70,17 @@ export async function generateAnswersWithCustomApi(
 
   const config = await getUserConfig()
   const requestUrl = normalizeCustomChatCompletionsUrl(apiUrl)
-  if (!requestUrl) throw new Error('Missing Custom API URL')
+  if (!requestUrl) {
+    cleanupPortListeners()
+    throw new Error('Missing Custom API URL')
+  }
   const model = typeof modelName === 'string' ? modelName.trim() : ''
-  if (!model) throw new Error('Missing Custom Model Name')
+  if (!model) {
+    cleanupPortListeners()
+    throw new Error('Missing Custom Model Name')
+  }
+  const isReasoningModel = isReasoningModelId(model)
+  const explicitMaxTokens = resolveApiMaxOutputTokens(config.maxResponseTokenLength)
 
   const protocol = resolveOpenAiCompatibleProtocol(requestUrl)
   const prompt = getConversationPairs(
@@ -111,9 +121,15 @@ export async function generateAnswersWithCustomApi(
       const requestBody = {
         model,
         input: converted.input,
-        max_output_tokens: config.maxResponseTokenLength,
-        temperature: config.temperature,
         store: false,
+      }
+      if (explicitMaxTokens !== undefined) requestBody.max_output_tokens = explicitMaxTokens
+      if (
+        !isReasoningModel &&
+        typeof config.temperature === 'number' &&
+        Number.isFinite(config.temperature)
+      ) {
+        requestBody.temperature = config.temperature
       }
       if (converted.instructions) requestBody.instructions = converted.instructions
       const payload = await postOpenAiResponses(
@@ -129,24 +145,35 @@ export async function generateAnswersWithCustomApi(
       return
     } catch (error) {
       if (error.partialAnswer)
-        port.postMessage({ answer: error.partialAnswer, done: true, outcome: 'incomplete' })
+        port.postMessage({ answer: error.partialAnswer, done: false, session: null })
       throw error
     } finally {
       cleanupPortListeners()
     }
   }
 
+  const chatBody = {
+    messages: prompt,
+    model,
+    stream: true,
+  }
+  if (explicitMaxTokens !== undefined) {
+    if (isReasoningModel) chatBody.max_completion_tokens = explicitMaxTokens
+    else chatBody.max_tokens = explicitMaxTokens
+  }
+  if (
+    !isReasoningModel &&
+    typeof config.temperature === 'number' &&
+    Number.isFinite(config.temperature)
+  ) {
+    chatBody.temperature = config.temperature
+  }
+
   await fetchSSE(requestUrl, {
     method: 'POST',
     signal: controller.signal,
     headers: buildCustomApiHeaders(apiKey),
-    body: JSON.stringify({
-      messages: prompt,
-      model,
-      stream: true,
-      max_tokens: config.maxResponseTokenLength,
-      temperature: config.temperature,
-    }),
+    body: JSON.stringify(chatBody),
     onMessage(message) {
       console.debug('sse message', message)
       if (finished) return
@@ -186,9 +213,7 @@ export async function generateAnswersWithCustomApi(
       if (result.aborted) return
       if (!finished) {
         finish('incomplete')
-        return
       }
-      port.postMessage({ done: true })
     },
     async onError(resp) {
       cleanupPortListeners()

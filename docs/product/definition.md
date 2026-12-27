@@ -4,14 +4,15 @@ status: current
 authority: normative
 implementation: partial
 verification_status: partial
-last_reconciled: 2026-11-28
+last_reconciled: 2026-12-25
 supersedes: ["docs/history/2026-08-15-product-definition.md"]
 ---
 
 # ChatGPTBox 产品定义
 
-ChatGPTBox 让用户在浏览、阅读和写作的地方，用自己选择的 AI 处理眼前的
-工作，并把好用的做法留下来继续修改和复用。
+ChatGPTBox 是一款**个人优先、源码公开**的 **Chromium Manifest V3** 浏览器
+AI 扩展：让用户在浏览、阅读和写作的地方，用自己选择的 AI 处理眼前的工作，
+并把好用的做法留下来继续修改和复用。
 
 ## 当前方向与维护位置
 
@@ -26,9 +27,13 @@ ChatGPTBox 让用户在浏览、阅读和写作的地方，用自己选择的 AI
 
 ## 用户与使用结果
 
-用户可以直接提问，也可以使用或修改预置功能。阅读需要解答、依据与原文定位；
-写作需要比较并采用修改；委派操作需要明确的进度、控制和结果。结果形式由
-当前工作决定，不要求全部装进同一种聊天卡片。
+扩展围绕**三个正交工作面**承接日常阅读、写作与研究：
+
+1. **页内 3 秒微层**：划词轻量胶囊、全局命令条（`Alt+K`）、`InlineBubble`、词/汉字级 Diff 改写、悬停原文边注与 `chatgpt.com` 原生增强栏，处理眼前问题后即用即走。
+2. **Chrome 侧边栏（`IndependentPanel.html`）**：唯一深度工作面，承载多轮会话、多标签综合、MV3 沙盒离线 PDF 阅读、点选区块与区域截图，以及 3 个零积灰下游出口（Research Context Packet、Drafts Reading Card / 可选 Webhook、Source Candidate Capture）。
+3. **工具栏弹窗（`popup.html?popup=true`）**：单屏 3 秒控制与环境健康灯中枢（不内嵌聊天页签），提供主入口、当前站点静音与脱敏开关、Bridge / 引擎 / 隐私 3 枚健康灯及高频设置。
+
+用户可以直接提问，也可以使用或修改预置功能，并通过无密钥的 Personal Sync Pack（`npm run pack:personal`）将个人技能与脱敏规则幂等同步进扩展。阅读需要解答、依据与原文定位；写作需要比较并采用修改；结果形式由当前工作决定，不要求全部装进同一种聊天卡片。
 
 用户选择 AI 连接、指定交出的材料，并能理解当前能力和限制。链接、选文、
 正文和输入框文字各有明确语义。保存的是可复用的做法，不是未经说明收集的
@@ -36,28 +41,31 @@ ChatGPTBox 让用户在浏览、阅读和写作的地方，用自己选择的 AI
 
 ## 引擎与扩展的分工
 
-项目继续支持用户配置的 API、网页会话引擎以及外部 DeepSeek Harness。
-API、网页连接或 agent 的名称不能替代实际能力判断；L1/L2/L3 只保留为
-旧设计与内部讨论的背景，不要求用户先选能力等级。具体承诺见
+项目聚焦 Chromium MV3，支持用户配置的自定义 L1 API / Ollama 提供商以及
+**ChatGPT Web**、**Gemini Web** 两个活跃网页会话引擎，界面语言内置 `en`、
+`zh-hans`、`zh-hant`。API 或网页连接的名称不能替代实际能力判断；L1/L2/L3
+只保留为旧设计与内部讨论的背景，不要求用户先选能力等级。具体承诺见
 [所选能力与材料范围](contracts.md#所选能力与材料范围)。
 
-扩展承担浏览器上下文、连接、结果交互和做法复用。模型与外部引擎承担其真实
-具备的理解、规划和执行能力。原文标注和用户确认的输入改写属于扩展的页面
-交互；DeepSeek Harness 的工具执行仍归本机 harness。旧文档中“扩展不执行
-任何工具”的说法不能禁止已确认的页面交互，也不能被解释为允许在扩展内新增
-通用 agent 运行时。
+扩展承担浏览器上下文、连接、本地脱敏、结果交互和做法复用。模型与外部服务
+承担其真实具备的理解、规划和执行能力。原文标注和用户确认的输入改写属于扩展的
+页面交互；扩展内不构建通用 agent 运行时。
 
-## 范围与尚待验证的目标
+## 范围与已退役边界
 
-完整配置与开放接入的空间保留；通用配置编辑器、工作流画布、长期记忆和统一
-编排平台不因未来可能需要就成为前置建设。翻译专项暂缓，已有翻译提示词继续
-沿用通用功能机制。后续参考与重新评估条件由
+完整配置与开放接入（本地 API 网关、MCP 服务、Drafts）的空间保留；通用配置
+编辑器、工作流画布、长期记忆和统一编排平台不因未来可能需要就成为前置建设。
+翻译专项暂缓，已有翻译提示词继续沿用通用功能机制。后续参考与重新评估条件由
 [浏览器助手方向](browser-assistant.md#翻译范围与后续参考)维护。
 
-Grok Web 和 DeepSeek Harness 的专项设计分别见
-[Grok 目标](2026-08-17-grok-web-design.md)与
-[完整客户端目标](2026-08-18-dsh-full-client-design.md)（两者均已有部分实现，完整验收待补充）。旧版首答 60 秒、审批 3 秒/2 次
-操作、设置可寻性等目标保留在[原始产品定义](../history/2026-08-15-product-definition.md)
+在个人优先收口边界下，旧悬浮对话窗（`FloatingToolbar` / `DecisionCard`）、
+17 个搜索引擎注入卡片（`site-adapters`）、弹窗聊天页签（`ChatPanel`）、独立对话窗命令，
+以及 Firefox MV2、`-without-katex-and-tiktoken` 精简包、DeepSeek Harness、
+Grok Web 与 10 种非核心语言包已退役并保留在 git 历史中；
+早期的 [Grok 设计](2026-08-17-grok-web-design.md)与
+[DeepSeek Harness 客户端设计](2026-08-18-dsh-full-client-design.md)仅作
+历史参考保留，不再作为活跃目标。旧版首答 60 秒、审批 3 秒/2 次操作、设置
+可寻性等目标保留在[原始产品定义](../history/2026-08-15-product-definition.md)
 和[原始验收清单](roadmap.md)中。
 
 ## 来源

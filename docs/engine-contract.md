@@ -4,7 +4,7 @@ status: current
 authority: normative
 implementation: implemented
 verification_status: partial
-last_reconciled: 2026-12-03
+last_reconciled: 2026-12-25
 ---
 
 # 统一引擎语义、接口与功能开放
@@ -23,29 +23,28 @@ HTTP API 和 MCP 使用这些操作；bridge 传递请求与事件。新增平�
 原生运行时、状态与权限。公共 HTTP/MCP 的协议投影也只开发一次；之后某个
 引擎实现了这些操作，开启授权便可复用投影。开关不会生成尚未实现的适配。
 
-用户于 2026-11-12 要求结合 ChatGPT Web、Grok Web、Gemini Web 的现有实现，
-设计统一语义、接口、开放规范与收敛方法；随后明确要求实施并验证。
-用户于 2026-11-13 明确 API gateway 与 MCP 属于同一权限域，独立 gateway MCP
-token 与额外隔离不是需求；实现沿用 API token 和统一的引擎外部授权。
-本次已实现公共运行服务、三家适配、API/bridge/MCP 投影、授权迁移和旧接口兼容。
+用户于 2026-11-12 要求建立统一网页引擎语义、接口、开放规范与收敛方法，并于
+2026-11-13 明确 API gateway 与 MCP 属于同一权限域（沿用 API token 和统一的引擎
+外部授权）。在 2026-12 的个人优先 Chromium MV3 收口中，当前活跃的网页引擎为
+**ChatGPT Web** 与 **Gemini Web**（Grok Web 与 DeepSeek Harness 已退役并保留在
+git 历史中；11 月三家迁移基线与验证保留于
+[实施与审阅证据](evidence/2026-11-12-engine-runtime-review.md)）。
 本文拥有已实施的跨引擎语义、接口和功能开放规则；具体代码布局由
 [架构](../ARCHITECTURE.md)管理，[API](api-server.md)、[MCP](mcp-server.md)
 和 [Gemini](gemini-web.md)管理使用步骤与原生限制。
-[实施与审阅证据](evidence/2026-11-12-engine-runtime-review.md)记录受控测试、
-生产构建与本机运行验证。保留的兼容期及未来默认切换见下文；各家已适配能力
-范围分别在各适配器 descriptor 中声明。
+保留的兼容期及各家已适配能力范围分别在各适配器 descriptor 中声明。
 
-## 迁移前的三家基线
+## 迁移与收敛基线
 
-三家网页引擎已统一收敛到公共引擎运行服务（`src/engines/`）；原分散在 provider
-registry、bridge 页与旧 MCP waiter 的独立控制逻辑均已接入统一准入、运行状态与
-恢复契约。详细的迁移前对照见[实施与审阅证据](evidence/2026-11-12-engine-runtime-review.md)。
+活跃网页引擎（ChatGPT Web、Gemini Web）均已收敛到公共引擎运行服务
+（`src/engines/`），共用统一准入、运行状态与恢复契约。详细的迁移前对照见
+[实施与审阅证据](evidence/2026-11-12-engine-runtime-review.md)。
 
 ## 对象与职责
 
 | 对象 | 含义与责任 | 不由它决定的事项 |
 | --- | --- | --- |
-| 平台 | ChatGPT、Grok、Gemini 提供的原生能力和限制 | Box 是否实现、是否对外开放 |
+| 平台 | ChatGPT、Gemini 提供的原生能力和限制 | Box 是否实现、是否对外开放 |
 | 适配器 | 将平台协议、身份、模型、执行和证据转换为统一操作 | 公共入口各自发明业务含义 |
 | 引擎 | 一个已配置、可由 Box 调用的执行后端，包含适配器与配置身份 | 入口数量、设置面板数量、功能包大小 |
 | 模型 | 引擎内可选择的执行选项，含该模型允许的参数 | 跨平台同名参数效果相等 |
@@ -53,13 +52,12 @@ registry、bridge 页与旧 MCP waiter 的独立控制逻辑均已接入统一�
 | API / MCP | 对统一操作的外部协议映射 | 另写一份供应商执行与恢复逻辑 |
 | bridge | Node 与扩展之间的认证传输、关联、重连和背压 | 选择模型、拼提示词、判断回答完成 |
 
-保留现有 `chatgptweb / grokweb / geminiweb` 身份，以及 `engineId/modelId` 选择形式。
-模型不是引擎；网站 UI 增强不是引擎；设置模块 manifest 不是能力契约。
+保留现有 `chatgptweb / geminiweb` 身份（`grokweb` 已退役），以及 `engineId/modelId` 选择形式。
+模型不是引擎；网站 UI 增强不是引擎。
 本文的 API 指 Box 的对外接口，区别于作为上游连接的“厂商 API”。对外开放
 引擎也不授予读取当前网页、私密粘贴缓冲或替换输入框的权限；这些页面功能
 继续遵循各自材料与效果授权。
-本轮不重构自定义 API 与 DSH，也不把 DSH 的任务、审批或工具循环压成文字问答。
-新语义允许它们之后按实际操作接入，当前消费者继续走既有接口。
+自定义 L1 API / Ollama 提供商继续走各自上游 API 适配接口，不强行纳入网页引擎代理。
 
 ## 操作语义
 
@@ -101,8 +99,9 @@ Box 本地 transcript、远端 continuation、平台历史、执行记录是四�
 兼容文档和响应元数据必须说明这种投影；不能只用“OpenAI-compatible”暗示
 全部角色、工具或结构化输出语义等价。
 
-模型默认值只从现有配置 owner 解析一次。追加请求省略模型时遵循原会话；显式
-换模型只有在适配器能在同一绑定内完成时才接受。Grok 的 mode、Gemini 的思考档位、
+模型默认值只从现有配置 owner 解析一次（优先使用用户在配置中设定的账号/默认模型，
+再回退到引擎静态默认值）。追加请求省略模型时遵循原会话；显式
+换模型只有在适配器能在同一绑定内完成时才接受。Gemini 的思考档位、
 ChatGPT 的 thinking effort 各有允许值和原生映射，不定义跨家等效的强度刻度。
 不支持的参数报错，不忽略、不换模型。Projects 等特有参数放在引擎命名空间，
 由适配器验证；公共入口只调用注册的验证器。
@@ -289,28 +288,29 @@ ChatGPT 的最终合并回答可以有不同的显示节点与 `continuation_mes
 MCP/HTTP 成功正文仍必须实际取得最终内容。三家不被宣称具有相同的结果留存期。
 descriptor 的 `retention` 声明当前界限：活动项和最近 30 个已结算结果正文只在
 当前 worker 内存保存；保护元数据独立持久化，最多 2,000 条，已确定结果至少保护
-7 天，未确认效果不自动到期。结果淘汰不允许同 ID 再执行。
+7 天，未确认效果不自动到期。达到 2,000 条上限时，可按 FIFO 淘汰最早的**已解决**
+条目以腾出空间，但绝不淘汰任何未确认/不确定条目（若 2,000 条均为未确认则仍返回
+容量错误）。结果淘汰不允许同 ID 再执行。
 `run.read` 可继续返回保护快照与 `resultAvailability`，成功正文投影只有实际取得
 结果才返回；否则给出 `RESULT_UNAVAILABLE` 或按能力明确请求只读恢复。
 
-网关继续拥有 2,000 个受保护键的 ledger；已确认结果保留 7 天，未确认效果及仅有
-回执的 run 不自动到期，最终状态读取可核对其元数据而不另存回答正文；扩展 background 拥有
+网关继续拥有 2,000 个受保护键的 `operationLedger`；已确认结果保留 7 天，满额时
+仅允许按 FIFO 淘汰最早的已解决条目，未确认效果及仅有回执的 run 不自动到期且绝不
+淘汰，最终状态读取可核对其元数据而不另存回答正文；扩展 background 拥有
 执行登记与状态；各 provider 的原生安全 journal/hold 继续由其原 owner 拥有。
 这些存储没有跨进程原子事务。写入顺序为网关保护登记、background 接收登记、
 适配器必要 journal、平台调用；任一回执丢失不授权重新派发。
 worker 重启后的未决执行先标不确定，再按支持的只读恢复核验；不能凭内存锁
 消失而释放旧写入。Gemini hold 不随 run 缓存过期、关闭开关或升级清理。
 
-并发占用也由持久执行身份承接。ChatGPT 按原会话范围保护追加；Grok 保留
-引擎级单路写。用户于 2026-11-16 要求 Gemini 支持三个独立并发写入，活动或
-未确认的每次执行各占一个持久名额；同一原生会话仍排他。旧 Gemini 引擎级
-租约保留原身份并计作一个名额；第四笔新写在派发前拒绝，不自动排队。
+并发占用也由持久执行身份承接。ChatGPT 按原会话范围保护追加；Gemini 支持三个独立
+并发写入，活动或未确认的每次执行各占一个持久名额；同一原生会话仍排他。旧 Gemini
+引擎级租约保留原身份并计作一个名额；第四笔新写在派发前拒绝，不自动排队。
 不确定的占用不能以 run 缓存淘汰或租约到期证明远端空闲：有可靠只读证据
-才自动解除，否则保留该名额的写保护，交给
-明确的设置检查与人工处置。人工处置记录“旧结果未确认、允许新工作”，不把
-旧执行改为失败或重新发送；不能覆盖已知 active generation、challenge 或配额
-阻断。审查期间拒绝竞态新准入，只释放本次捕获并通过原生核对的旧执行集合。
-Grok 的重启占用与人工处置现由公共 owner 承接，原生内存锁继续作为底层保护。
+才自动解除，否则保留该名额的写保护，交给明确的设置检查与人工处置。人工处置记录
+“旧结果未确认、允许新工作”，不把旧执行改为失败或重新发送；不能覆盖已知 active
+generation、challenge 或配额阻断。审查期间拒绝竞态新准入，只释放本次捕获并通过
+原生核对的旧执行集合。
 识别原生 conversation ID 后，占用按该 ID 持久化；通过历史导入另一个不透明引用
 不能避开旧任务的占用。只读恢复完成后，旧绑定退休，继续追加前须重新读取 head。
 
@@ -331,7 +331,7 @@ Grok 的重启占用与人工处置现由公共 owner 承接，原生内存锁�
       "implemented": true,
       "semanticProfile": "prompt-generation/1",
       "input": { "text": true, "attachments": false, "maxPromptCharacters": 50000 },
-      "resultFormats": ["safe-html"]
+      "resultFormats": ["markdown", "safe-html"]
     },
     "conversation.append": {
       "implemented": true,
@@ -348,7 +348,7 @@ Grok 的重启占用与人工处置现由公共 owner 承接，原生内存锁�
 }
 ```
 
-其模型 schema 支持 Gemini Web 选择符与可选 `thinkingEffort`（`low` / `medium` / `high`，默认跟随页面选择）。ChatGPT/Grok
+其模型 schema 支持 Gemini Web 选择符与可选 `thinkingEffort`（`low` / `medium` / `high`，默认跟随页面选择）。ChatGPT Web
 注册同一字段结构、各自的 schema/方法；HTTP 与 MCP 不按 `id` 决定怎么等待或
 完成。平台内建搜索、思考和工具过程按实际可控制参数/可观察事件声明，
 不从某个模型名推断支持，也不把平台内部工具变成 Box 自己的工具执行权限。
@@ -363,13 +363,13 @@ Grok 的重启占用与人工处置现由公共 owner 承接，原生内存锁�
 | 是否允许访问 | 引擎启用、外部开放、操作授权 | 已实现但未开放与尚未实现分开报错 |
 
 模型目录返回 `items / source / checkedAt / expiresAt / availability`，区分账号
-实读、缓存、用户手填和未知。Grok 的档位推测、ChatGPT 的旧静态 fallback、
+实读、缓存、用户手填和未知。ChatGPT 的旧静态 fallback、
 Gemini 的 page-checked 布尔值不能被公共入口升格为当前账号保证。
 目录默认不打开网站、不提交问题；允许的只读 refresh 遵循各 provider 的触发
 与频率策略。每次实际写入前重验必要条件；readiness 为 `unknown` 时保留未知状态等待检查。
 
 ChatGPT 当前允许显式新模型 slug 交给平台判断，这可作为声明的 pass-through
-选模方式保留；它不让 `/models` 把这些未核实模型列成账号可用。Grok 和 Gemini
+选模方式保留；它不让 `/models` 把这些未核实模型列成账号可用。Gemini
 继续遵守各自实际选择集合。默认、目录过滤和错误统一走 resolver/adapter，
 不在 Node、bridge 与 picker 分别维护另一份推断。
 
@@ -401,10 +401,11 @@ ChatGPT 当前允许显式新模型 slug 交给平台判断，这可作为声明
 检查当前就绪。`run.read / run.cancel / run.recover / run.release` 的权限随已认证
 调用方生效，恢复仍受 adapter 实现约束。
 
-新配置默认外部关闭。用户在 `Engines → External engine access` 打开该引擎的外部访问，
+新配置默认外部关闭。用户在 `Settings → Local API & MCP`（外部引擎访问）打开该引擎的外部访问，
 即可通过已运行并配对的 API/MCP/Drafts 服务使用该引擎已适配的全部外部操作。设置页
-展示支持的操作摘要、当前限制与近期任务（支持一键 `Release` 释放未确认任务和一键
-`Check and allow new work`）；连接状态仍在 Advanced 的 bridge 页。
+展示支持的操作摘要、当前限制与近期任务（支持一键 `Release` 释放未确认任务，整引擎核对
+`Check and allow new work` 位于各引擎子页）；连接状态统一在 `Settings → Local API & MCP`
+及 `ApiServer.html` 桥接页展示。
 开启授权不提交问题、不探账号、不启动 Node 进程。
 
 API 与 MCP 共用 gateway API token、调用主体、执行记录和引擎外部授权。
@@ -416,7 +417,7 @@ MCP 是该 gateway 的协议客户端，不另建权限域、gateway MCP token �
 原型中登记为 `gateway-mcp` 的 run/绑定保留原身份、状态、租约和幂等保护，
 加载时将其 owner 合并到共同的 `gateway-api`，不会重发。
 
-所有普通新调用，包括旧 `/chatgpt/*`、`/grok/*` 控制路径，在 background 的
+所有普通新调用，包括旧 `/chatgpt/*` 兼容路径，在 background 的
 统一准入点检查引擎启用和授权。HTTP 可预检，但预检不能代替执行前的当前
 配置检查。调用者身份由认证网关和受信 extension sender 构造，body 不能声明
 自己是内部页面。内部客户端也不能用直调 provider 绕过引擎禁用。
@@ -447,14 +448,13 @@ flowchart LR
   PORT --> RT[background 引擎运行服务：准入 / run / 状态]
   BR --> RT
   RT --> C[ChatGPT 适配器]
-  RT --> G[Grok 适配器]
   RT --> M[Gemini 适配器]
 ```
 
 外部调用的起点仍是 HTTP 客户端，经 `scripts/api-server.mjs` 到 `ApiServer.html`，
-再到 background。ChatGPT/Grok 的适配器分别经站点代理页到原生 HTTP API；
-Gemini 经专用 MAIN 文档调用网站既有 input handler，由网站构造并发送 Google
-请求。新抽象不把这三条原生传输改成同一种抓包重放方式。
+再到 background。ChatGPT 适配器经站点代理页到原生 HTTP API；
+Gemini 经专用 MAIN 文档的公开 DOM/ARIA 操控与同源 `batchexecute` RPC 执行。
+新抽象不把这两条原生传输改成同一种抓包重放方式。
 
 bridge 使用版本化消息，携带 `requestId / method / payload`，事件携带
 `runId / revision / sequence / type / payload`。方法为公共引擎操作，不再注册
@@ -522,14 +522,14 @@ append-only delta 分开；不能保证单调追加时，兼容 facade 统一等
 转换为 Markdown；显式请求 `safe-html` 时保留原受控 HTML），不补造 token 计数。
 输入投影方式、结果格式在兼容文档和响应扩展元数据中说明。
 
-MCP 的目标公共工具是 `ask_engine(engineId, query, modelId?)`：每次独立执行，
-使用相同 start/read/recover/wait 服务。`ask_chatgpt(query)` 保留为固定引擎、
-同样隔离语义的兼容别名，沿用账号既有默认，不增加三份 `ask_*` 执行代码。
-另一个公共只读工具 `get_engine_run(runId, recover?)` 可找回已知执行的状态；
-`recover` 不支持时明确报错，普通 read 仍可使用。它不允许发送或追加消息。
-MCP 暂不开放追加工具；这是该协议首批操作集合，不改变引擎支持追加的事实。
+MCP 的公共工具包含 `ask_engine(engineId, query, modelId?)`、`get_engine_run(runId, recover?)`，
+以及固定引擎、同样隔离语义的兼容别名 `ask_chatgpt(query)` 和 `ask_gemini(query)`，
+均复用相同 start/read/recover/wait 服务并沿用账号既有默认（总并发上限 4，其中 Gemini
+并发上限 3，超限直接拒绝不排队）。`get_engine_run(runId, recover?)` 只读观察或按能力
+恢复已知 run，不允许发送或追加消息。MCP 暂不开放追加工具；这是该协议首批操作集合，
+不改变引擎支持追加的事实。
 
-MCP waiter 不再把 ChatGPT history GET 当作所有引擎的前置。三家都能等待
+MCP waiter 不再把 ChatGPT history GET 当作所有引擎的前置。两家活跃网页引擎都能等待
 公共 run；能否在源文档丢失后恢复、能保留最终正文多久，按 descriptor 如实表达。
 超时或取消 MCP 等待只分离观察并返回已知 `runId`，不重发、不默认为远端取消。
 默认等待期限继续由现有 MCP 配置 owner 管理。工具 catalog 在服务端统一注册，
@@ -555,23 +555,23 @@ nextAction`，以及经过脱敏的 provider cause。下表为公共 HTTP 映射
 `retryable` 指这一操作是否可安全再次尝试，不把一个可重试的 read 错误变成
 原 prompt 可重发。429 / challenge 沿用各平台停止策略，不换模型或身份。
 
-## 三家的当前映射
+## 活跃引擎的当前映射
 
 | 引擎 | 已实现映射 | 保留的差异与限制 |
 | --- | --- | --- |
 | ChatGPT | `generate / append / readConversation / listConversations / recover` 包装现有服务 | 账号目录、模型默认、原生校验、图片/Projects、完整可视化、精确 turn 与 resume；逐项核验取消保证，不从 abort 推断远端已停 |
-| Grok | 包装现有 writer 和 control，声明 `generate / append / readConversation / listConversations` | 全局单路写、GET 硬确认、原 conversation/response 父节点；取消初版仅本地断流，恢复尚未实现。统一准入、持久占用、人工处置与终态归约已接入，不把 EOF、无条件 `pending: false` 或一页 `total` 当证据 |
-| Gemini | 包装后台 native service，声明 `generate / append / listConversations / readConversation / recover` | 11 月 13 日新增原生历史映射及按服务器 turn 身份恢复；追加在新文档重新核对原生会话、head 和响应身份。11 月 18 日用户改选 4 Neon / High（此前 11 月 14 日为 4 Hydrogen / Medium）；保留 Chromium、账号指纹、三个独立并发名额、同会话排他、每请求单次原生 handler 与独立持久 hold；未记录服务器身份的旧运行仍不确定 |
+| Gemini | 包装后台 native service，声明 `generate / append / listConversations / readConversation / recover` | 零 `chrome.debugger` 公开 DOM/ARIA 操控 + 同源 `batchexecute`（`MaZiqc` / `hNvQHb`）历史与按服务器 turn 身份恢复；支持 `4 Neon`、`4 Carbon`、`4 Hydrogen`、`Helium`、`Auto` 与思考档位；追加在新文档重新核对原生会话、head 和响应身份；保留 Chromium、账号指纹、三个独立并发名额、同会话排他与独立持久 hold；未记录服务器身份的旧运行仍不确定 |
 
-这些映射已通过受控原生样本和公共入口测试。Grok 现有 `modelResponse` /
-`[DONE]` 判断按自身协议证据验证。历史快照标明 `source / checkedAt / completeness / nextCursor? / total?`，
+> 注：Grok Web 与 DeepSeek Harness 已退役至 git 历史，不再作为活跃引擎注册或对外开放。
+
+这些映射已通过受控原生样本和公共入口测试。历史快照标明 `source / checkedAt / completeness / nextCursor? / total?`，
 未知字段保持未知。Gemini 的单任务 `POST /runs/:runId/release` 只释放该笔已结束或未确认运行的租约和
 对应 native hold，不会解除账号安全暂停（`accountPause`）；整引擎审阅与账号暂停解除
 仍仅限扩展设置页的“允许新请求”（`engine.review`）。两者均保留旧运行记录，不重发旧问题。
 已完成的 Gemini 运行若因存储写入失败残留 native hold，单任务释放仍会清理该占用，
 保留已验证的完成状态和结果；没有残留占用时重复释放不再进行原生审阅。
 
-ChatGPT 的图片/Projects 通过注册的输入 schema 与命名空间参数保留；Grok/Gemini
+ChatGPT 的图片/Projects 通过注册的输入 schema 与命名空间参数保留；Gemini
 的同类请求在派发前返回不支持。只有平台专有扩展的验证/转换可以检查具体引擎；
 公共 bridge、waiter 与基本 HTTP 路由不得包含供应商分支。
 
@@ -582,54 +582,58 @@ ChatGPT 的图片/Projects 通过注册的输入 schema 与命名空间参数保
 纯契约与 descriptor 位于 `src/engines/contract.mjs`、`catalog.mjs`；
 `schema.mjs` 同时为描述和校验提供输入/参数约束。background 运行 owner 在
 `runtime.mjs`，持久状态在 `store.mjs`，sender 校验与 Port 映射在
-`browser-runtime.mjs`，三家原生映射在 `adapters.mjs`。`legacy-controls.mjs`
+`browser-runtime.mjs`，活跃网页引擎原生映射在 `adapters.mjs`。`legacy-controls.mjs`
 和 `compat-completions.mjs` 分别拥有旧控制和临时 completions 投影。
 `src/protocol/messages.mjs` 统一消息名。Node 只消费纯协议与 descriptor，
 不 import 带 Browser 依赖的 registry。
 
 配置仍归 `src/config/storage.mjs`，外部授权面板从运行 descriptor 读取身份、能力、schema 和状态；现有模型 picker
-继续使用自己的已启用选择 owner，与适配器共用原有模型默认和账号目录。optional module seam 仍管模块边界；
-不用为了统一语义把全部 core runtime 搬入可选模块。三家内部最终以 engine ID
-直接选择适配器，它们的旧 `match` 路由只作为消费者迁移期间的转换入口；
-未纳入本轮的 API/DSH 路由继续保留，不能一起删除。
+继续使用自己的已启用选择 owner，与适配器共用原有模型默认和账号目录。活跃网页引擎内部以 engine ID
+直接选择适配器，旧 `match` 路由只作为转换兼容入口；自定义 API 提供商继续保留在各自服务适配器中。
+
+### 旧路由兼容与账本实况
+
+当前保留的旧 ChatGPT 兼容 HTTP 路由（`/chatgpt/conversations*`，实现于
+`scripts/lib/gateway-chatgpt-routes.mjs`）共用同一个网关 `operationLedger`
+（`scripts/lib/operation-ledger.mjs`），在扩展后台经 `src/engines/legacy-controls.mjs`
+进入公共引擎运行服务（`runtime.mjs`），不再独立维护第二份执行或权限引擎；但出于兼容
+现有客户端（如 Drafts）的需要，其边缘桥接仍保留 `chatgpt_web_*` 旧控制动作包装与
+`operationLedger` 写入挂钩，未强行改写为 `/engines/*` 客户端请求格式。旧 `/grok/*`
+路由已随 Grok Web 一并退役。
 
 ### 迁移顺序与退出条件
 
-1. 固定语义和合成验收样本。登记三家现有能力、约束、默认与原生证据，补齐
-   Grok 关闭检查及所有旧写入口的准入盘点。先修守卫，不改变原生发送协议。
-2. 建立公共 owner 与三家适配包装。先在内部把现有 Port 包转换成公共快照，
+1. 固定语义和合成验收样本。登记现有能力、约束、默认与原生证据，补齐
+   所有旧写入口的准入盘点。先修守卫，不改变原生发送协议。
+2. 建立公共 owner 与适配包装。先在内部把现有 Port 包转换成公共快照，
    再让页面迁移。每条生产写路径同一时刻只有一个执行 owner；禁止双发作对照。
    包装层未提供可验证终态时不登记为符合新契约。
 3. bridge 加版本协商与公共 method。Node 的新 `/engines/* /runs/*` 只做公共映射；
-   旧控制动作经集中兼容表进入相同服务，Grok 不能保留绕开准入的直连路径。
+   旧 ChatGPT 控制动作经集中兼容表（`legacy-controls.mjs`）进入相同服务。
    WebSocket 重连只重建观察，不重发旧请求。
 4. 配置迁移与外部开关上线。保留原引擎启用、模型、端口、token、keep-history
    含义；新字段缺失拒绝默认全开放。见下方迁移表。
-5. MCP 改为公共 waiter，`ask_chatgpt` 保留契约，再注册公共工具。将 Drafts
-   Action 2/3 等自有消费者通过旧别名接到同一服务；无需同时改用户副本的格式。
+5. MCP 改为公共 waiter，`ask_chatgpt` / `ask_gemini` 保留隔离别名契约，并注册公共工具。
+   将 Drafts 动作通过统一路由接到同一服务。
 6. 执行标准 completions 的可见兼容切换。先允许通过
    `X-ChatGPTBox-Engine-Contract: 1` 明确选择新独立语义，未指定暂保留原行为；
    下一次已公告的破坏性接口版本改为新语义默认。该版本不再提供隐藏会话复用。
    迁移前说明网站历史会新增独立会话，提供显式 append 替代，保留原模型默认。
    同时公告模型目录不再用未核实 fallback 冒充账号可用，以及旧历史接口未知
    `pending / total` 的表示变更；不能为兼容继续返回无证据的确定值。
-7. 自有消费者、三家写入口与恢复路径验收后，删除旧供应商控制分支、bridge
-   拼 prompt/猜终态/线程匹配、旧握手；原生 provider 的 match 元数据和旧内部 helper 可保留作兼容/诊断，
-   但生产 Web 入口先按注册 engine ID 进入公共运行服务，不执行这些旧分支。可保留已发布的供应商
-   HTTP 路由作为边缘兼容别名；它们不得拥有第二份执行、权限或 ledger 实现。
+7. 自有消费者、写入口与恢复路径验收后，保留已发布的 `/chatgpt/conversations*`
+   HTTP 路由作为边缘兼容别名，共用同一个 `operationLedger` 与公共运行服务。
 
 步骤 6 的临时双语义只位于兼容 facade，不能泄漏到新核心接口。其移除条件是：
 新契约验收通过，自有消费者已迁移，破坏性变更已发布；随后删除无 header 的
-旧路径和 header 选择器。后续实施计划必须指明实际发布版本与负责人，不把
-“以后再清理”作为最终状态。本设计不授权本轮直接切换或发布。
+旧路径和 header 选择器。
 
 配置迁移需要单次持久标识和可复核结果，不按运行时 readiness 反复重算权限：
 
 | 旧配置 | 新的外部开放 |
 | --- | --- |
-| bridge 关闭 | 三家默认关闭，保留引擎本身设置 |
+| bridge 关闭 | 默认关闭，保留引擎本身设置 |
 | bridge 开启且 ChatGPT 引擎开启 | 保留既有 API/MCP 操作授权，以及已有历史/Projects 范围 |
-| bridge 开启且 Grok 引擎开启 | 保留已有标准问答与专用会话/历史操作范围 |
 | bridge 开启且 Gemini 引擎开启 | 保留标准独立问答；不自动新增外部追加、历史或清 hold 权限 |
 | 某引擎关闭 | 外部关闭；不继承旧路径绕过关闭的实际行为 |
 

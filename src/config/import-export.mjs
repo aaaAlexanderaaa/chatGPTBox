@@ -14,13 +14,14 @@ import {
   normalizeSitePreferences,
 } from './native-chatgpt.mjs'
 import { validatePasteRules, validatePasteGlossary } from '../redaction/rules.mjs'
+import { sanitizeOptionalHttpUrl } from '../browser-assistant/personal-exits.mjs'
 
 // Lives outside storage.mjs so importing user config keeps re2js out of
 // shared.js, background.js, and headless site proxy bundles.
 
 /**
  * Build a portable configuration export object.
- * Strips runtime state, host-local credentials, and (by default) API keys in l1Providers.
+ * Strips runtime state, host-local credentials, and (by default) API keys and webhook URLs.
  */
 export function exportConfigPayload(config = {}, { domains = 'all', includeSecrets = false } = {}) {
   const domainKeys = getKeysForDomains(domains || 'all')
@@ -34,6 +35,10 @@ export function exportConfigPayload(config = {}, { domains = 'all', includeSecre
         : value.map((provider) =>
             provider && typeof provider === 'object' ? { ...provider, apiKey: '' } : provider,
           )
+      continue
+    }
+    if (!includeSecrets && (key === 'outboundWebhookUrl' || key === 'sourceInboxWebhookUrl')) {
+      exportable[key] = ''
       continue
     }
     exportable[key] = value
@@ -115,9 +120,6 @@ export function sanitizeImportedConfig(imported, existingConfig = null) {
   if ('mutedSites' in filtered) {
     filtered.mutedSites = normalizeDomainList(filtered.mutedSites)
   }
-  if ('redactionEnabledSites' in filtered) {
-    filtered.redactionEnabledSites = normalizeDomainList(filtered.redactionEnabledSites)
-  }
   if ('outboundRedactionMode' in filtered) {
     filtered.outboundRedactionMode = normalizeOutboundRedactionMode(filtered.outboundRedactionMode)
   }
@@ -129,7 +131,7 @@ export function sanitizeImportedConfig(imported, existingConfig = null) {
     filtered.sitePreferences = normalizeSitePreferences(filtered.sitePreferences)
   }
   if ('inputDraftGuardEnabled' in filtered) {
-    filtered.inputDraftGuardEnabled = filtered.inputDraftGuardEnabled !== false
+    filtered.inputDraftGuardEnabled = filtered.inputDraftGuardEnabled === true
   }
   if ('geminiWebThinkingLevel' in filtered) {
     filtered.geminiWebThinkingLevel = ['', 'low', 'medium', 'high'].includes(
@@ -140,6 +142,20 @@ export function sanitizeImportedConfig(imported, existingConfig = null) {
   }
   if ('themeMode' in filtered && !['auto', 'light', 'dark'].includes(filtered.themeMode)) {
     filtered.themeMode = defaultConfig.themeMode
+  }
+  if ('outboundWebhookUrl' in filtered) {
+    const raw = filtered.outboundWebhookUrl
+    const sanitized = sanitizeOptionalHttpUrl(raw)
+    const existing = sanitizeOptionalHttpUrl(existingConfig?.outboundWebhookUrl)
+    filtered.outboundWebhookUrl =
+      !sanitized && typeof raw === 'string' && raw.trim() === '' && existing ? existing : sanitized
+  }
+  if ('sourceInboxWebhookUrl' in filtered) {
+    const raw = filtered.sourceInboxWebhookUrl
+    const sanitized = sanitizeOptionalHttpUrl(raw)
+    const existing = sanitizeOptionalHttpUrl(existingConfig?.sourceInboxWebhookUrl)
+    filtered.sourceInboxWebhookUrl =
+      !sanitized && typeof raw === 'string' && raw.trim() === '' && existing ? existing : sanitized
   }
   if ('l1Providers' in filtered) {
     const normalized = normalizeL1Providers(filtered.l1Providers)

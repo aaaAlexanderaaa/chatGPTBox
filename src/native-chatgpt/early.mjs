@@ -1,5 +1,5 @@
 import Browser from 'webextension-polyfill'
-import { NATIVE_CHATGPT_DEFAULTS } from '../config/native-chatgpt.mjs'
+import { NATIVE_CHATGPT_DEFAULTS, normalizeDomainList } from '../config/native-chatgpt.mjs'
 import { installNativePaste } from './paste-controller.mjs'
 
 // This opt-in document-start entry stays independent of shared/provider bundles.
@@ -7,7 +7,8 @@ let controller = null,
   configEpoch = 0,
   active = false,
   confirmedOff = false,
-  lastRedactionSites = []
+  lastRedactionSites = [],
+  lastChatgptEnabled = null
 const normalizeHost = () => (window.location?.hostname || '').toLowerCase().replace(/\.$/, '')
 const read = async () => {
   const epoch = ++configEpoch,
@@ -20,11 +21,12 @@ const read = async () => {
     })
     if (active && epoch === configEpoch && current === controller) {
       const host = normalizeHost()
-      lastRedactionSites = Array.isArray(value.redactionEnabledSites)
-        ? value.redactionEnabledSites
-        : []
-      const siteListed = host && lastRedactionSites.includes(host)
-      confirmedOff = value.chatgptNativePasteEnabled === false && !siteListed
+      lastRedactionSites = normalizeDomainList(value.redactionEnabledSites)
+      lastChatgptEnabled = value.chatgptNativePasteEnabled === true
+      const siteListed = Boolean(host && lastRedactionSites.includes(host))
+      const isChatgptHost = !host || host === 'chatgpt.com'
+      confirmedOff =
+        (isChatgptHost ? value.chatgptNativePasteEnabled === false : true) && !siteListed
       current.configure(value)
     }
   } catch {
@@ -36,29 +38,44 @@ const changed = (changes, area) => {
   const host = normalizeHost()
   const nextSites =
     'redactionEnabledSites' in changes
-      ? Array.isArray(changes.redactionEnabledSites?.newValue)
-        ? changes.redactionEnabledSites.newValue
-        : []
+      ? normalizeDomainList(changes.redactionEnabledSites?.newValue)
       : lastRedactionSites
   lastRedactionSites = nextSites
+  if ('chatgptNativePasteEnabled' in changes) {
+    lastChatgptEnabled = changes.chatgptNativePasteEnabled?.newValue === true
+  }
   const siteListed = Boolean(host && nextSites.includes(host))
-  if ('chatgptNativePasteEnabled' in changes && changes.chatgptNativePasteEnabled?.newValue !== true) {
-    if (host === 'chatgpt.com' || !siteListed) {
+  if (
+    'chatgptNativePasteEnabled' in changes &&
+    changes.chatgptNativePasteEnabled?.newValue !== true
+  ) {
+    if (!siteListed) {
       ++configEpoch
       confirmedOff = true
-      controller?.configure({ ...NATIVE_CHATGPT_DEFAULTS, chatgptNativePasteEnabled: false })
+      controller?.configure({
+        ...NATIVE_CHATGPT_DEFAULTS,
+        chatgptNativePasteEnabled: false,
+        redactionEnabledSites: nextSites,
+      })
       return
     }
   }
-  if ('redactionEnabledSites' in changes && host && host !== 'chatgpt.com' && !siteListed) {
+  if (
+    'redactionEnabledSites' in changes &&
+    host &&
+    !siteListed &&
+    (host !== 'chatgpt.com' || lastChatgptEnabled === false)
+  ) {
     ++configEpoch
     confirmedOff = true
-    controller?.configure({ ...NATIVE_CHATGPT_DEFAULTS, chatgptNativePasteEnabled: false })
+    controller?.configure({
+      ...NATIVE_CHATGPT_DEFAULTS,
+      chatgptNativePasteEnabled: false,
+      redactionEnabledSites: nextSites,
+    })
     return
   }
-  if (
-    [...Object.keys(NATIVE_CHATGPT_DEFAULTS), 'preferredLanguage'].some((key) => key in changes)
-  )
+  if ([...Object.keys(NATIVE_CHATGPT_DEFAULTS), 'preferredLanguage'].some((key) => key in changes))
     void read()
 }
 const start = () => {

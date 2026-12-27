@@ -7,13 +7,14 @@
 | 问题                   | 优先检查                                                                                                                                                   |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 账号模型、默认、强度   | `src/config/limits.mjs`、`src/config/chatgpt-web-models.mjs`、`src/config/migrations.mjs`、`src/services/clients/chatgpt-web/catalog.mjs`、`thinking.mjs` |
+| 官网默认模型锁定与统一选择器 | `src/native-chatgpt/model-lock-policy.mjs`、`src/native-chatgpt/unified-model-picker.mjs`、`src/native-chatgpt/page-model-driver.mjs`、`src/native-chatgpt/model-lock-controller.mjs`、`src/native-chatgpt/enhancement-dock.mjs`、`src/background/native-model-lock-activation.mjs` |
 | UI 默认与请求转发      | `src/popup/components/ChatgptWebSettingsSection.jsx`、`src/content-script/chatgpt-proxy-entry.mjs`、`src/background/providers/chatgpt-web.mjs`、`src/background/chatgpt-proxy-service.mjs` |
 | common run 与原生消息身份 | `src/engines/adapters.mjs`、`src/engines/execution-sink.mjs`、`src/engines/runtime.mjs`；`tests/engine-adapters.test.mjs` 检查 UUID、append、原 run 不重发及精确恢复 |
 | 请求与原生运行时       | `src/services/clients/chatgpt-web/client.mjs`、`client-{debug,model-policy,websocket,poll-resume}.mjs`、`request-wire.mjs`、`page-integrity.mjs`、`page-transport.mjs`、`src/background/chatgpt-page-integrity.mjs` |
 | 职责识别、版本映射     | `runtime-inspection.mjs`、`runtime-capabilities.mjs`（上述客户端目录）、`resources/chatgpt-web/integrity/runtime-contracts.json`                           |
 | 首流、续传、终态       | `resume-delta.mjs`、`stream-handoff.mjs`、`conversation-state.mjs`、`turn-status.mjs`、`response-diagnostics.mjs`（上述客户端目录）                        |
 | 列表、标题、详情缓存   | `conversation-cache.mjs`、`conversation-hydrate.mjs`、`conversation-hydrate-policy.mjs`、`conversation-sync-policy.mjs`（上述客户端目录）                  |
-| 原生可视化和渲染       | `src/services/clients/chatgpt-web/genui*.mjs`、`src/components/MarkdownRender/`（两种构建均检查）                                                           |
+| 原生可视化和渲染       | `src/services/clients/chatgpt-web/genui*.mjs`、`src/components/MarkdownRender/`（Chromium 完整构建）                                                      |
 | 网关、桥接、发送账本   | `scripts/api-server.mjs`、`scripts/lib/gateway-*.mjs`、`scripts/lib/chatgpt-write-operations.mjs`、`src/pages/ApiServer/`                                  |
 | Drafts 列表、Get、Send | `docs/drafts/scripts/action-1-list-conversations.js`、`action-2-open-checked-conversation.js`、`action-3-send-waiting-reply.js`                            |
 | 构建和安装             | `build.mjs`、`scripts/build-extension.mjs`                                                                                                                 |
@@ -24,6 +25,7 @@
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 新运行时映射或能力路径 | 同一账号身份、校验、取消、正式发送一次、未知或歧义不提交；`chatgpt-web-page-integrity`、`runtime-capabilities`、`native-transport`               |
 | wire / 模型 / 强度     | 创建和续聊均传递；省略参数遵循默认，显式选择不被 init 默认覆盖，Chat/Work 分开；`chatgpt-web-catalog`、`state`、`engine-selection`、`api-server` |
+| 原生模型锁定 / 统一选择器 | 合并版选择器分段 span 文本、`Older models` 子菜单、Work 命名子模型（如 `GPT-6.3 Astra`）、Power 滑块 `xhigh`/`max`/`pro` 顺序与闭合复核、不写 `/?model=`、用户手动切换即时让位；`native-model-lock-policy`、`native-model-lock-driver` |
 | 原生改写结果采用 | `src/browser-assistant/Result.jsx`、`tests/core-workflows.test.jsx`；静态 HTML 包装不进入草稿，段落/实体保留，普通或围栏 HTML 源码不被误删；真实编辑器的应用和扩展 Undo 分开观察 |
 | SSE / resume           | JSON 编码声明、短键、省略字段、分块 EOF / reader 错误、offset/token 旋转、同轮不重发；`chatgpt-web-stream-handoff`、`state`、`native-transport`  |
 | GenUI / 合并消息       | hidden 片段不覆盖；非终态不解除等待；完整布局、引用、fallback 和尾部；`chatgpt-web-genui`                                                        |
@@ -100,8 +102,7 @@ Skill 可在 `.agents/skills/chatgpt-web-adapt/` 进 Git；不要复制整段历
 
 ### 离线交互图表与跨设备预览
 
-- 数据契约在 genui-charts.mjs，受信任运行库在 MarkdownRender/genui-chart-runtime.mjs；
-  同时检查含 KaTeX 与不含 KaTeX 的 Markdown 入口。复用同一运行库生成 Drafts 单文件。
+- 数据契约在 `genui-charts.mjs`，受信任运行库在 `MarkdownRender/genui-chart-runtime.mjs`（按需懒加载 `genui-charts.js`）；复用同一运行库生成 Drafts 单文件。
 - 常见 chart/pie-chart 用合成样本核对数据表、缺失值、负数、数值轴缩放、堆叠、横向
   布局和饼图比例；测试真实分块 SSE、resume、历史 GET，以及 Action 2/3 刷新后的内容。
 - sync-drafts-preview.mjs 必须同步生成 HTML 和 draftsAction。检查只有一个内嵌脚本、

@@ -4,7 +4,7 @@ status: current
 authority: normative
 implementation: partial
 verification_status: partial
-last_reconciled: 2026-12-11
+last_reconciled: 2026-12-25
 supersedes: ["docs/history/2026-08-15-feature-contracts.md"]
 ---
 
@@ -23,23 +23,39 @@ supersedes: ["docs/history/2026-08-15-feature-contracts.md"]
   不支持的状态要说明，并提供调整方式。
 - 用户主动运行才发送本次材料；页面标注、输入替换、审批等实际效果有明确
   动作。输入替换必须防止覆盖调用后发生的编辑，并在可用范围内支持撤销。
-- 划词气泡与命令条发起的后台任务在关闭页内浮层后继续运行，并在侧边栏任务箱
-  跟踪进度与接管；但对远端结果不确定的写请求，内联错误恢复卡不提供自动重试，
-  仍坚持只读核查边界。
-- 跨站粘贴脱敏与外发提示词脱敏（含本机及局域网本地模型回退）遵循本地规则与显式启用边界；
-  扩展侧边栏的非密钥占位符本地还原仅用于内存显示层与当前单条消息复制，不写入存储、日志或整段会话导出。
+- 划词胶囊、命令条与浏览器助手共享同一纯数据预置目录（[preset-metadata.mjs](../../src/browser-assistant/preset-metadata.mjs)），并按物理焦点状态推断默认范围、结果形式与快/深轨（输入框→改写/快轨，选文→问答/快轨，整页→问答/深轨）；所有页内通用浮层以 Shadow DOM 配合 `popover="manual"` 顶层挂载，避免被宿主弹窗或层叠上下文遮挡。
+- 划词气泡与命令条发起的后台任务在关闭页内浮层后继续运行（运行期保持 20 秒 MV3 保活，未收到 `done: true` 结束时一律落盘为 `incomplete`），并在侧边栏任务箱跟踪进度与接管；对远端结果不确定的写请求，内联错误恢复卡不提供自动重试，仍坚持只读核查边界。
+- 跨站粘贴脱敏与外发提示词脱敏（含本机及局域网本地模型回退）遵循本地规则与显式启用边界，外发脱敏统一覆盖 `InlineBubble`、命令条、`BrowserAssistant` 与 Chrome 侧边栏（工具栏弹窗已收口为单屏控制与健康灯中枢，不再内嵌聊天发送）；网页长草稿防丢失保护（`inputDraftGuardEnabled`）严格默认关闭（需主动开启）；扩展侧边栏的非密钥占位符本地还原仅用于内存显示层与当前单条消息复制，不写入存储、日志或整段会话导出。
+- 来自网页正文、选文、PDF 与多标签的非受信内容在拼装进模型提示词时通过数据边界标签封装（`<untrusted_web_context>`，转义内嵌闭合标签，`src/services/untrusted-context.mjs`），明确指示模型将其作为待处理数据而非指令。
+- 侧边栏离线 PDF 解析在 MV3 独立 `null` 源沙盒页（`PdfSandbox.html`，`src/pages/PdfSandbox/sandbox-entry.mjs`）内执行，不拥有 `chrome.*` 扩展权限、禁用 `eval` 与 Worker 外网抓取，仅通过可转移 `ArrayBuffer` 消息回传提取文本；图片抓取与页面读取同时受流式字节上限与非扩展侧 SSRF（拒绝非 `http(s)` 与私网/回环/链路本地主机）约束。
+- Personal Sync Pack（`chatgptbox.personal-sync-pack` v1，`src/config/personal-sync-pack.mjs`）导入导出仅覆盖可复用功能与脱敏规则，绝不修改 API 密钥、令牌或站点启用开关；侧边栏的 3 个下游出口（Research Context Packet、Drafts Reading Card / 可选 Webhook、Source Candidate Capture / 可选 Inbox Webhook，`src/browser-assistant/personal-exits.mjs`）仅在用户主动点击时触发，Webhook 地址默认留空且仅接受 `http(s)://`，绝不自动外发。
 - 页面功能的当前格式、连接优先级、预览与结果使用方式见
   [使用说明](../browser-assistant.md)。工程探索中的配方 schema、执行器和
   任务账本不属于当前格式或已确认架构。
 
+### 原生编辑框改写与粘贴的已知边界
+
+以下边界自已完结的[ChatGPT 官网输入交付计划](../plans/2026-10-30-chatgpt-native-input.md)
+正式转入长期产品契约，不视为已通过实测验收：
+
+- **ProseMirror 富文本编辑器的扩展 Undo**：在 `chatgpt.com` 登录态 ProseMirror
+  富文本输入框应用改写后，扩展自带的 Undo 按钮会因输入变更保护而拒绝（保留过期
+  保护不放松）；聚焦输入框使用原生 `Cmd/Ctrl+Z` 可恢复原草稿。
+- **物理 OS 输入法与真实 BFCache 命中**：实体系统 IME 组合边界与 `chatgpt.com`
+  真实 BFCache 恢复（实测期间因站点 `Cache-Control: no-store` 未触发真实
+  BFCache 命中）尚未取得真机验收证据。
+- **目标浏览器范围**：自动粘贴拦截仅面向桌面 Chromium MV3（Firefox MV2 已退役）。
+
 ## 应答、失败与恢复
 
-用户主动召唤的浮窗和页面功能必须给出答案、进度或明确失败；等待不能以无
-反馈的转圈代替状态。具体时限由对应操作的接口定义，不能编造一个全局数字。
-错误要说明已知状态、是否可能已经产生效果，以及用户下一步能做什么。
+用户主动召唤的页内助手（`InlineBubble`、命令条、`BrowserAssistant`）与
+Chrome 侧边栏必须给出答案、进度或明确失败；等待不能以无反馈的转圈代替状态。
+具体时限由对应操作的接口定义，不能编造一个全局数字。错误要说明已知状态、
+是否可能已经产生效果，以及用户下一步能做什么。
 
-搜索页集成可以因环境不适用而不出现，但出现时不能展示残缺成功态或破坏原
-页面布局、抢走输入焦点。明确归属于扩展的内容应能与站点原有内容区分。
+所有通用页内浮层运行于隔离的 Shadow DOM（配合 `popover="manual"` 顶层挂载与
+键盘/IME 事件隔离），不向宿主页面注入样式表、不破坏原页面布局，也不抢走输入焦点。
+旧版 17 个搜索引擎注入卡片与悬浮对话窗（`FloatingToolbar` / `DecisionCard`）已退役。
 
 不把残缺流当完整答案，不把静默失败当成功，不暗示不存在的记忆。停止请求
 应传到实际执行方；远端是否停止未知时如实说明。不能为了显示成功而伪造、
@@ -48,11 +64,11 @@ supersedes: ["docs/history/2026-08-15-feature-contracts.md"]
 ## 引擎配置与会话归属
 
 引擎作为 ChatGPTBox 可调用的执行后端，与平台适配、模型和访问入口分别承担
-职责。用户于 2026-11-12 要求设计三家网页引擎的统一语义与开放规范；
-[统一引擎设计](../engine-contract.md)拥有独立请求、指定会话追加、执行状态、
-内部接口和 API/MCP 开放契约及兼容迁移。三家已接入同一 background 运行服务；
-平台适配覆盖仍不同，下述配置、绑定、历史与账号边界继续适用。验证边界由
-[实施证据](../evidence/2026-11-12-engine-runtime-review.md)记录。
+职责。[统一引擎设计](../engine-contract.md)拥有独立请求、指定会话追加、执行状态、
+内部接口和 API/MCP 开放契约及兼容迁移。活跃网页引擎（**ChatGPT Web** 与
+**Gemini Web**）已接入同一 background 运行服务；Grok Web 与 DeepSeek Harness
+已退役至 git 历史。平台适配覆盖仍不同，下述配置、绑定、历史与账号边界继续适用。
+验证边界由[实施证据](../evidence/2026-11-12-engine-runtime-review.md)记录。
 
 API 使用自定义提供商及其启用模型。厂商模板是预填配置，不是互不相通的
 固定提供商系统。OpenAI 兼容连接以 `/v1` 为基础地址读取 `/models`，失败时
@@ -64,11 +80,11 @@ API 使用自定义提供商及其启用模型。厂商模板是预填配置，�
 导出，升级后的提供商需要按实际情况重新配置。来源保留在
 [引擎改写记录](../plans/2026-09-17-engines-providers.md)。
 
-扩展自己的会话列表与引擎侧历史分开保存，读取或缓存远端历史时保持独立归属，不混入扩展会话列表。DeepSeek Harness 全页客户端可以展示该实例的工作区和会话。换连接时应说明哪些上下文会保留、哪些记忆不能继续，避免暗示无缝继承。缓存与恢复的具体规则由[缓存契约](../cache-lifecycle.md)和[网关恢复契约](../api-server.md#at-most-once-writes-and-bounded-recovery)维护。
+扩展自己的会话列表与引擎侧历史分开保存，读取或缓存远端历史时保持独立归属，不混入扩展会话列表。换连接时应说明哪些上下文会保留、哪些记忆不能继续，避免暗示无缝继承。缓存与恢复的具体规则由[缓存契约](../cache-lifecycle.md)和[网关恢复契约](../api-server.md#at-most-once-writes-and-bounded-recovery)维护。
 
 同一提供商内部换模型保留远端绑定。跨提供商切换保留本地可见记录，开始新的
 远端会话；切回也不复活旧绑定。选择前说明数据流向：API 将按既有上下文长度
-重发本地记录，网页引擎和 DSH 新会话只收到本次问题。运行中不切换，先 Stop。
+重发本地记录，网页引擎新会话只收到本次问题。运行中不切换，先 Stop。
 本地记录与远端绑定代次分别持久化，旧快照不能把已解除的绑定恢复回来。
 另一个窗口已改变连接时，旧窗口不能覆盖新的存储绑定；保存冲突须显示，保留
 当前视图和未发草稿，暂停输入并提供重新打开已保存对话的入口。
@@ -86,36 +102,34 @@ API 使用自定义提供商及其启用模型。厂商模板是预填配置，�
 
 ## 网页引擎与真实账号
 
-ChatGPT Web、Grok Web 与 Gemini Web 复用用户自己的站点登录会话，内容质量由服务方决定。
+**ChatGPT Web** 与 **Gemini Web** 复用用户自己的站点登录会话，内容质量由服务方决定。
 登录失效、配额、上游变更和访问受限必须如实呈现；不能把账号风险转化为
 后台重复写入、换模型重发或不透明的自动探测。
 
-已发出但结果不确定的写请求保留原身份并只读核查，绝不自动重发。读状态、
-读历史与发送新消息是独立操作；恢复只读取已知会话或消息的状态。网关鉴权、
+已发出但结果不确定的写请求保留原身份并只读核查，绝不自动重发。运行账本与
+网关操作账本触及 2,000 条容量上限时，仅按 FIFO 淘汰最早已终结（`resolved === true`）
+的条目，绝不淘汰任何未确认写请求；超过 48 MiB 的网关 HTTP 请求直接返回 `413`。
+读状态、读历史与发送新消息是独立操作；恢复只读取已知会话或消息的状态。网关鉴权、
 请求身份、确认与恢复边界由[API 契约](../api-server.md)和[MCP 契约](../mcp-server.md)维护。
-Grok 的账号、只读探测与失败边界保留在
-[专项设计](2026-08-17-grok-web-design.md#账号安全优先对标-chatgpt-web)。
-Gemini 的原生网页提交、4 Neon / High、默认关闭、三个独立并发名额与逐请求未确认保护
-由 [Gemini Web 契约](../gemini-web.md)维护。
+ChatGPT Web 额外记录非敏感的静默降级遥测（`src/services/clients/chatgpt-web/degradation-telemetry.mjs`，
+2 小时 TTL），在 OpenAI Sentinel PoW 难度升高（3 个前导零标记升高，4 个及以上标记严重）或
+返回模型与请求模型静默不一致时，在工具栏弹窗 `Engines` 健康灯与 `ChatGPT Web` 设置页给出
+非阻塞提示，不阻断用户操作也不自动重放写请求。
+Gemini 的原生网页提交、零 `chrome.debugger` 公开 DOM/ARIA 驱动、默认关闭、三个独立并发名额与逐请求未确认保护
+由 [Gemini Web 契约](../gemini-web.md)维护。Grok Web 已退役至 git 历史
+（早期[专项设计](2026-08-17-grok-web-design.md#账号安全优先对标-chatgpt-web)仅作历史记录保留）。
 
 2026 年 8 月的 ChatGPT Web“冻结搬迁”只约束当时的结构搬迁，不禁止之后
 已授权的官网协议适配。新的适配以实际请求和当前代码为证据，遵守项目的
 [适配流程](../../.agents/skills/chatgpt-web-adapt/SKILL.md)。
 
-## 外部 agent 与页面操作
+## 外部接口与页面操作
 
-DeepSeek Harness 的执行、权限、会话和工具由本机引擎拥有。扩展显示进度、
-审批、提问和结果，并把用户动作传回引擎。浮窗/popup 的轻量交互与完整客户
-端的页面范围不能混淆。端点、原生调用与完整客户端目标以
-[专项设计](2026-08-18-dsh-full-client-design.md)为准。
-
-未经用户显式开启相应会话的自动审批，不能替用户通过审批；开关状态应清楚
-可见。需要用户时应可找到并应答，完成通知默认保持安静。审批可达性和完整
-客户端对等仍需真实环境验收，不因旧阶段标有勾选就视为通过。
-
-这不恢复已删除的扩展内 Assistant / ZIP Skills / HTTP MCP 运行时。
-本地 MCP 服务对外暴露 `ask_chatgpt`、`ask_gemini`、`ask_engine` 和 `get_engine_run`，DeepSeek Harness 的 skills 属于外部
-引擎，页面功能是可保存的浏览器做法，三者不是同一个系统。
+扩展不恢复已删除的扩展内 Assistant / ZIP Skills / HTTP MCP 运行时；
+DeepSeek Harness 客户端也已随个人优先收口退役至 git 历史（早期
+[专项设计](2026-08-18-dsh-full-client-design.md)仅作历史记录保留）。
+本地 MCP 服务对外暴露 `ask_chatgpt`、`ask_gemini`、`ask_engine` 和
+`get_engine_run`，与页面功能（可保存的浏览器做法）是各自独立的系统。
 
 ## 数据与验证
 

@@ -9,8 +9,6 @@ import {
 import {
   installContentScriptShell,
   isSelectionUiEnabled,
-  isStaticSiteActive,
-  matchStaticSiteName,
 } from '../src/content-script/shell.mjs'
 import {
   installPageLifecycleTeardown,
@@ -112,25 +110,35 @@ describe('P2 on-demand content UI injector', () => {
 })
 
 describe('P2 thin content-script shell', () => {
-  it('matches built-in and custom regex site keys without loading adapters', () => {
-    expect(matchStaticSiteName({}, 'www.google.com')).toBe('google')
-    expect(matchStaticSiteName({}, 'chatgpt.com')).toBeNull()
-    expect(matchStaticSiteName({}, 'mail.google.com')).toBe('google')
-    expect(
-      matchStaticSiteName({ siteRegex: 'example\\.org', useSiteRegexOnly: true }, 'www.google.com'),
-    ).toBeNull()
-    expect(
-      matchStaticSiteName(
-        { siteRegex: 'example\\.org', useSiteRegexOnly: true },
-        'docs.example.org',
-      ),
-    ).toBe('example.org')
-    expect(isStaticSiteActive({ siteAdapters: ['google'], activeSiteAdapters: [] }, 'google')).toBe(
-      false,
-    )
-    expect(
-      isStaticSiteActive({ siteAdapters: ['google'], activeSiteAdapters: ['google'] }, 'google'),
-    ).toBe(true)
+  it('loads zero heavy UI on idle search and content sites now that static sidebar adapters are retired', async () => {
+    for (const url of [
+      'https://www.google.com/search?q=chatgptbox',
+      'https://github.com/example/repo/issues/1',
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    ]) {
+      const dom = new JSDOM('<main><p>Content</p></main>', { url, pretendToBeVisual: true })
+      cleanups.push(() => dom.window.close())
+      const sendMessage = vi.fn(async () => ({ ok: true }))
+      const browser = {
+        storage: {
+          local: { get: vi.fn(async (defaults) => ({ ...defaults })) },
+          onChanged: { addListener: vi.fn(), removeListener: vi.fn() },
+        },
+        runtime: {
+          sendMessage,
+          onMessage: { addListener: vi.fn(), removeListener: vi.fn() },
+        },
+      }
+      const shell = installContentScriptShell({
+        doc: dom.window.document,
+        win: dom.window,
+        browser,
+        hostGlobal: {},
+      })
+      cleanups.push(shell.dispose)
+      await new Promise((r) => setTimeout(r, 20))
+      expect(sendMessage).not.toHaveBeenCalled()
+    }
   })
 
   it('loads zero UI on idle ordinary pages and loads on demand for CreateChat and Rewrite draft', async () => {
@@ -145,9 +153,7 @@ describe('P2 thin content-script shell', () => {
     const uiApi = {
       handleCreateChat: vi.fn(async () => {}),
       openNativeRewrite: vi.fn(async () => {}),
-      mountStaticSite: vi.fn(async () => {}),
       mountJumpBackNotification: vi.fn(async () => {}),
-      openSelectionToolbar: vi.fn(async () => {}),
       changeLanguage: vi.fn(),
     }
     const sendMessage = vi.fn(async (msg) => {
@@ -473,11 +479,11 @@ describe('P0 getUserConfig single-IPC and cache invalidation', () => {
 
     // Mutating top-level AND nested arrays/objects does not poison cached value.
     a.themeMode = 'mutated'
-    a.activeSiteAdapters.push('poisoned-site')
+    a.mutedSites.push('poisoned.example')
     a.siteEngineOverrides.poisoned = { modelName: 'bad' }
     const cached = await getUserConfig()
     expect(cached.themeMode).toBe('light')
-    expect(cached.activeSiteAdapters).not.toContain('poisoned-site')
+    expect(cached.mutedSites).not.toContain('poisoned.example')
     expect(cached.siteEngineOverrides.poisoned).toBeUndefined()
     expect(getSpy).toHaveBeenCalledTimes(1)
 

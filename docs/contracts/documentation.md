@@ -4,7 +4,7 @@ status: current
 authority: normative
 implementation: implemented
 verification_status: partial
-last_reconciled: 2026-12-05
+last_reconciled: 2026-12-25
 ---
 
 # Documentation discipline
@@ -18,8 +18,9 @@ repository documentation and the local Node checker (`scripts/check-docs.mjs`).
 - [Documentation map](../README.md) routes readers to owners.
 - [Development discipline](development.md) owns collaboration, engineering
   standards, and verification.
-- [2026-12-05 discipline update](../evidence/2026-12-05-discipline-update.md)
-  records the latest alignment with `template-project` (`2026.11.11`), extending
+- [2026-12-25 discipline update](../evidence/2026-12-25-discipline-update.md)
+  records the latest alignment with `template-project` (`2026.12.4`), extending
+  [2026-12-05](../evidence/2026-12-05-discipline-update.md),
   [2026-11-28](../evidence/2026-11-28-discipline-update.md),
   [2026-10-29](../evidence/2026-10-29-discipline-refresh.md), and
   [2026-10-22](../evidence/2026-10-22-documentation-discipline.md).
@@ -150,11 +151,21 @@ entrypoints, finalize the plan's status, and run `npm run docs:check`.
 ## Mechanical checks and limits
 
 [docs-policy.json](../../docs-policy.json) lists checked roots, entrypoints,
-and required core files. `npm run docs:check` enforces practical structural
-facts: required files exist, no symlinks under canonical roots, and valid
-repository-local Markdown links and heading anchors. Broken links inside frozen
-`historical`, `completed`, or `superseded` records report as advisories so
-original evidence stays intact without rewriting history.
+required core files, and optional `governanceFiles`. `npm run docs:check`
+enforces practical structural facts: required files exist, no symlinks under
+canonical roots, and valid repository-local Markdown links and heading anchors.
+Broken links inside frozen `historical`, `completed`, or `superseded` records
+report as advisories so original evidence stays intact without rewriting
+history.
+
+For optional governance-layer separation, run
+`node scripts/check-docs.mjs --ring-guard --staged` (or
+`--ring-guard --diff-base <ref>`). It prevents mixing pure meta-governance files
+listed in `governanceFiles` (`AGENTS.md`, `docs/contracts/development.md`,
+`docs/contracts/documentation.md`, `docs-policy.json`, `scripts/check-docs.mjs`)
+with runtime implementation changes (`src/`, build/gateway scripts, or runtime
+tests) in the same commit, while explicitly allowing `ARCHITECTURE.md` and
+product/interface contracts to commit alongside `src/` sync updates.
 
 Style and size targets remain human judgment rather than hard doc-build gates.
 Checker changes require positive and negative fixtures via `npm run docs:test`;
@@ -170,6 +181,9 @@ ChatGPTBox adopted single-owner documentation discipline in
 [2026-10-22](../evidence/2026-10-22-documentation-discipline.md), refreshed it
 in [2026-10-29](../evidence/2026-10-29-discipline-refresh.md), aligned it with
 `template-project` (`2026.11.6`) on
-[2026-11-28](../evidence/2026-11-28-discipline-update.md), and updated it to
-`2026.11.11` on [2026-12-05](../evidence/2026-12-05-discipline-update.md) while
-retaining its tested Node checker and existing project layout.
+[2026-11-28](../evidence/2026-11-28-discipline-update.md), updated it to
+`2026.11.11` on [2026-12-05](../evidence/2026-12-05-discipline-update.md), and
+aligned it to `2026.12.4` on
+[2026-12-25](../evidence/2026-12-25-discipline-update.md) while retaining its
+tested Node checker (`scripts/check-docs.mjs`, `docs-policy.json`) and existing
+project layout.

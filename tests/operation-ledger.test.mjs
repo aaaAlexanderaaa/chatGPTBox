@@ -67,13 +67,14 @@ describe('gateway operation ledger', () => {
     expect(fs.existsSync(ledger.file)).toBe(false)
   })
 
-  it('persists completed and ambiguous operations across restarts', () => {
+  it('persists completed and ambiguous operations across restarts', async () => {
     const ledger = createLedger()
     const file = ledger.file
     const completed = ledger.begin({ key: 'completed', fingerprint: 'a' }).record
     const ambiguous = ledger.begin({ key: 'ambiguous', fingerprint: 'b' }).record
     ledger.complete(completed, { conversationId: 'conv-1' })
     ledger.ambiguous(ambiguous, new Error('connection lost'))
+    await ledger.flush()
 
     const reloaded = new OperationLedger({ file })
     expect(reloaded.begin({ key: 'completed', fingerprint: 'a' })).toMatchObject({
@@ -146,7 +147,7 @@ describe('gateway operation ledger', () => {
   })
 })
 
-it('rejects capacity before dispatch and retains both completed and ambiguous identities across restart', () => {
+it('FIFO-evicts oldest resolved entries at capacity while rejecting when all entries are unresolved', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chatgptbox-capacity-'))
   try {
     const file = path.join(dir, 'operations.json')
@@ -155,11 +156,21 @@ it('rejects capacity before dispatch and retains both completed and ambiguous id
     const b = ledger.begin({ key: 'b', fingerprint: 'b' }).record
     ledger.complete(a, 'answer')
     ledger.ambiguous(b, new Error('lost ack'))
-    expect(() => ledger.begin({ key: 'c', fingerprint: 'c' })).toThrow('full')
+    await ledger.flush()
+
+    // Resolved `a` is FIFO-evicted to admit `c`, while ambiguous `b` stays protected
+    const c = ledger.begin({ key: 'c', fingerprint: 'c' }).record
+    expect(ledger.find('a')).toBeNull()
+    expect(ledger.find('b').operationId).toBe(b.operationId)
+
+    // Now both `b` (ambiguous) and `c` (dispatching) are unresolved: reject capacity before dispatch
+    expect(() => ledger.begin({ key: 'd', fingerprint: 'd' })).toThrow('full')
+    await ledger.flush()
+
     const restored = new OperationLedger({ file, maxRecords: 2 })
-    expect(restored.begin({ key: 'a', fingerprint: 'a' }).record.operationId).toBe(a.operationId)
     expect(restored.begin({ key: 'b', fingerprint: 'b' }).record.operationId).toBe(b.operationId)
-    expect(() => restored.begin({ key: 'c', fingerprint: 'c' })).toThrow('full')
+    expect(restored.begin({ key: 'c', fingerprint: 'c' }).record.operationId).toBe(c.operationId)
+    expect(() => restored.begin({ key: 'd', fingerprint: 'd' })).toThrow('full')
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }

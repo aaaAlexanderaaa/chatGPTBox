@@ -6,12 +6,11 @@ import { SettingRow, SettingSection, ToggleRow, Divider } from './SettingCompone
 import { SelectField } from './SelectField.jsx'
 import { applyPreferredLanguage, buildLanguageOptions } from './preferred-language.mjs'
 import { config as menuConfig } from '../../content-script/menu-tools/index.mjs'
-import { TriggerMode } from '../../config/constants.mjs'
 import { RuntimeMessage } from '../../protocol/messages.mjs'
 import Browser from 'webextension-polyfill'
 
 /**
- * GeneralTab - Core invocation basics (trigger mode, language, toolbar click action,
+ * GeneralTab - Core invocation basics (language, toolbar click action,
  * right-click menu) plus live keyboard shortcut overview with direct browser shortcut link.
  */
 export function GeneralTab({ config, updateConfig }) {
@@ -31,9 +30,11 @@ export function GeneralTab({ config, updateConfig }) {
 
   const clickActionOptions = useMemo(
     () => [
-      { value: 'popup', label: t('Open Popup (Assistant Hub & Quick Chat)') },
+      { value: 'popup', label: t('Open Popup (Control Hub)') },
       ...(isChromium ? [{ value: 'sidepanel', label: t('Open Side Panel directly') }] : []),
-      ...Object.entries(menuConfig).map(([value, v]) => ({ value, label: t(v.label) })),
+      ...Object.entries(menuConfig)
+        .filter(([value]) => value !== 'openSidePanel')
+        .map(([value, v]) => ({ value, label: t(v.label) })),
     ],
     [t, isChromium],
   )
@@ -64,12 +65,6 @@ export function GeneralTab({ config, updateConfig }) {
 
   const openBrowserShortcuts = async () => {
     setShortcutNotice('')
-    if (!isChromium) {
-      setShortcutNotice(
-        t('Open about:addons → Extensions → Manage Extension Shortcuts in Firefox to customize.'),
-      )
-      return
-    }
     try {
       await Browser.tabs.create({ url: 'chrome://extensions/shortcuts' })
     } catch {
@@ -89,17 +84,6 @@ export function GeneralTab({ config, updateConfig }) {
           title={t('Basics')}
           description={t('How you reach the assistant and how it answers')}
         >
-          <SettingRow label={t('Trigger Mode')} hint={t('When to show AI response')}>
-            <SelectField
-              value={config.triggerMode}
-              onChange={(value) => updateConfig({ triggerMode: value })}
-              options={Object.entries(TriggerMode).map(([value, desc]) => ({
-                value,
-                label: t(desc),
-              }))}
-            />
-          </SettingRow>
-
           <SettingRow label={t('Preferred Language')} hint={t('Used for prompts and UI')}>
             <SelectField
               value={config.preferredLanguage || 'auto'}
@@ -111,7 +95,11 @@ export function GeneralTab({ config, updateConfig }) {
 
           <SettingRow label={t('When Icon Clicked')} hint={t('Default toolbar action')}>
             <SelectField
-              value={config.clickIconAction || 'popup'}
+              value={
+                config.clickIconAction === 'openSidePanel'
+                  ? 'sidepanel'
+                  : config.clickIconAction || 'popup'
+              }
               onChange={(value) => updateConfig({ clickIconAction: value })}
               options={clickActionOptions}
               minWidth="220px"
