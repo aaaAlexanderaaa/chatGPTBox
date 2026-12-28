@@ -15,7 +15,7 @@ import {
 } from '../../../config/limits.mjs'
 
 const TEXT_INPUT_CLASS =
-  'w-56 h-9 px-3 text-sm bg-input border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary text-foreground'
+  'w-full sm:w-56 max-w-full h-9 px-3 text-sm bg-input border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary text-foreground'
 
 const NUMBER_INPUT_CLASS =
   'w-28 h-9 px-3 text-sm bg-input border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary text-right text-foreground'
@@ -62,6 +62,7 @@ export function HistorySyncSection({
   )
   const isRateLimited = historySyncMeta?.safetyLock?.reason === 'rate_limited'
   const syncStatus = historySyncMeta?.syncState?.status || 'idle'
+  const isSyncActive = syncStatus === 'running' || syncStatus === 'pause_requested'
 
   const runHistorySync = useCallback(
     async (resume = false) => {
@@ -166,6 +167,33 @@ export function HistorySyncSection({
         </div>
       )}
 
+      {isRateLimited && (
+        <div
+          role="alert"
+          data-gemini-history-rate-limited="true"
+          className="rounded-lg border border-amber-500/60 bg-amber-500/10 p-3 text-xs space-y-2 text-amber-800 dark:text-amber-200"
+        >
+          <div className="font-medium">
+            {t(
+              'Gemini history synchronization was paused after HTTP 429. Normal Gemini chats still work; unlock manually after reviewing settings.',
+            )}
+          </div>
+          {historySyncMeta?.lastSyncError && (
+            <div className="text-destructive">{t(historySyncMeta.lastSyncError)}</div>
+          )}
+          {historySyncError && <div className="text-destructive">{t(historySyncError)}</div>}
+          <div className="flex flex-wrap gap-2 pt-1">
+            <button
+              type="button"
+              className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground"
+              onClick={unlockHistorySync}
+            >
+              {t('Unlock after reviewing settings')}
+            </button>
+          </div>
+        </div>
+      )}
+
       {config.geminiWebHistorySyncEnabled === true && (
         <>
           <SettingRow
@@ -254,19 +282,8 @@ export function HistorySyncSection({
 
           <div
             data-gemini-history-sync-status={syncStatus}
-            className={`rounded-lg border p-3 text-xs space-y-2 ${
-              isRateLimited
-                ? 'border-amber-500/60 bg-amber-500/10 text-amber-800 dark:text-amber-200'
-                : 'border-border bg-secondary/30 text-muted-foreground'
-            }`}
+            className="rounded-lg border border-border bg-secondary/30 p-3 text-xs space-y-2 text-muted-foreground"
           >
-            {isRateLimited && (
-              <div className="font-medium">
-                {t(
-                  'Gemini history synchronization was paused after HTTP 429. Normal Gemini chats still work; unlock manually after reviewing settings.',
-                )}
-              </div>
-            )}
             <div>
               {t('Status')}: {t(syncStatus)}
             </div>
@@ -283,49 +300,48 @@ export function HistorySyncSection({
               {t('last minute')}: {requestsLastMinute} / {rpmValue}; {t('last 24 hours')}:{' '}
               {requestsLastDay}
             </div>
-            {historySyncMeta?.lastSyncError && <div>{historySyncMeta.lastSyncError}</div>}
-            {historySyncError && <div>{historySyncError}</div>}
-            <div className="flex flex-wrap gap-2 pt-1">
-              {isRateLimited ? (
+            {!isRateLimited && historySyncMeta?.lastSyncError && (
+              <div role="alert" className="text-destructive">
+                {t(historySyncMeta.lastSyncError)}
+              </div>
+            )}
+            {!isRateLimited && historySyncError && (
+              <div role="alert" className="text-destructive">
+                {t(historySyncError)}
+              </div>
+            )}
+            {!isRateLimited && (
+              <div className="flex flex-wrap gap-2 pt-1">
                 <button
                   type="button"
-                  className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground"
-                  onClick={unlockHistorySync}
+                  disabled={!geminiEnabled || historySyncBusy || isSyncActive}
+                  className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground disabled:opacity-50"
+                  onClick={() => void runHistorySync(false)}
                 >
-                  {t('Unlock after reviewing settings')}
+                  {t('Start full list sync')}
                 </button>
-              ) : (
-                <>
+                {['paused', 'failed'].includes(syncStatus) && (
                   <button
                     type="button"
-                    disabled={!geminiEnabled || historySyncBusy || syncStatus === 'running'}
-                    className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground disabled:opacity-50"
-                    onClick={() => void runHistorySync(false)}
+                    disabled={!geminiEnabled || historySyncBusy || isSyncActive}
+                    className="px-3 py-1.5 rounded-md border border-border disabled:opacity-50"
+                    onClick={() => void runHistorySync(true)}
                   >
-                    {t('Start full list sync')}
+                    {t('Resume')}
                   </button>
-                  {['paused', 'failed', 'pause_requested'].includes(syncStatus) && (
-                    <button
-                      type="button"
-                      disabled={!geminiEnabled || historySyncBusy}
-                      className="px-3 py-1.5 rounded-md border border-border disabled:opacity-50"
-                      onClick={() => void runHistorySync(true)}
-                    >
-                      {t('Resume')}
-                    </button>
-                  )}
-                  {syncStatus === 'running' && (
-                    <button
-                      type="button"
-                      className="px-3 py-1.5 rounded-md border border-border"
-                      onClick={() => void stopHistorySync()}
-                    >
-                      {t('Stop')}
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
+                )}
+                {isSyncActive && (
+                  <button
+                    type="button"
+                    disabled={syncStatus === 'pause_requested'}
+                    className="px-3 py-1.5 rounded-md border border-border disabled:opacity-50"
+                    onClick={() => void stopHistorySync()}
+                  >
+                    {syncStatus === 'pause_requested' ? t('pause_requested') : t('Stop')}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </>
       )}

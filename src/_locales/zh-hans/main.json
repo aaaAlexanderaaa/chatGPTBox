@@ -1695,5 +1695,22 @@
   "Use a Gemini conversation link containing /app/<id>": "请使用包含 /app/<id> 的 Gemini 会话链接",
   "Use a Gemini conversation link on gemini.google.com": "请使用 gemini.google.com 域名下的 Gemini 会话链接",
   "User": "用户",
-  "{{conversationCount}} conversations ({{pinnedCount}} pinned)": "{{conversationCount}} 个会话（已置顶 {{pinnedCount}} 个）"
+  "{{conversationCount}} conversations ({{pinnedCount}} pinned)": "{{conversationCount}} 个会话（已置顶 {{pinnedCount}} 个）",
+  "Gemini history synchronization is disabled in settings.": "已在设置中关闭 Gemini 历史同步。",
+  "Gemini history synchronization is paused after HTTP 429; unlock it manually in Settings.": "Gemini 历史同步在收到 HTTP 429 后已暂停，请在设置中手动解锁。",
+  "HTTP 429: Gemini history synchronization was stopped": "HTTP 429：Gemini 历史同步已停止",
+  "A Gemini conversation hydration job is already running.": "已有 Gemini 会话正文补全任务正在运行。",
+  "Gemini body hydration paused after repeated failures. Resume or reset the circuit first.": "Gemini 正文补全在连续失败后已暂停，请先继续或重置熔断状态。",
+  "HTTP 429: Gemini history hydration was stopped": "HTTP 429：Gemini 历史正文补全已停止",
+  "Another Gemini history sync or hydration task is already running.": "已有另一个 Gemini 历史同步或正文补全任务正在运行。",
+  "Some backup volumes were missing ({{missingVolumes}} of {{expectedVolumeCount}}). Index metadata was imported, and missing conversation bodies can be hydrated later.": "缺少部分备份分卷（第 {{missingVolumes}} 卷，共 {{expectedVolumeCount}} 卷）。索引元数据已导入，缺失的会话正文可稍后补全。",
+  "HTTP 429: ChatGPT history synchronization was stopped": "HTTP 429：ChatGPT 历史同步已停止",
+  "ChatGPT history synchronization is paused after HTTP 429; review the settings and unlock it manually": "ChatGPT 历史同步在收到 HTTP 429 后已暂停，请检查设置后手动解锁",
+  "ChatGPT history synchronization is disabled in settings": "已在设置中关闭 ChatGPT 历史同步",
+  "Grok Basic": "Grok 基础版",
+  "SuperGrok": "SuperGrok",
+  "SuperGrok Heavy": "SuperGrok Heavy",
+  "grok.com is open, but the page did not respond to the account check. Refresh the grok.com tab and wait for it to finish loading, then click Refresh again.": "grok.com 标签页已打开，但页面未响应账号检测。请刷新 grok.com 标签页并等待加载完成后再点击刷新。",
+  "Rate-limited (429)": "已因 429 锁定",
+  "Configure external engine access in Gateway Settings, or manage ChatGPT and Gemini history sync and backup in Settings → Data, History & Diagnostics.": "在网关设置中配置外部引擎访问权限，或在「设置 → 数据、历史与诊断」中管理 ChatGPT 与 Gemini 历史同步和备份。"
 }

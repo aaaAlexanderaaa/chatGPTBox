@@ -25,7 +25,7 @@ export function BridgeQuickLinksCard({ port }) {
             <h3>{t('Settings & History Library')}</h3>
             <p className="api-server-links-desc">
               {t(
-                'Configure external engine access in Gateway Settings, or manage ChatGPT history sync and backup in Settings → Data, History & Diagnostics.',
+                'Configure external engine access in Gateway Settings, or manage ChatGPT and Gemini history sync and backup in Settings → Data, History & Diagnostics.',
               )}
             </p>
           </div>

@@ -117,25 +117,25 @@ ChatGPT 与 Grok 写入路由）直接返回 `413` JSON（`dispatched: false`）
 请求身份、确认与恢复边界由[API 契约](../api-server.md)和[MCP 契约](../mcp-server.md)维护。
 ChatGPT Web 额外记录非敏感的静默降级遥测（`src/services/clients/chatgpt-web/degradation-telemetry.mjs`，
 2 小时 TTL），在 OpenAI Sentinel PoW 难度升高（3 个前导零标记升高，4 个及以上标记严重）或
-返回模型与请求模型静默不一致时，在工具栏弹窗 `Engines` 健康灯与 `ChatGPT Web` 设置页给出
+返回模型与请求模型静默不一致时，在工具栏弹窗 `引擎` 健康灯与 `ChatGPT Web` 设置页给出
 非阻塞提示，不阻断用户操作也不自动重放写请求。
 
-工具栏弹窗 `Engines` 环境健康灯明确区分**真正的引擎聊天阻断**与**历史同步限流锁**：
-红色 `danger` 仅用于无法正常聊天的状态（如 Gemini 账号暂停 `Gemini paused` 或未配置引擎 `No engine`）；
+工具栏弹窗 `引擎` 环境健康灯明确区分**真正的引擎聊天阻断**与**历史同步限流锁**：
+红色 `danger` 仅用于无法正常聊天的状态（如 Gemini 账号暂停 `Gemini 已暂停` 或未配置引擎 `未选择引擎`）；
 ChatGPT Web 或 Gemini Web 的历史同步 HTTP `429` 安全锁不影响正常对话，呈现为琥珀色 `warn`
-徽章（`ChatGPT sync paused` / `Gemini sync paused` / `History sync paused`）并直达
+徽章（`ChatGPT 同步已暂停` / `Gemini 同步已暂停` / `历史同步已暂停`）并直达
 `数据、历史与诊断` 解锁，同时说明正常聊天仍可用；快/深轨指向已关闭的 Grok Web 时显示
-`Grok Web disabled` 提示。
+`Grok 网页未启用` 提示。
 
 Gemini 的原生网页提交、零 `chrome.debugger` 公开 DOM/ARIA 驱动、默认关闭、三个独立并发名额与逐请求未确认保护
-由 [Gemini Web 契约](../gemini-web.md)维护；其可选本地历史库与同步（位于 `设置 → 数据、历史与诊断 → Gemini Web History Library & Sync`）
+由 [Gemini Web 契约](../gemini-web.md)维护；其可选本地历史库与同步（位于 `设置 → 数据、历史与诊断 → Gemini Web 历史库与同步`）
 复用唯一 `readTab` 与 `exclusiveRead`（不与 3 并发写槽位竞争），遵守共享纯限速策略
 （`src/services/history/sync-policy.mjs`，`1–20` RPM 默认 `6`、空闲退让、`MaZiqc` 置顶+普通列表同步、
 `hNvQHb` 至多 50 页按时间顺序去重水合并诚实标记 `complete`/`partial`、非 429 的 `accountPause` 不误锁 429、
 连续 5 次失败熔断），并以 16 MiB 分卷 JSON 导出（`chatgptbox.gemini-web-history` v1，零 `accountSalt`/`accountFingerprint`）
 及非破坏性幂等合并导入。
 
-Grok Web 为默认关闭的可选第三网页引擎（`设置 → 引擎与 API → Web Engines`），通过独立域内脚本
+Grok Web 为默认关闭的可选第三网页引擎（`设置 → 引擎与 API → 网页引擎`），通过独立域内脚本
 `grok-proxy.js`（`https://grok.com/*`）与仅限扩展页发起的只读手动账号/模型探测（`GrokWebProbe`）
 运行，串行化单引擎写入（`maxConcurrent: 1`），开放 `/engines/grokweb/*`、`/grok/conversations*` 与
 MCP `ask_engine`，保留发送后最多一次语义且不声称支持精确自动恢复（早期背景设计见

@@ -108,11 +108,19 @@ function SettingsCenter() {
   // Keep browser Back/Forward and in-tab hash navigation synchronized.
   useEffect(() => {
     const onLocationChange = () => {
-      setActivePage(parseRouteFromLocation(window.location.search, window.location.hash))
+      const nextPage = parseRouteFromLocation(window.location.search, window.location.hash)
+      const nextSection = parseSectionFromLocation(window.location.search, window.location.hash)
+      setActivePage(nextPage)
       setExpandedTarget((prev) => ({
-        id: parseSectionFromLocation(window.location.search, window.location.hash),
+        id: nextSection,
         nonce: prev.nonce + 1,
       }))
+      if (window.location.hash) {
+        const normalized = buildUrlForPage(nextPage)
+        if (normalized.href !== window.location.href) {
+          window.history.replaceState(null, '', normalized)
+        }
+      }
     }
     window.addEventListener('popstate', onLocationChange)
     window.addEventListener('hashchange', onLocationChange)

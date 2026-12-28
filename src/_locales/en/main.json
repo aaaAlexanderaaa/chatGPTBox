@@ -1619,5 +1619,22 @@
   "Use a Gemini conversation link containing /app/<id>": "Use a Gemini conversation link containing /app/<id>",
   "Use a Gemini conversation link on gemini.google.com": "Use a Gemini conversation link on gemini.google.com",
   "User": "User",
-  "{{conversationCount}} conversations ({{pinnedCount}} pinned)": "{{conversationCount}} conversations ({{pinnedCount}} pinned)"
+  "{{conversationCount}} conversations ({{pinnedCount}} pinned)": "{{conversationCount}} conversations ({{pinnedCount}} pinned)",
+  "Gemini history synchronization is disabled in settings.": "Gemini history synchronization is disabled in settings.",
+  "Gemini history synchronization is paused after HTTP 429; unlock it manually in Settings.": "Gemini history synchronization is paused after HTTP 429; unlock it manually in Settings.",
+  "HTTP 429: Gemini history synchronization was stopped": "HTTP 429: Gemini history synchronization was stopped",
+  "A Gemini conversation hydration job is already running.": "A Gemini conversation hydration job is already running.",
+  "Gemini body hydration paused after repeated failures. Resume or reset the circuit first.": "Gemini body hydration paused after repeated failures. Resume or reset the circuit first.",
+  "HTTP 429: Gemini history hydration was stopped": "HTTP 429: Gemini history hydration was stopped",
+  "Another Gemini history sync or hydration task is already running.": "Another Gemini history sync or hydration task is already running.",
+  "Some backup volumes were missing ({{missingVolumes}} of {{expectedVolumeCount}}). Index metadata was imported, and missing conversation bodies can be hydrated later.": "Some backup volumes were missing ({{missingVolumes}} of {{expectedVolumeCount}}). Index metadata was imported, and missing conversation bodies can be hydrated later.",
+  "HTTP 429: ChatGPT history synchronization was stopped": "HTTP 429: ChatGPT history synchronization was stopped",
+  "ChatGPT history synchronization is paused after HTTP 429; review the settings and unlock it manually": "ChatGPT history synchronization is paused after HTTP 429; review the settings and unlock it manually",
+  "ChatGPT history synchronization is disabled in settings": "ChatGPT history synchronization is disabled in settings",
+  "Grok Basic": "Grok Basic",
+  "SuperGrok": "SuperGrok",
+  "SuperGrok Heavy": "SuperGrok Heavy",
+  "grok.com is open, but the page did not respond to the account check. Refresh the grok.com tab and wait for it to finish loading, then click Refresh again.": "grok.com is open, but the page did not respond to the account check. Refresh the grok.com tab and wait for it to finish loading, then click Refresh again.",
+  "Rate-limited (429)": "Rate-limited (429)",
+  "Configure external engine access in Gateway Settings, or manage ChatGPT and Gemini history sync and backup in Settings → Data, History & Diagnostics.": "Configure external engine access in Gateway Settings, or manage ChatGPT and Gemini history sync and backup in Settings → Data, History & Diagnostics."
 }
