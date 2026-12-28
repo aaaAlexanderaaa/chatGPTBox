@@ -14,6 +14,10 @@ import {
   registerChatgptWebCacheMutationOwner,
 } from '../services/clients/chatgpt-web/conversation-cache.mjs'
 import {
+  applyGeminiWebCacheMutation,
+  registerGeminiWebCacheMutationOwner,
+} from '../services/clients/gemini-web/history-cache.mjs'
+import {
   applyLocalSessionMutation,
   querySessionsByUrl,
   registerLocalSessionMutationOwner,
@@ -178,6 +182,7 @@ export function createMessageRouter({
   geminiHistorySyncController = null,
 } = {}) {
   registerChatgptWebCacheMutationOwner()
+  registerGeminiWebCacheMutationOwner()
   registerLocalSessionMutationOwner()
   let fallbackGeminiHistorySyncController = null
   const getGeminiHistorySyncController = () => {
@@ -663,6 +668,13 @@ export function createMessageRouter({
         reference || conversationId || '',
         options,
       )
+    },
+    [RuntimeMessage.GeminiWebCacheMutation]: (message, sender) => {
+      requireExtensionPageSender(
+        sender,
+        'Gemini conversation cache mutation requires an extension page',
+      )
+      return applyGeminiWebCacheMutation(message.data?.method, message.data?.payload)
     },
     [RuntimeMessage.ProtocolProbeRun]: (_message, sender) => {
       requireExtensionPageSender(sender, 'Protocol checks require an extension page')

@@ -465,6 +465,7 @@ describe('sender trust boundary', () => {
       RuntimeMessage.GeminiWebResetHydrateCircuit,
       RuntimeMessage.GeminiWebReconcileHydrate,
       RuntimeMessage.GeminiWebReadConversationForExport,
+      RuntimeMessage.GeminiWebCacheMutation,
     ]
 
     for (const type of geminiHistoryMessages) {
