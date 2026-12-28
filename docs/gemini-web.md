@@ -4,7 +4,7 @@ status: current
 authority: normative
 implementation: implemented
 verification_status: partial
-last_reconciled: 2026-12-19
+last_reconciled: 2026-12-28
 ---
 
 # Gemini Web
@@ -216,6 +216,74 @@ account, zero-turn, no-draft and idle checks. Its local binding is changed
 durably before configuration and preparation; blank new conversations require
 their creation hash (`#chatgptbox-gemini-<ownerId>`) and unmarked pages are
 never claimed.
+
+## Local history library, sync, hydration, and backup
+
+Opt-in Gemini Web history storage, synchronization, body hydration, and backup
+live under `Settings → Data, History & Diagnostics → Gemini Web History Library
+& Sync` (reachable directly from the quick link in `Settings → Engines → Gemini
+Web`).
+
+- **Single read tab, zero write-slot contention**: The background controller in
+  [`src/background/gemini-web-history-sync.mjs`](../src/background/gemini-web-history-sync.mjs)
+  always routes list and detail reads through `geminiWebService` and
+  [`src/background/gemini-web-history.mjs`](../src/background/gemini-web-history.mjs),
+  reusing the single dedicated `readTab` and `exclusiveRead` serialization. It
+  never opens extra Gemini tabs and never competes with Gemini's three
+  concurrent write slots.
+- **Shared RPM pacing and scheduling**: Pacing reuses the pure primitives in
+  [`src/services/history/sync-policy.mjs`](../src/services/history/sync-policy.mjs)
+  through
+  [`src/services/clients/gemini-web/history-sync-policy.mjs`](../src/services/clients/gemini-web/history-sync-policy.mjs).
+  History synchronization is off by default (`geminiWebHistorySyncEnabled:
+  false`, `geminiWebHistoryAutoSyncMode: 'off'`). Enabled jobs use jittered
+  RPM pacing (`1–20`, default `6` RPM), optional adaptive (`6–24` hours) or
+  fixed (`1–168` hours) incremental runs, and `onlyWhenIdle` deferral whenever
+  Gemini has active writes (`hasActiveRuns() === true`).
+- **List sync and multi-page chronological turn hydration**: List sync pages
+  through `MaZiqc` (pinned and unpinned conversations), persisting each page
+  and cursor immediately so paused runs can resume without restarting. Body
+  hydration follows `hNvQHb` `nextCursor` up to `50` pages per conversation,
+  merges pages oldest-to-newest, deduplicates overlapping turns by
+  `nativeTurnId` (preserving the richer or completed entry), and honestly marks
+  snapshots as `complete` or `partial` (retaining `nextCursor` when capped or
+  interrupted).
+- **Failure boundaries**:
+  - **HTTP 429 `safetyLock`**: Any rate-limit error immediately stops the active
+    history job, clears automatic sync alarms, preserves already-saved pages,
+    and requires manual unlocking in `Data, History & Diagnostics`. In the
+    Toolbar Popup, this surfaces as an amber `warn` light (`Gemini sync paused`
+    or `History sync paused`) linking directly to `Data, History & Diagnostics`,
+    while normal Gemini chat remains usable.
+  - **Separate non-429 `accountPause` handling**: Account pause, sign-in
+    prompts, or page-attention errors pause history sync cleanly without
+    falsely latching a 429 `safetyLock`. Engine-level chat blockers continue to
+    surface separately as the red `Gemini paused` alert.
+  - **Hydrate circuit breaker**: Five consecutive non-429 hydration failures
+    open the hydrate circuit (`status: 'circuit_open'`) until the user reviews
+    failed entries and manually resets or resumes.
+- **Isolated storage, streaming multi-volume backup, and browser UI**: Per-conversation
+  state stays in isolated `Browser.storage.local` keys
+  (`geminiWebConversationIndex`, `geminiWebConversationMeta`,
+  `geminiWebConversationSnapshot:<id>`) owned by
+  [`src/services/clients/gemini-web/history-cache.mjs`](../src/services/clients/gemini-web/history-cache.mjs),
+  separate from `geminiWebRuntimeV1` and ChatGPT Web's cache.
+  [`src/services/clients/gemini-web/history-transfer.mjs`](../src/services/clients/gemini-web/history-transfer.mjs)
+  streams portable multi-volume JSON backups (`chatgptbox.gemini-web-history`
+  v1, 16 MiB volume target, 40-key chunked reads, strictly stripping
+  `accountSalt`, `accountFingerprint`, tokens, cookies, and tab/document IDs)
+  and performs idempotent, non-destructive merge imports (rejecting mixed
+  `exportId` volumes, preferring newer `updatedAt`, `complete` over `partial`,
+  and higher `messageCount`, never deleting existing local conversations absent
+  from the file, and preserving local `safetyLock` and sync metadata). The
+  embedded `GeminiHistoryBrowser` (`src/components/GeminiHistoryBrowser/index.jsx`)
+  and settings panels (`src/popup/components/gemini-web/*`) provide search,
+  status filters (`Pinned`, `Hydrated`, `Missing body`, `Partial`), preview,
+  single-conversation **Refresh from Gemini**, **Copy Markdown**, **Download
+  Markdown** (with YAML frontmatter and a partial notice when incomplete), and
+  **Download JSON** (`chatgptbox.gemini-web-conversation` v1). See
+  [Cache lifecycle](cache-lifecycle.md#gemini-web-history-library) for full
+  storage and merge rules.
 
 ## External clients and verification limits
 

@@ -2,7 +2,7 @@
 doc_type: authority-map
 status: current
 authority: normative
-last_reconciled: 2026-12-25
+last_reconciled: 2026-12-28
 ---
 
 # Project documentation
@@ -11,9 +11,9 @@ Start with the document that owns the decision you need. Every standing rule,
 interface contract, and architecture boundary has one authoritative file.
 
 ChatGPTBox is a personal-first, source-public **Chromium Manifest V3** browser
-extension with **ChatGPT Web**, **Gemini Web**, custom L1 API/Ollama providers,
-and inline `en` / `zh-hans` / `zh-hant` UI locales (Firefox MV2,
-`-without-katex-and-tiktoken`, DeepSeek Harness, Grok Web, and 10 non-core
+extension with **ChatGPT Web**, **Gemini Web**, **Grok Web** (opt-in), custom
+L1 API/Ollama providers, and inline `en` / `zh-hans` / `zh-hant` UI locales
+(Firefox MV2, `-without-katex-and-tiktoken`, DeepSeek Harness, and 10 non-core
 locales are retired to git history).
 
 ## Find the owner
@@ -31,8 +31,8 @@ locales are retired to git history).
 | How do I build, lint, test, and release? | [Contributing](../CONTRIBUTING.md), [Releasing](../RELEASING.md) | Supported Node 22 runtime, executable commands, and release workflow |
 | How do I use page functions? | [Browser assistant guide](browser-assistant.md) | Current usage and portable function format |
 | How do I use the local gateway? | [API server](api-server.md), [MCP server](mcp-server.md), [Drafts](drafts/README.md) | Interfaces and operator procedures |
-| How does Gemini Web submit and recover? | [Gemini Web](gemini-web.md), [adaptation skill](../.agents/skills/gemini-web-adapt/SKILL.md) | Native submission, compatibility tiers, holds, and maintenance workflow |
-| How do ChatGPT Web recovery and visualization work? | [Gateway recovery](api-server.md#at-most-once-writes-and-bounded-recovery), [Cache lifecycle](cache-lifecycle.md), [Static visualization](chatgpt-web-genui.md) | Current interface contracts; [September stream study](chatgpt-web-stream-resume.md) is dated reference |
+| How does Gemini Web submit, recover, and sync history? | [Gemini Web](gemini-web.md), [Cache lifecycle](cache-lifecycle.md), [adaptation skill](../.agents/skills/gemini-web-adapt/SKILL.md) | Native submission, compatibility tiers, holds, isolated history library/export, and maintenance workflow |
+| How do ChatGPT Web recovery, history caches, and visualization work? | [Gateway recovery](api-server.md#at-most-once-writes-and-bounded-recovery), [Cache lifecycle](cache-lifecycle.md), [Static visualization](chatgpt-web-genui.md) | Current interface contracts; [September stream study](chatgpt-web-stream-resume.md) is dated reference |
 | Which execution plans exist? | [Plans](plans/README.md) | Explicit plan states and delivery summaries |
 | Why did an earlier decision change? | [Historical records](history/README.md), [Verification evidence](evidence/README.md) | Provenance and dated observations |
 
@@ -53,7 +53,7 @@ architecture file before dependent code changes.
 - `active` — plan currently in progress.
 - `needs_reconciliation` — known conflict or gap awaiting resolution at its owner.
 - `completed`, `historical`, `superseded` — frozen records kept for provenance
-  and recovery (including retired designs such as Grok Web and DeepSeek Harness).
+  and recovery (including retired designs such as DeepSeek Harness).
 
 Full state and relationship definitions live in
 [documentation lifecycle](contracts/documentation.md#lifecycle).

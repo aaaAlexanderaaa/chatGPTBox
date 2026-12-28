@@ -22,12 +22,13 @@ English &nbsp;&nbsp;|&nbsp;&nbsp; [中文](./README_CN.md)
 - **Three orthogonal surfaces**:
   - **In-page 3-second micro-layer** (`content-script.js <= 80 KiB`, zero host CSS, Shadow DOM with `popover="manual"` top-layer mounting): selection micro-capsule (with 1-click site mute), global Command Bar (`Alt+K`) with physical context inference, `InlineBubble` streaming answers, word/CJK-char Diff rewrite previews, blank-input drafting, hoverable page annotations, opt-in long-draft loss protection, and ChatGPT native enhancement dock (`chatgpt.com` draft rewrite, default model lock, local paste check).
   - **Chrome Side Panel (`Alt+Shift+S`, sole deep workspace)**: multi-turn sessions, active-tab Readability + Turndown Markdown extraction (including GitHub discussions and YouTube transcripts), DOM element picker, masked visible-region screenshot capture, image attach/paste (up to 4 images), MV3 sandboxed offline PDF reading (`PdfSandbox.html` with `pdfjs-dist` + CJK CMaps), explicit 2–5 multi-tab synthesis, indirect prompt injection data-boundary framing (`<untrusted_web_context>`), background task handoff, and URL history.
-  - **Toolbar Popup (3-second Control & Ambient Health-Light Hub)**: single-screen zero-FOUC control center (no embedded chat tab) with 1-click launchers (`Side Panel`, `Command Bar`, `Screenshot`, `Pick Block`), current-site Mute / Paste Redaction / History strip, **3 clickable Ambient Health Lights** (Bridge/Drafts tab check, Fast/Deep Engines with account-pause, missing-key, and ChatGPT Web health alerts, and Privacy Guard), plus compact quick controls.
+  - **Toolbar Popup (3-second Control & Ambient Health-Light Hub)**: single-screen zero-FOUC control center (no embedded chat tab) with 1-click launchers (`Side Panel`, `Command Bar`, `Screenshot`, `Pick Block`), current-site Mute / Paste Redaction / History strip, **3 clickable Ambient Health Lights** (Bridge/Drafts tab check; Fast/Deep Engines clearly separating red engine-level chat blockers like `Gemini paused` / `No engine` from amber `warn` history-sync HTTP 429 locks `ChatGPT sync paused` / `Gemini sync paused` / `History sync paused` that link directly to `Data, History & Diagnostics` while normal chat still works, plus missing-key, sign-in/check, `Grok Web disabled`, and ChatGPT Web health alerts; and Privacy Guard), plus compact quick controls.
 - **Three Side Panel zero-dust exits**: export or send finished Side Panel work directly via **Research Context Packet** (YAML-frontmatter Markdown copy/download), **Drafts Reading Card** (`drafts://x-callback-url/create` with long-URL clipboard fallback and optional Reading Card webhook in `Settings → Data, History & Diagnostics`), and **Source Candidate Capture** (tracking-stripped canonical URL in TOML/JSON plus optional Source Candidate inbox webhook in `Settings → Data, History & Diagnostics`).
 - **Personal Sync Pack**: bundle portable skills (`*.md` / `SKILL.md`) and redaction rules with `npm run pack:personal` (`chatgptbox.personal-sync-pack` v1) and idempotently import/export them in `Data, History & Diagnostics` without touching API keys, tokens, or site activation toggles.
+- **Local History Libraries (ChatGPT Web & Gemini Web)**: opt-in local history sync, multi-page body hydration, search/preview/Markdown & JSON export, and 16 MiB streaming multi-volume backups in `Settings → Data, History & Diagnostics`. Gemini Web history reuses its single dedicated `readTab` (never competing with its 3 concurrent write slots), paces at `1–20` RPM with `onlyWhenIdle` deferral, hydrates up to 50 `hNvQHb` pages chronologically with honest `complete`/`partial` flags, keeps HTTP 429 `safetyLock` separate from `accountPause`, and exports `chatgptbox.gemini-web-history` v1 volumes with zero account fingerprints or tokens.
 - **All-site local privacy redaction**: opt-in MV3 `document_start` paste checking across configured AI sites, unified outbound prompt redaction (warn / auto-redact / local Ollama fallback), and memory-only local placeholder display restore in Side Panel.
-- **Active engines and locales**: **ChatGPT Web** (default, no API key) and **Gemini Web**, plus custom OpenAI-compatible presets (including modern streaming reasoning models), Anthropic, Ollama, Completions, and Azure providers. UI locales ship inline in `en`, `zh-hans`, and `zh-hant`.
-- **Local API Server Bridge, MCP server, and Drafts actions**: OpenAI-compatible local gateway, MCP server (`ask_chatgpt`, `ask_gemini`, `ask_engine`, `get_engine_run`), macOS LaunchAgent installer (`npm run services`), and unified Drafts actions for ChatGPT and Gemini (`:c ` / `:g `).
+- **Active engines and locales**: **ChatGPT Web** (default, no API key), **Gemini Web**, and **Grok Web** (opt-in via `Settings → Engines & API → Web Engines`), plus custom OpenAI-compatible presets (including modern streaming reasoning models), Anthropic, Ollama, Completions, and Azure providers. UI locales ship inline in `en`, `zh-hans`, and `zh-hant`.
+- **Local API Server Bridge, MCP server, and Drafts actions**: OpenAI-compatible local gateway (ChatGPT Web, Gemini Web, and Grok Web), MCP server (`ask_chatgpt`, `ask_gemini`, `ask_engine`, `get_engine_run`), macOS LaunchAgent installer (`npm run services`), and unified Drafts actions for ChatGPT and Gemini (`:c ` / `:g `).
 - **Markdown rendering**: incremental block rendering with code blocks, syntax highlighting, table CSV/Markdown copy, and KaTeX.
 
 ## Screenshots
@@ -73,7 +74,7 @@ English &nbsp;&nbsp;|&nbsp;&nbsp; [中文](./README_CN.md)
     <td align="center" width="50%">
       <img src="./screenshots/preview_modules_tab.webp" alt="Engines &amp; API" /><br />
       <b>Engines &amp; API</b><br />
-      <sub>Custom API providers, ChatGPT Web, and Gemini Web</sub>
+      <sub>Custom API providers, ChatGPT Web, Gemini Web, and Grok Web</sub>
     </td>
     <td align="center" width="50%">
       <img src="./screenshots/preview_functions_tab.webp" alt="Functions Library" /><br />
@@ -116,15 +117,15 @@ Load the extension:
 
 Open the Settings UI from `Full Settings` in the toolbar Popup or the extension options page.
 
-- The toolbar popup is a 1-screen control hub: primary actions, current-site mute/redaction/history strip, 3 clickable Ambient Health Lights (Bridge/Drafts, Fast/Deep Engines with ChatGPT Web health alerts, and Privacy Guard), theme, language (`en`, `zh-hans`, `zh-hant`), selection trigger, and Fast/Deep track selectors.
+- The toolbar popup is a 1-screen control hub: primary actions, current-site mute/redaction/history strip, 3 clickable Ambient Health Lights (Bridge/Drafts, Fast/Deep Engines distinguishing engine blockers from amber history-sync 429 warnings and ChatGPT Web health alerts, and Privacy Guard), theme, language (`en`, `zh-hans`, `zh-hant`), selection trigger, and Fast/Deep track selectors.
 - The full settings workspace uses 4 sidebar navigation groups (8 core pages plus dynamic sub-pages for enabled web engines), with global search (`⌘K`), a `Modified` filter button, and the `@modified` search filter:
 
 Main areas in the full settings workspace:
 
 - **Workspace**: `General & Shortcuts` (language, shortcuts, selection trigger), `Appearance & Interaction` (theme, accent color, code theme, send shortcut, reading comfort), and `Functions` (built-in and custom page, selection, and rewrite functions).
-- **Engines**: `Engines & API` (custom OpenAI-compatible presets and API providers, web engine toggles, fast/deep routing) plus dynamic sub-pages for enabled web engines (`ChatGPT Web`, `Gemini Web`).
+- **Engines**: `Engines & API` (custom OpenAI-compatible presets and API providers, web engine toggles, fast/deep routing) plus dynamic sub-pages for enabled web engines (`ChatGPT Web`, `Gemini Web`, `Grok Web`).
 - **Sites & Privacy**: `Privacy & Redaction` (4-layer local paste checking, outbound redaction, live test sandbox) and `Sites & Enhancements` (ChatGPT site enhancements, muted sites, per-site engine overrides, and custom content extractors).
-- **Gateway & Data**: `Local API & MCP` (API Server Bridge, external engine access toggles, recent runs) and `Data, History & Diagnostics` (secret-stripped config export/import, Personal Sync Pack import/export, opt-in Personal Exit Endpoints, ChatGPT history sync, diagnostics, and safe reset).
+- **Gateway & Data**: `Local API & MCP` (API Server Bridge, external engine access toggles, recent runs) and `Data, History & Diagnostics` (secret-stripped config export/import, Personal Sync Pack import/export, opt-in Personal Exit Endpoints, ChatGPT Web & Gemini Web history libraries/sync/backup, diagnostics, and safe reset).
 
 Provider notes:
 
@@ -147,7 +148,7 @@ steps. After documentation edits, run `npm run docs:check`.
 
 ## API Server Bridge
 
-ChatGPTBox includes a local OpenAI-compatible gateway that proxies ChatGPT Web and Gemini Web through the extension:
+ChatGPTBox includes a local OpenAI-compatible gateway that proxies ChatGPT Web, Gemini Web, and Grok Web through the extension:
 
 - Open `Gateway & Data -> Local API & MCP -> Open Bridge Console` in the extension.
 - On that page, turn on `Enable API Server Bridge`.
@@ -179,9 +180,9 @@ Supported endpoints:
 - `GET /runs/:runId`, `POST /runs/:runId/recover`, `POST /runs/:runId/cancel`, `POST /runs/:runId/release`
 - `GET /engines/:engineId/conversations`, `GET /engines/:engineId/conversations/:ref`
 - `GET /status`, `GET /health`
-- ChatGPT compatibility endpoints (`/chatgpt/conversations*`)
+- ChatGPT and Grok compatibility endpoints (`/chatgpt/conversations*`, `/grok/conversations*`)
 
-For MCP clients, run `npm run mcp-server` after starting the API server (or install both as macOS login services with `npm run services -- install`), and configure the Streamable HTTP endpoint `http://127.0.0.1:18081/mcp` with the bearer token in `~/.chatgptbox/mcp-token`. The MCP server exposes `ask_chatgpt`, `ask_gemini`, `ask_engine`, and `get_engine_run`; it waits for the final answer without resending uncertain writes. See [`docs/mcp-server.md`](./docs/mcp-server.md).
+For MCP clients, run `npm run mcp-server` after starting the API server (or install both as macOS login services with `npm run services -- install`), and configure the Streamable HTTP endpoint `http://127.0.0.1:18081/mcp` with the bearer token in `~/.chatgptbox/mcp-token`. The MCP server exposes `ask_chatgpt`, `ask_gemini`, `ask_engine` (`chatgptweb`, `geminiweb`, `grokweb`), and `get_engine_run`; it waits for the final answer without resending uncertain writes. See [`docs/mcp-server.md`](./docs/mcp-server.md).
 
 Gateway configuration:
 
@@ -200,6 +201,8 @@ Conversation API notes:
 - `POST /chatgpt/conversations`, `POST /chatgpt/conversations/:id/messages`, and `POST /engines/:engineId/runs` accept an optional `Idempotency-Key` header for client-controlled deduplication; the Drafts actions generate and persist it automatically before sending.
 - `POST /chatgpt/conversations/:id/messages` sends a follow-up into an existing ChatGPT conversation and returns an acknowledgement; use the local turn-status route to wait for the final answer.
 - `POST /chatgpt/conversations/:id/refresh` refreshes a conversation and can optionally resume pending assistant output.
+- `/grok/conversations*` performs live reads through the standalone `grok.com` proxy tab (`grok-proxy.js`, no local cache) and at-most-once writes with `Idempotency-Key` support and 48 MiB HTTP `413` JSON payload rejection.
+- Gemini Web history sync, multi-page body hydration, and 16 MiB multi-volume backups are managed under `Settings → Data, History & Diagnostics → Gemini Web History Library & Sync` (reusing Gemini's single `readTab`, 1–20 RPM pacing, and an HTTP 429 safety lock that leaves normal chat unaffected).
 
 Full API server docs: [`docs/api-server.md`](./docs/api-server.md)
 
@@ -222,6 +225,10 @@ configuration exports and diagnostic captures private when they contain credenti
 ## Changelog
 
 ### Unreleased
+
+- **Restored Grok Web as the third supported web engine**: opt-in under `Settings → Engines & API → Web Engines` with its dynamic `Grok Web` settings sub-page, standalone `grok-proxy.js` (`https://grok.com/*`), extension-page-gated manual GET-only account/model probe (`GrokWebProbe`), and full local gateway/MCP routing (`/engines/grokweb/*`, `/grok/conversations*`, and MCP `ask_engine`) hardened with v6 HTTP `413` JSON payload limits and fail-closed sender trust—while keeping DeepSeek Harness, Firefox MV2, legacy floating/search-engine surfaces, and 10 retired locales out of the active build.
+- **Added Gemini Web History Library, Sync, Hydration & Export**: opt-in under `Settings → Data, History & Diagnostics → Gemini Web History Library & Sync`, reusing Gemini's single dedicated `readTab` and `exclusiveRead` serialization (`MaZiqc` pinned+unpinned list sync and `hNvQHb` multi-page chronological turn hydration up to 50 pages/conversation with `nativeTurnId` deduplication and honest `complete`/`partial` status) without competing with Gemini's 3 concurrent write slots. Powered by a shared pure jittered RPM sync policy (`1–20`, default `6`), `onlyWhenIdle` deferral, separate HTTP 429 `safetyLock` (manual unlock) vs non-429 `accountPause` handling, a 5-failure hydrate circuit breaker, 16 MiB streaming multi-volume JSON backup & idempotent non-destructive merge import (`chatgptbox.gemini-web-history` v1, zero `accountSalt`/`accountFingerprint`), plus `GeminiHistoryBrowser` (search, filters, preview, single-conversation refresh, Copy/Download Markdown with YAML frontmatter and JSON).
+- **Clarified Toolbar Popup Ambient Health Lights**: separated HTTP 429 history-sync safety locks for ChatGPT Web and Gemini Web into amber `warn` badges (`ChatGPT sync paused`, `Gemini sync paused`, `History sync paused`) linking directly to `Data, History & Diagnostics` while noting that normal chat still works—keeping red `danger` alerts strictly for engine-level chat blockers (`Gemini paused`, `No engine`) and adding `Grok Web disabled` when an active track targets Grok Web while disabled.
 
 ### v6.0.0
 
