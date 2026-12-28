@@ -15,11 +15,12 @@ import { QuickSettingsTab } from './components/QuickSettingsTab.jsx'
 // Single crisp, zero-FOUC, 1-screen control surface (no embedded Chat tab):
 // Header -> 4 Primary Actions -> Current Site Strip -> Ambient Health Lights -> Compact Quick Controls.
 
-export function openFullSettingsTab(tab) {
+export function openFullSettingsTab(tab, section) {
   const params = new URLSearchParams()
   if (tab) params.set('tab', tab)
   params.set('settings_only', 'true')
-  const url = Browser.runtime.getURL(`options.html?${params.toString()}`)
+  const hash = section ? `#${encodeURIComponent(section)}` : ''
+  const url = Browser.runtime.getURL(`options.html?${params.toString()}${hash}`)
   return Browser.tabs
     .query({ url: [Browser.runtime.getURL('options.html*')] })
     .then((existing) =>
@@ -113,7 +114,7 @@ function Popup({ initialConfig = null } = {}) {
           config={config}
           host={siteState.host}
           isRedactionSite={siteState.isRedactionSite}
-          onOpenSettings={(tab) => void openFullSettingsTab(tab)}
+          onOpenSettings={(tab, section) => void openFullSettingsTab(tab, section)}
         />
 
         <QuickSettingsTab

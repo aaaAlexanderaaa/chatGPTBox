@@ -2,6 +2,7 @@ import PropTypes from 'prop-types'
 import Browser from 'webextension-polyfill'
 import { useState } from 'preact/hooks'
 import { useTranslation } from 'react-i18next'
+import { ArrowRight } from 'lucide-react'
 import { RuntimeMessage } from '../../protocol/messages.mjs'
 import {
   GEMINI_WEB_MODEL_CATALOG,
@@ -16,7 +17,13 @@ function labelForGeminiModel(modelId) {
   return entry ? `${entry.label} (${modelId})` : modelId
 }
 
-export function GeminiWebTab({ config, updateConfig, expandedSection = '', openNonce = 0 }) {
+export function GeminiWebTab({
+  config,
+  updateConfig,
+  onOpenData,
+  expandedSection = '',
+  openNonce = 0,
+}) {
   const { t } = useTranslation()
   const [status, setStatus] = useState(null)
   const [pending, setPending] = useState(false)
@@ -199,6 +206,24 @@ export function GeminiWebTab({ config, updateConfig, expandedSection = '', openN
           )}
         </p>
       </DisclosureSection>
+
+      {onOpenData && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-secondary/35 px-3.5 py-2.5 text-xs">
+          <span className="text-muted-foreground">
+            {t(
+              'History sync, local history backups, and export for Gemini Web live in Data, History & Diagnostics.',
+            )}
+          </span>
+          <button
+            type="button"
+            onClick={onOpenData}
+            className="inline-flex items-center gap-1 font-medium text-primary hover:underline shrink-0"
+          >
+            <span>{t('Open Data, History & Diagnostics')}</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
     </div>
   )
 }
@@ -206,6 +231,7 @@ export function GeminiWebTab({ config, updateConfig, expandedSection = '', openN
 GeminiWebTab.propTypes = {
   config: PropTypes.object.isRequired,
   updateConfig: PropTypes.func.isRequired,
+  onOpenData: PropTypes.func,
   expandedSection: PropTypes.string,
   openNonce: PropTypes.number,
 }
