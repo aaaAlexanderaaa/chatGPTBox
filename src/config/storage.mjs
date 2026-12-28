@@ -16,6 +16,11 @@ import {
   DEFAULT_CHATGPT_WEB_HISTORY_HYDRATE_RETRY_COUNT,
   DEFAULT_CHATGPT_WEB_HISTORY_SYNC_INTERVAL_HOURS,
   DEFAULT_CHATGPT_WEB_HISTORY_SYNC_RPM,
+  DEFAULT_GEMINI_WEB_HISTORY_HYDRATE_LIMIT,
+  DEFAULT_GEMINI_WEB_HISTORY_HYDRATE_ORDER,
+  DEFAULT_GEMINI_WEB_HISTORY_HYDRATE_RETRY_COUNT,
+  DEFAULT_GEMINI_WEB_HISTORY_SYNC_INTERVAL_HOURS,
+  DEFAULT_GEMINI_WEB_HISTORY_SYNC_RPM,
   DEFAULT_MAX_CONVERSATION_CONTEXT_LENGTH,
   DEFAULT_MAX_RESPONSE_TOKEN_LENGTH,
   DEFAULT_PAGE_CONTEXT_MAX_CHARS,
@@ -151,6 +156,15 @@ export const defaultConfig = {
   chatgptWebHistoryHydrateOrder: 'updated',
   chatgptWebHistoryHydrateIncludeArchived: false,
   chatgptWebHistoryHydrateRefreshListFirst: false,
+  geminiWebHistorySyncEnabled: false,
+  geminiWebHistoryAutoSyncMode: 'off',
+  geminiWebHistorySyncRpm: DEFAULT_GEMINI_WEB_HISTORY_SYNC_RPM,
+  geminiWebHistorySyncIntervalHours: DEFAULT_GEMINI_WEB_HISTORY_SYNC_INTERVAL_HOURS,
+  geminiWebHistorySyncOnlyWhenIdle: true,
+  geminiWebHistoryHydrateLimit: DEFAULT_GEMINI_WEB_HISTORY_HYDRATE_LIMIT,
+  geminiWebHistoryHydrateRetryCount: DEFAULT_GEMINI_WEB_HISTORY_HYDRATE_RETRY_COUNT,
+  geminiWebHistoryHydrateOrder: DEFAULT_GEMINI_WEB_HISTORY_HYDRATE_ORDER,
+  geminiWebHistoryHydrateRefreshListFirst: false,
   customOpenAiApiUrl: 'https://api.openai.com',
   customClaudeApiUrl: 'https://api.anthropic.com',
   disableWebModeHistory: true,
@@ -441,6 +455,18 @@ export async function getUserConfig() {
     if (!['off', 'adaptive', 'fixed'].includes(config.chatgptWebHistoryAutoSyncMode)) {
       config.chatgptWebHistoryAutoSyncMode = 'off'
       migrationPatch.chatgptWebHistoryAutoSyncMode = 'off'
+    }
+    config.geminiWebHistorySyncEnabled = config.geminiWebHistorySyncEnabled === true
+    config.geminiWebHistorySyncOnlyWhenIdle = config.geminiWebHistorySyncOnlyWhenIdle !== false
+    config.geminiWebHistoryHydrateRefreshListFirst =
+      config.geminiWebHistoryHydrateRefreshListFirst === true
+    if (!['updated', 'oldest'].includes(config.geminiWebHistoryHydrateOrder)) {
+      config.geminiWebHistoryHydrateOrder = DEFAULT_GEMINI_WEB_HISTORY_HYDRATE_ORDER
+      migrationPatch.geminiWebHistoryHydrateOrder = DEFAULT_GEMINI_WEB_HISTORY_HYDRATE_ORDER
+    }
+    if (!['off', 'adaptive', 'fixed'].includes(config.geminiWebHistoryAutoSyncMode)) {
+      config.geminiWebHistoryAutoSyncMode = 'off'
+      migrationPatch.geminiWebHistoryAutoSyncMode = 'off'
     }
 
     const normalizedChatgptWebThinkingEffort = isChatgptWebThinkingEffort(

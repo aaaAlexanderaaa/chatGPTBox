@@ -33,8 +33,10 @@ function hasMissingL1ApiKey(selection, config) {
 export function computePopupHealthLights({
   config = {},
   bridgeTabOpen = false,
+  chatgptHistorySyncRateLimited = false,
   chatgptRuntimePaused = false,
   geminiRuntimePaused = false,
+  geminiHistorySyncRateLimited = false,
   chatgptWebHealth = null,
   isRedactionSite = false,
   host = '',
@@ -91,9 +93,20 @@ export function computePopupHealthLights({
         : `${fastShort} / ${deepShort}`
       : fastShort || deepShort || 'Unconfigured'
 
-  const chatgptPaused = config?.chatgptWebEnabled !== false && Boolean(chatgptRuntimePaused)
+  const chatgptSyncRateLimited =
+    config?.chatgptWebEnabled !== false &&
+    Boolean(chatgptHistorySyncRateLimited || chatgptRuntimePaused)
   const geminiPaused = config?.geminiWebEnabled === true && Boolean(geminiRuntimePaused)
+  const geminiSyncRateLimited =
+    config?.geminiWebEnabled === true && Boolean(geminiHistorySyncRateLimited)
   const activeSelections = [...new Set([fastSelection, deepSelection].filter(Boolean))]
+  const configuredSelections = [
+    config?.fastEngineSelection,
+    config?.deepEngineSelection,
+    getSelectionString(config),
+  ]
+    .map((sel) => (typeof sel === 'string' ? sel.trim() : ''))
+    .filter(Boolean)
   const missingKeySelection = activeSelections.find((sel) => hasMissingL1ApiKey(sel, config)) || ''
   const chatgptSelectedNeedsAuth =
     config?.chatgptWebEnabled !== false &&
@@ -103,6 +116,9 @@ export function computePopupHealthLights({
     config?.geminiWebEnabled === true &&
     config?.geminiWebReady !== true &&
     activeSelections.some((sel) => sel.startsWith('geminiweb/'))
+  const grokSelectedDisabled =
+    config?.grokWebEnabled !== true &&
+    configuredSelections.some((sel) => sel.startsWith('grokweb/'))
   const freshChatgptWebHealth =
     config?.chatgptWebEnabled !== false &&
     chatgptWebHealth &&
@@ -114,19 +130,7 @@ export function computePopupHealthLights({
     freshChatgptWebHealth?.powSeverity === 'elevated'
 
   let engines
-  if (chatgptPaused) {
-    engines = {
-      id: 'engines',
-      title: 'Engines',
-      status: 'danger',
-      badge: 'ChatGPT paused',
-      detail: trackSummary,
-      fastSelection,
-      deepSelection,
-      action: 'settings',
-      targetPage: 'data',
-    }
-  } else if (geminiPaused) {
+  if (geminiPaused) {
     engines = {
       id: 'engines',
       title: 'Engines',
@@ -185,6 +189,49 @@ export function computePopupHealthLights({
       deepSelection,
       action: 'settings',
       targetPage: 'geminiweb',
+    }
+  } else if (grokSelectedDisabled) {
+    engines = {
+      id: 'engines',
+      title: 'Engines',
+      status: 'warn',
+      badge: 'Grok Web disabled',
+      detail: trackSummary,
+      fastSelection,
+      deepSelection,
+      action: 'settings',
+      targetPage: 'engines',
+    }
+  } else if (chatgptSyncRateLimited || geminiSyncRateLimited) {
+    const bothLocked = chatgptSyncRateLimited && geminiSyncRateLimited
+    const engineLabel = bothLocked
+      ? 'ChatGPT & Gemini'
+      : chatgptSyncRateLimited
+      ? 'ChatGPT Web'
+      : 'Gemini Web'
+    const badge = bothLocked
+      ? 'History sync paused'
+      : chatgptSyncRateLimited
+      ? 'ChatGPT sync paused'
+      : 'Gemini sync paused'
+    const targetSection =
+      chatgptSyncRateLimited ? 'chatgpt-history-library' : 'gemini-history-library'
+    engines = {
+      id: 'engines',
+      title: 'Engines',
+      status: 'warn',
+      badge,
+      detail: trackSummary,
+      degradationInfo: {
+        kind: 'history_sync_rate_limited',
+        engine: engineLabel,
+      },
+      degradationDetail: `${engineLabel} history sync paused after HTTP 429 (normal chat still works)`,
+      fastSelection,
+      deepSelection,
+      action: 'settings',
+      targetPage: 'data',
+      targetSection,
     }
   } else if (freshChatgptWebHealth?.modelMismatch) {
     const requestedModel = freshChatgptWebHealth.requestedModel || 'model'

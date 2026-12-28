@@ -3,7 +3,8 @@
 // history backup moved into the chatgptweb module card (roadmap C1) so both
 // call sites share one focus-safe picker implementation.
 
-export const CHATGPT_HISTORY_VOLUME_DOWNLOAD_DELAY_MS = 400
+export const HISTORY_VOLUME_DOWNLOAD_DELAY_MS = 400
+export const CHATGPT_HISTORY_VOLUME_DOWNLOAD_DELAY_MS = HISTORY_VOLUME_DOWNLOAD_DELAY_MS
 
 export function downloadTextFile(text, filename, { type = 'application/json' } = {}) {
   const blob = new Blob([text], { type })
@@ -24,16 +25,42 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-export function buildChatgptHistoryVolumeFilename(exportedAt, volumeIndex, volumeCount) {
+export function buildHistoryVolumeFilename(
+  exportedAt,
+  volumeIndex,
+  volumeCount,
+  filenamePrefix = 'chatgptbox-chatgpt-history',
+) {
   const stamp = String(exportedAt || new Date().toISOString()).replace(/[:.]/g, '-')
   const part = String(volumeIndex).padStart(2, '0')
   const of = String(volumeCount).padStart(2, '0')
-  return `chatgptbox-chatgpt-history-${stamp}-part${part}-of-${of}.json`
+  return `${filenamePrefix}-${stamp}-part${part}-of-${of}.json`
 }
 
-export async function downloadChatgptHistoryVolumes(
+export function buildChatgptHistoryVolumeFilename(exportedAt, volumeIndex, volumeCount) {
+  return buildHistoryVolumeFilename(
+    exportedAt,
+    volumeIndex,
+    volumeCount,
+    'chatgptbox-chatgpt-history',
+  )
+}
+
+export function buildGeminiHistoryVolumeFilename(exportedAt, volumeIndex, volumeCount) {
+  return buildHistoryVolumeFilename(
+    exportedAt,
+    volumeIndex,
+    volumeCount,
+    'chatgptbox-gemini-history',
+  )
+}
+
+export async function downloadHistoryVolumes(
   exportResult,
-  { delayMs = CHATGPT_HISTORY_VOLUME_DOWNLOAD_DELAY_MS } = {},
+  {
+    filenamePrefix = 'chatgptbox-chatgpt-history',
+    delayMs = HISTORY_VOLUME_DOWNLOAD_DELAY_MS,
+  } = {},
 ) {
   const volumes = Array.isArray(exportResult) ? exportResult : exportResult?.volumes || []
   let directoryHandle = null
@@ -51,10 +78,11 @@ export async function downloadChatgptHistoryVolumes(
   let count = 0
   const writeVolume = async (volume) => {
     if (count > 0) await sleep(delayMs)
-    const filename = buildChatgptHistoryVolumeFilename(
+    const filename = buildHistoryVolumeFilename(
       volume?.exportedAt,
       Number(volume?.volume?.index) || count + 1,
       Number(volume?.volume?.count) || volumes.length || 1,
+      filenamePrefix,
     )
     const contents = JSON.stringify(volume)
     if (directoryHandle) {
@@ -84,6 +112,26 @@ export async function downloadChatgptHistoryVolumes(
     count,
     cancelled: false,
   }
+}
+
+export async function downloadChatgptHistoryVolumes(
+  exportResult,
+  { delayMs = CHATGPT_HISTORY_VOLUME_DOWNLOAD_DELAY_MS } = {},
+) {
+  return downloadHistoryVolumes(exportResult, {
+    filenamePrefix: 'chatgptbox-chatgpt-history',
+    delayMs,
+  })
+}
+
+export async function downloadGeminiHistoryVolumes(
+  exportResult,
+  { delayMs = HISTORY_VOLUME_DOWNLOAD_DELAY_MS } = {},
+) {
+  return downloadHistoryVolumes(exportResult, {
+    filenamePrefix: 'chatgptbox-gemini-history',
+    delayMs,
+  })
 }
 
 function pickJsonFilesInternal({ multiple = false } = {}) {

@@ -9,6 +9,7 @@ import { computePopupHealthLights } from '../health-lights.mjs'
 
 const GEMINI_WEB_RUNTIME_KEY = 'geminiWebRuntimeV1'
 const CHATGPT_WEB_CONVERSATION_META_KEY = 'chatgptWebConversationMeta'
+const GEMINI_WEB_CONVERSATION_META_KEY = 'geminiWebConversationMeta'
 
 function translateWithVars(t, key, vars) {
   const translated = t(key, vars)
@@ -20,6 +21,15 @@ function translateWithVars(t, key, vars) {
 
 function formatDegradationDetail(light, t) {
   const info = light?.degradationInfo
+  if (info?.kind === 'history_sync_rate_limited') {
+    return translateWithVars(
+      t,
+      '{{engine}} history sync paused after HTTP 429 (normal chat still works)',
+      {
+        engine: info.engine ? t(info.engine) : t('History sync'),
+      },
+    )
+  }
   if (info?.kind === 'model_mismatch') {
     return translateWithVars(t, 'Requested {{requested}}, got {{actual}}', {
       requested: info.requestedModel || 'model',
@@ -72,8 +82,9 @@ export function HealthLightsStrip({
 }) {
   const { t } = useTranslation()
   const [bridgeTabOpen, setBridgeTabOpen] = useState(false)
-  const [chatgptRuntimePaused, setChatgptRuntimePaused] = useState(false)
+  const [chatgptHistorySyncRateLimited, setChatgptHistorySyncRateLimited] = useState(false)
   const [geminiRuntimePaused, setGeminiRuntimePaused] = useState(false)
+  const [geminiHistorySyncRateLimited, setGeminiHistorySyncRateLimited] = useState(false)
   const [chatgptWebHealth, setChatgptWebHealth] = useState(null)
 
   useEffect(() => {
@@ -104,16 +115,22 @@ export function HealthLightsStrip({
     let active = true
     if (config?.geminiWebEnabled === true && typeof Browser.storage?.local?.get === 'function') {
       void Browser.storage.local
-        .get(GEMINI_WEB_RUNTIME_KEY)
+        .get([GEMINI_WEB_RUNTIME_KEY, GEMINI_WEB_CONVERSATION_META_KEY])
         .then((raw) => {
           if (!active) return
+          const geminiMeta = raw?.[GEMINI_WEB_CONVERSATION_META_KEY]
           setGeminiRuntimePaused(Boolean(raw?.[GEMINI_WEB_RUNTIME_KEY]?.accountPause))
+          setGeminiHistorySyncRateLimited(geminiMeta?.safetyLock?.reason === 'rate_limited')
         })
         .catch(() => {
-          if (active) setGeminiRuntimePaused(false)
+          if (active) {
+            setGeminiRuntimePaused(false)
+            setGeminiHistorySyncRateLimited(false)
+          }
         })
     } else {
       setGeminiRuntimePaused(false)
+      setGeminiHistorySyncRateLimited(false)
     }
     return () => {
       active = false
@@ -130,17 +147,17 @@ export function HealthLightsStrip({
           const value = raw?.[CHATGPT_WEB_HEALTH_TELEMETRY_KEY]
           const meta = raw?.[CHATGPT_WEB_CONVERSATION_META_KEY]
           setChatgptWebHealth(value && typeof value === 'object' ? value : null)
-          setChatgptRuntimePaused(meta?.safetyLock?.reason === 'rate_limited')
+          setChatgptHistorySyncRateLimited(meta?.safetyLock?.reason === 'rate_limited')
         })
         .catch(() => {
           if (active) {
             setChatgptWebHealth(null)
-            setChatgptRuntimePaused(false)
+            setChatgptHistorySyncRateLimited(false)
           }
         })
     } else {
       setChatgptWebHealth(null)
-      setChatgptRuntimePaused(false)
+      setChatgptHistorySyncRateLimited(false)
     }
     return () => {
       active = false
@@ -152,8 +169,9 @@ export function HealthLightsStrip({
       computePopupHealthLights({
         config,
         bridgeTabOpen,
-        chatgptRuntimePaused,
+        chatgptHistorySyncRateLimited,
         geminiRuntimePaused,
+        geminiHistorySyncRateLimited,
         chatgptWebHealth,
         isRedactionSite,
         host,
@@ -161,8 +179,9 @@ export function HealthLightsStrip({
     [
       config,
       bridgeTabOpen,
-      chatgptRuntimePaused,
+      chatgptHistorySyncRateLimited,
       geminiRuntimePaused,
+      geminiHistorySyncRateLimited,
       chatgptWebHealth,
       isRedactionSite,
       host,
@@ -180,7 +199,11 @@ export function HealthLightsStrip({
         )
       return
     }
-    onOpenSettings?.(light.targetPage)
+    if (light.targetSection) {
+      onOpenSettings?.(light.targetPage, light.targetSection)
+    } else {
+      onOpenSettings?.(light.targetPage)
+    }
   }
 
   return (

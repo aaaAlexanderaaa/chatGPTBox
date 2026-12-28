@@ -222,6 +222,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   { id: 'personal-exit-endpoints', page: 'data', sectionId: 'personal-exit-endpoints', label: 'Personal Exit Endpoints', keywords: 'personal exit endpoints webhook outbound reading card drafts source inbox url', configKey: 'outboundWebhookUrl' },
   { id: 'local-sessions', page: 'data', label: 'Local Conversations Backup', keywords: 'independent panel local chats export import' },
   { id: 'history-library', page: 'data', sectionId: 'chatgpt-history-library', label: 'ChatGPT Web History Library & Sync', keywords: 'history sync hydrate backup ndjson', configKey: 'chatgptWebHistorySyncEnabled' },
+  { id: 'gemini-history-library', page: 'data', sectionId: 'gemini-history-library', label: 'Gemini Web History Library & Sync', keywords: 'gemini history sync hydrate backup export markdown json', configKey: 'geminiWebHistorySyncEnabled' },
   { id: 'diagnostics', page: 'data', sectionId: 'developer-diagnostics', label: 'Developer Diagnostics & Protocol Checks', keywords: 'debug logs protocol probe fingerprints', configKey: 'debugChatgptWebRequests' },
   { id: 'reset-settings', page: 'data', label: 'Reset Settings to Defaults', keywords: 'reset factory defaults restore' },
 ]

@@ -362,9 +362,50 @@ describe('Surface 3 Popup Control & Ambient Health-Light Hub', () => {
       chatgptRuntimePaused: true,
     })
     expect(ePaused).toMatchObject({
-      status: 'danger',
-      badge: 'ChatGPT paused',
+      status: 'warn',
+      badge: 'ChatGPT sync paused',
       targetPage: 'data',
+      targetSection: 'chatgpt-history-library',
+      degradationInfo: { kind: 'history_sync_rate_limited', engine: 'ChatGPT Web' },
+    })
+    expect(ePaused.degradationDetail).toContain('normal chat still works')
+
+    const [, eGemSyncPaused] = computePopupHealthLights({
+      config: { ...baseConfig, geminiWebEnabled: true },
+      geminiHistorySyncRateLimited: true,
+    })
+    expect(eGemSyncPaused).toMatchObject({
+      status: 'warn',
+      badge: 'Gemini sync paused',
+      targetPage: 'data',
+      targetSection: 'gemini-history-library',
+      degradationInfo: { kind: 'history_sync_rate_limited', engine: 'Gemini Web' },
+    })
+
+    const [, eBothSyncPaused] = computePopupHealthLights({
+      config: { ...baseConfig, geminiWebEnabled: true },
+      chatgptHistorySyncRateLimited: true,
+      geminiHistorySyncRateLimited: true,
+    })
+    expect(eBothSyncPaused).toMatchObject({
+      status: 'warn',
+      badge: 'History sync paused',
+      targetPage: 'data',
+      targetSection: 'chatgpt-history-library',
+      degradationInfo: { kind: 'history_sync_rate_limited', engine: 'ChatGPT & Gemini' },
+    })
+
+    const [, eGrokDisabled] = computePopupHealthLights({
+      config: {
+        ...baseConfig,
+        grokWebEnabled: false,
+        fastEngineSelection: 'grokweb/grok-4',
+      },
+    })
+    expect(eGrokDisabled).toMatchObject({
+      status: 'warn',
+      badge: 'Grok Web disabled',
+      targetPage: 'engines',
     })
 
     const [, eNoToken] = computePopupHealthLights({
@@ -588,10 +629,11 @@ describe('Surface 3 Popup Control & Ambient Health-Light Hub', () => {
     expect(onOpenSettings).toHaveBeenCalledWith('geminiweb')
   })
 
-  it('reads ChatGPT rate_limited safetyLock and exposes localized aria-label/title for PoW degradation in HealthLightsStrip', async () => {
+  it('reads ChatGPT and Gemini rate_limited safetyLocks as warn lights and exposes localized aria-label/title for PoW degradation in HealthLightsStrip', async () => {
     vi.spyOn(Browser.storage.local, 'get').mockResolvedValue({
       chatgptWebConversationMeta: { safetyLock: { reason: 'rate_limited' } },
     })
+    const onOpenSettings = vi.fn()
 
     await act(async () => {
       render(
@@ -599,7 +641,7 @@ describe('Surface 3 Popup Control & Ambient Health-Light Hub', () => {
           config={baseConfig}
           host="example.com"
           isRedactionSite={false}
-          onOpenSettings={() => {}}
+          onOpenSettings={onOpenSettings}
         />,
         root,
       )
@@ -608,8 +650,47 @@ describe('Surface 3 Popup Control & Ambient Health-Light Hub', () => {
     await act(tick)
 
     const pausedLight = root.querySelector('[data-health-light="engines"]')
-    expect(pausedLight.getAttribute('data-health-status')).toBe('danger')
-    expect(pausedLight.textContent).toContain('ChatGPT paused')
+    expect(pausedLight.getAttribute('data-health-status')).toBe('warn')
+    expect(pausedLight.textContent).toContain('ChatGPT sync paused')
+    expect(pausedLight.getAttribute('title')).toContain(
+      'ChatGPT Web history sync paused after HTTP 429 (normal chat still works)',
+    )
+    await act(async () => {
+      pausedLight.click()
+    })
+    expect(onOpenSettings).toHaveBeenCalledWith('data', 'chatgpt-history-library')
+
+    act(() => render(null, root))
+    onOpenSettings.mockClear()
+
+    vi.spyOn(Browser.storage.local, 'get').mockResolvedValue({
+      geminiWebConversationMeta: { safetyLock: { reason: 'rate_limited' } },
+    })
+
+    await act(async () => {
+      render(
+        <HealthLightsStrip
+          config={{ ...baseConfig, geminiWebEnabled: true }}
+          host="example.com"
+          isRedactionSite={false}
+          onOpenSettings={onOpenSettings}
+        />,
+        root,
+      )
+    })
+    await act(tick)
+    await act(tick)
+
+    const gemSyncLight = root.querySelector('[data-health-light="engines"]')
+    expect(gemSyncLight.getAttribute('data-health-status')).toBe('warn')
+    expect(gemSyncLight.textContent).toContain('Gemini sync paused')
+    expect(gemSyncLight.getAttribute('aria-label')).toContain(
+      'Gemini Web history sync paused after HTTP 429 (normal chat still works)',
+    )
+    await act(async () => {
+      gemSyncLight.click()
+    })
+    expect(onOpenSettings).toHaveBeenCalledWith('data', 'gemini-history-library')
 
     act(() => render(null, root))
 
@@ -743,6 +824,9 @@ describe('R1 Surface & UX polish (Command Bar, Settings, Side Panel Exits)', () 
       expect(
         SETTINGS_SEARCH_ITEMS.find((item) => item.id === 'personal-exit-endpoints')?.sectionId,
       ).toBe('personal-exit-endpoints')
+      expect(
+        SETTINGS_SEARCH_ITEMS.find((item) => item.id === 'gemini-history-library')?.sectionId,
+      ).toBe('gemini-history-library')
       expect(parseSectionFromLocation('?tab=data&settings_only=true', '#personal-exit-endpoints')).toBe(
         'personal-exit-endpoints',
       )

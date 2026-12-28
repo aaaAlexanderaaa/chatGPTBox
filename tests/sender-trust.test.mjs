@@ -324,4 +324,80 @@ describe('sender trust boundary', () => {
       /extension page/i,
     )
   })
+
+  it('restricts every Gemini history sync, hydrate, and export message to extension pages and translates hydrate order', async () => {
+    const controller = {
+      syncConversationList: vi.fn(async () => ({ ok: true })),
+      stopConversationSync: vi.fn(async () => ({ ok: true })),
+      unlockConversationSync: vi.fn(async () => ({ ok: true })),
+      hydrateConversations: vi.fn(async () => ({ ok: true })),
+      stopConversationHydrate: vi.fn(async () => ({ ok: true })),
+      retryHydrateFailure: vi.fn(async () => ({ ok: true })),
+      clearHydrateFailures: vi.fn(async () => ({ ok: true })),
+      resetHydrateCircuit: vi.fn(async () => ({ ok: true })),
+      reconcileHydrateState: vi.fn(async () => ({ ok: true })),
+      readConversationForExport: vi.fn(async () => ({ conversationId: 'c_test1234', messages: [] })),
+    }
+    const router = createMessageRouter({ geminiHistorySyncController: controller })
+    const contentSender = {
+      id: Browser.runtime.id,
+      url: 'https://gemini.google.com/app',
+      tab: { id: 22, url: 'https://gemini.google.com/app' },
+    }
+    const extSender = {
+      id: Browser.runtime.id,
+      url: Browser.runtime.getURL('options.html'),
+    }
+
+    const geminiHistoryMessages = [
+      RuntimeMessage.GeminiWebSyncConversations,
+      RuntimeMessage.GeminiWebStopConversationSync,
+      RuntimeMessage.GeminiWebUnlockConversationSync,
+      RuntimeMessage.GeminiWebHydrateConversations,
+      RuntimeMessage.GeminiWebStopConversationHydrate,
+      RuntimeMessage.GeminiWebRetryHydrateFailure,
+      RuntimeMessage.GeminiWebClearHydrateFailures,
+      RuntimeMessage.GeminiWebResetHydrateCircuit,
+      RuntimeMessage.GeminiWebReconcileHydrate,
+      RuntimeMessage.GeminiWebReadConversationForExport,
+    ]
+
+    for (const type of geminiHistoryMessages) {
+      expect(() => router({ type, data: {} }, contentSender), `${type} must reject web pages`).toThrow(
+        /extension page/i,
+      )
+    }
+
+    await router(
+      {
+        type: RuntimeMessage.GeminiWebHydrateConversations,
+        data: { order: 'oldest', limit: 10 },
+      },
+      extSender,
+    )
+    expect(controller.hydrateConversations).toHaveBeenCalledWith({
+      order: 'updated_asc',
+      limit: 10,
+    })
+
+    await router(
+      {
+        type: RuntimeMessage.GeminiWebRetryHydrateFailure,
+        data: { conversationId: 'c_fail1234' },
+      },
+      extSender,
+    )
+    expect(controller.retryHydrateFailure).toHaveBeenCalledWith('c_fail1234')
+
+    await router(
+      {
+        type: RuntimeMessage.GeminiWebReadConversationForExport,
+        data: { reference: 'c_test1234', cachedOnly: true },
+      },
+      extSender,
+    )
+    expect(controller.readConversationForExport).toHaveBeenCalledWith('c_test1234', {
+      cachedOnly: true,
+    })
+  })
 })

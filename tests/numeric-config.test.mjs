@@ -26,6 +26,10 @@ const defaultConfig = {
   chatgptWebHistoryHydrateLimit: 0,
   chatgptWebHistoryHydrateOffset: 0,
   chatgptWebHistoryHydrateRetryCount: 1,
+  geminiWebHistorySyncRpm: 6,
+  geminiWebHistorySyncIntervalHours: 12,
+  geminiWebHistoryHydrateLimit: 0,
+  geminiWebHistoryHydrateRetryCount: 1,
 }
 
 describe('NUMERIC_FIELDS table', () => {
@@ -46,6 +50,10 @@ describe('NUMERIC_FIELDS table', () => {
       'chatgptWebHistoryHydrateLimit',
       'chatgptWebHistoryHydrateOffset',
       'chatgptWebHistoryHydrateRetryCount',
+      'geminiWebHistorySyncRpm',
+      'geminiWebHistorySyncIntervalHours',
+      'geminiWebHistoryHydrateLimit',
+      'geminiWebHistoryHydrateRetryCount',
       'answerScrollMargin',
       'pageContextMaxChars',
       'chatgptNativePasteScanLimit',
@@ -120,11 +128,15 @@ describe('clampNumericConfig', () => {
       temperature: 99, // > 2
       apiServerPort: 0, // < 1
       chatgptWebHistorySyncRpm: 999,
+      geminiWebHistorySyncRpm: 999,
+      geminiWebHistoryHydrateLimit: 50000,
     }
     const { clampedValues, needsFix } = clampNumericConfig(config, defaultConfig)
     expect(needsFix).toBe(true)
     expect(clampedValues.temperature).toBe(2)
     expect(clampedValues.apiServerPort).toBe(1)
     expect(clampedValues.chatgptWebHistorySyncRpm).toBe(30)
+    expect(clampedValues.geminiWebHistorySyncRpm).toBe(20)
+    expect(clampedValues.geminiWebHistoryHydrateLimit).toBe(10000)
   })
 })

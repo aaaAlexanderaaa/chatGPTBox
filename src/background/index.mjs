@@ -46,6 +46,18 @@ import {
   resolveChatgptWebHistorySyncAlarmAction,
 } from '../services/clients/chatgpt-web/conversation-sync-policy.mjs'
 import {
+  GEMINI_WEB_CONVERSATION_META_KEY,
+  getGeminiWebConversationMeta,
+} from '../services/clients/gemini-web/history-cache.mjs'
+import {
+  GEMINI_WEB_HISTORY_SYNC_ALARM,
+  getGeminiWebHistoryAutoSyncIntervalHours,
+  isGeminiWebHistoryAutoSyncAllowed,
+  resolveGeminiWebHistorySyncAlarmAction,
+} from '../services/clients/gemini-web/history-sync-policy.mjs'
+import { GEMINI_WEB_RUNTIME_KEY, geminiWebService } from './gemini-web-service.mjs'
+import { createGeminiHistorySyncController } from './gemini-web-history-sync.mjs'
+import {
   handleApiBridgeProxyPort,
   refreshOpenApiServerBridgeTabs,
 } from './api-bridge-proxy-service.mjs'
@@ -89,6 +101,12 @@ async function executeApi(session, port, config) {
 const assistantTaskService = createAssistantTaskService({
   executeApi: executeApiFromRegistry,
   providerCtx,
+})
+
+const geminiHistorySyncController = createGeminiHistorySyncController({
+  geminiService: geminiWebService,
+  getConfig: getUserConfig,
+  browser: { alarms: Browser.alarms },
 })
 
 async function syncSidePanelActionBehavior() {
@@ -164,7 +182,10 @@ async function ensureChatgptWebConversationSyncAlarm({ replaceExisting = false }
     getChatgptWebConversationMeta().catch(() => ({})),
   ])
   const badgeApi = Browser.action || Browser.browserAction
-  applyActionBadge(badgeApi, setRateLimitedFlag(meta?.safetyLock?.reason === 'rate_limited'))
+  applyActionBadge(
+    badgeApi,
+    setRateLimitedFlag(meta?.safetyLock?.reason === 'rate_limited', 'chatgpt'),
+  )
   const existingAlarm =
     (await Browser.alarms.get?.(CHATGPT_WEB_HISTORY_SYNC_ALARM).catch(() => null)) || null
   const decision = resolveChatgptWebHistorySyncAlarmAction({
@@ -181,6 +202,44 @@ async function ensureChatgptWebConversationSyncAlarm({ replaceExisting = false }
   })
 }
 
+async function isGeminiAccountPaused() {
+  if (geminiWebService.isAccountPaused()) return true
+  try {
+    const stored = await Browser.storage.local.get(GEMINI_WEB_RUNTIME_KEY)
+    return Boolean(stored?.[GEMINI_WEB_RUNTIME_KEY]?.accountPause)
+  } catch {
+    return false
+  }
+}
+
+async function ensureGeminiWebConversationSyncAlarm({ replaceExisting = false } = {}) {
+  if (!Browser.alarms?.create || !Browser.alarms?.clear) return
+  const [config, meta, accountPaused] = await Promise.all([
+    getUserConfig().catch(() => defaultConfig),
+    getGeminiWebConversationMeta().catch(() => ({})),
+    isGeminiAccountPaused(),
+  ])
+  const badgeApi = Browser.action || Browser.browserAction
+  applyActionBadge(
+    badgeApi,
+    setRateLimitedFlag(meta?.safetyLock?.reason === 'rate_limited', 'gemini'),
+  )
+  const existingAlarm =
+    (await Browser.alarms.get?.(GEMINI_WEB_HISTORY_SYNC_ALARM).catch(() => null)) || null
+  const decision = resolveGeminiWebHistorySyncAlarmAction({
+    allowed: isGeminiWebHistoryAutoSyncAllowed(config, meta, { accountPaused }),
+    intervalHours: getGeminiWebHistoryAutoSyncIntervalHours(config, meta),
+    existingAlarm,
+    replaceExisting,
+  })
+  if (decision.action === 'keep') return
+  await Browser.alarms.clear(GEMINI_WEB_HISTORY_SYNC_ALARM)
+  if (decision.action !== 'create') return
+  await Browser.alarms.create(GEMINI_WEB_HISTORY_SYNC_ALARM, {
+    delayInMinutes: decision.delayInMinutes,
+  })
+}
+
 Browser.runtime.onInstalled.addListener((details) => {
   void engineRuntime()
     .initialize({ freshInstall: details?.reason === 'install' })
@@ -188,8 +247,10 @@ Browser.runtime.onInstalled.addListener((details) => {
   void assistantTaskService.reconcileOrphaned().catch(() => {})
   void syncSidePanelActionBehavior()
   void ensureChatgptWebConversationSyncAlarm()
+  void ensureGeminiWebConversationSyncAlarm()
   void ensureChatgptWebFirstRun()
   void reconcileChatgptWebHydrateStateWithFallback()
+  void geminiHistorySyncController.reconcileHydrateState().catch(() => {})
   void refreshOpenApiServerBridgeTabs({ forceReload: details?.reason !== 'install' })
 })
 
@@ -197,33 +258,66 @@ Browser.runtime.onStartup?.addListener(() => {
   void assistantTaskService.reconcileOrphaned().catch(() => {})
   void syncSidePanelActionBehavior()
   void ensureChatgptWebConversationSyncAlarm()
+  void ensureGeminiWebConversationSyncAlarm()
   void ensureChatgptWebFirstRun()
   void reconcileChatgptWebHydrateStateWithFallback()
+  void geminiHistorySyncController.reconcileHydrateState().catch(() => {})
   void refreshOpenApiServerBridgeTabs({ forceReload: false })
 })
 
 Browser.alarms?.onAlarm.addListener((alarm) => {
-  if (alarm?.name !== CHATGPT_WEB_HISTORY_SYNC_ALARM) return
-  void (async () => {
-    const config = await getUserConfig().catch(() => defaultConfig)
-    if (config.chatgptWebEnabled === false || config.chatgptWebHistorySyncEnabled !== true) {
-      await Browser.alarms.clear(CHATGPT_WEB_HISTORY_SYNC_ALARM)
-      return
-    }
-    if (
-      config.chatgptWebHistorySyncOnlyWhenIdle !== false &&
-      hasActiveChatgptWebSessionRequests()
-    ) {
-      await Browser.alarms.create(CHATGPT_WEB_HISTORY_SYNC_ALARM, { delayInMinutes: 30 })
-      return
-    }
-    await syncChatgptWebConversationCacheWithFallback({
-      mode: 'incremental',
-      automatic: true,
-      reason: 'scheduled',
-    }).catch(() => {})
-    await ensureChatgptWebConversationSyncAlarm({ replaceExisting: true })
-  })()
+  if (alarm?.name === CHATGPT_WEB_HISTORY_SYNC_ALARM) {
+    void (async () => {
+      const config = await getUserConfig().catch(() => defaultConfig)
+      if (config.chatgptWebEnabled === false || config.chatgptWebHistorySyncEnabled !== true) {
+        await Browser.alarms.clear(CHATGPT_WEB_HISTORY_SYNC_ALARM)
+        return
+      }
+      if (
+        config.chatgptWebHistorySyncOnlyWhenIdle !== false &&
+        hasActiveChatgptWebSessionRequests()
+      ) {
+        await Browser.alarms.create(CHATGPT_WEB_HISTORY_SYNC_ALARM, { delayInMinutes: 30 })
+        return
+      }
+      await syncChatgptWebConversationCacheWithFallback({
+        mode: 'incremental',
+        automatic: true,
+        reason: 'scheduled',
+      }).catch(() => {})
+      await ensureChatgptWebConversationSyncAlarm({ replaceExisting: true })
+    })()
+    return
+  }
+
+  if (alarm?.name === GEMINI_WEB_HISTORY_SYNC_ALARM) {
+    void (async () => {
+      const config = await getUserConfig().catch(() => defaultConfig)
+      if (config.geminiWebEnabled !== true || config.geminiWebHistorySyncEnabled !== true) {
+        await Browser.alarms.clear(GEMINI_WEB_HISTORY_SYNC_ALARM)
+        return
+      }
+      if (await isGeminiAccountPaused()) {
+        await Browser.alarms.clear(GEMINI_WEB_HISTORY_SYNC_ALARM)
+        return
+      }
+      if (
+        config.geminiWebHistorySyncOnlyWhenIdle !== false &&
+        geminiWebService.hasActiveRuns()
+      ) {
+        await Browser.alarms.create(GEMINI_WEB_HISTORY_SYNC_ALARM, { delayInMinutes: 30 })
+        return
+      }
+      await geminiHistorySyncController
+        .syncConversationList({
+          mode: 'incremental',
+          automatic: true,
+          reason: 'scheduled',
+        })
+        .catch(() => {})
+      await ensureGeminiWebConversationSyncAlarm({ replaceExisting: true })
+    })()
+  }
 })
 
 const storageChanges = Browser.storage?.onChanged || Browser.storage?.local?.onChanged
@@ -232,29 +326,62 @@ storageChanges?.addListener((changes) => {
   if ('clickIconAction' in changes) {
     void syncSidePanelActionBehavior()
   }
-  const schedulingKeys = [
+  const chatgptSchedulingKeys = [
     'chatgptWebEnabled',
     'chatgptWebHistorySyncEnabled',
     'chatgptWebHistoryAutoSyncMode',
     'chatgptWebHistorySyncIntervalHours',
   ]
-  const safetyLockChanged =
+  const chatgptSafetyLockChanged =
     'chatgptWebConversationMeta' in changes &&
     changes.chatgptWebConversationMeta?.oldValue?.safetyLock?.reason !==
       changes.chatgptWebConversationMeta?.newValue?.safetyLock?.reason
-  if (!schedulingKeys.some((key) => key in changes) && !safetyLockChanged) return
-  if (
-    changes.chatgptWebEnabled?.newValue === false ||
-    changes.chatgptWebHistorySyncEnabled?.newValue === false
-  ) {
-    void stopChatgptWebConversationCacheSyncWithFallback()
-    void Browser.alarms?.clear?.(CHATGPT_WEB_HISTORY_SYNC_ALARM)
-    return
+  if (chatgptSchedulingKeys.some((key) => key in changes) || chatgptSafetyLockChanged) {
+    if (
+      changes.chatgptWebEnabled?.newValue === false ||
+      changes.chatgptWebHistorySyncEnabled?.newValue === false
+    ) {
+      void stopChatgptWebConversationCacheSyncWithFallback()
+      void Browser.alarms?.clear?.(CHATGPT_WEB_HISTORY_SYNC_ALARM)
+    } else {
+      void ensureChatgptWebConversationSyncAlarm({ replaceExisting: true })
+    }
   }
-  void ensureChatgptWebConversationSyncAlarm({ replaceExisting: true })
+
+  const geminiSchedulingKeys = [
+    'geminiWebEnabled',
+    'geminiWebHistorySyncEnabled',
+    'geminiWebHistoryAutoSyncMode',
+    'geminiWebHistorySyncIntervalHours',
+  ]
+  const geminiSafetyLockChanged =
+    GEMINI_WEB_CONVERSATION_META_KEY in changes &&
+    changes[GEMINI_WEB_CONVERSATION_META_KEY]?.oldValue?.safetyLock?.reason !==
+      changes[GEMINI_WEB_CONVERSATION_META_KEY]?.newValue?.safetyLock?.reason
+  const geminiAccountPauseChanged =
+    GEMINI_WEB_RUNTIME_KEY in changes &&
+    Boolean(changes[GEMINI_WEB_RUNTIME_KEY]?.oldValue?.accountPause) !==
+      Boolean(changes[GEMINI_WEB_RUNTIME_KEY]?.newValue?.accountPause)
+  if (
+    geminiSchedulingKeys.some((key) => key in changes) ||
+    geminiSafetyLockChanged ||
+    geminiAccountPauseChanged
+  ) {
+    if (
+      changes.geminiWebEnabled?.newValue === false ||
+      changes.geminiWebHistorySyncEnabled?.newValue === false
+    ) {
+      void geminiHistorySyncController.stopConversationSync().catch(() => {})
+      void geminiHistorySyncController.stopConversationHydrate().catch(() => {})
+      void Browser.alarms?.clear?.(GEMINI_WEB_HISTORY_SYNC_ALARM)
+    } else {
+      void ensureGeminiWebConversationSyncAlarm({ replaceExisting: true })
+    }
+  }
 })
 
 void ensureChatgptWebConversationSyncAlarm()
+void ensureGeminiWebConversationSyncAlarm()
 void assistantTaskService.reconcileOrphaned().catch(() => {})
 void syncSidePanelActionBehavior()
 
@@ -262,7 +389,9 @@ void syncSidePanelActionBehavior()
 
 startNativePasteActivation()
 startNativeModelLockActivation()
-Browser.runtime.onMessage.addListener(createMessageRouter({ assistantTaskService }))
+Browser.runtime.onMessage.addListener(
+  createMessageRouter({ assistantTaskService, geminiHistorySyncController }),
+)
 
 // --- onConnect: proxy response + API bridge -------------------------------
 

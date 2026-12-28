@@ -105,17 +105,21 @@ function SettingsCenter() {
     }
   }, [])
 
-  // Keep browser Back/Forward synchronized.
+  // Keep browser Back/Forward and in-tab hash navigation synchronized.
   useEffect(() => {
-    const onPopState = () => {
+    const onLocationChange = () => {
       setActivePage(parseRouteFromLocation(window.location.search, window.location.hash))
       setExpandedTarget((prev) => ({
         id: parseSectionFromLocation(window.location.search, window.location.hash),
         nonce: prev.nonce + 1,
       }))
     }
-    window.addEventListener('popstate', onPopState)
-    return () => window.removeEventListener('popstate', onPopState)
+    window.addEventListener('popstate', onLocationChange)
+    window.addEventListener('hashchange', onLocationChange)
+    return () => {
+      window.removeEventListener('popstate', onLocationChange)
+      window.removeEventListener('hashchange', onLocationChange)
+    }
   }, [])
 
   // Scroll smoothly to target disclosure drawer after search jump.
@@ -491,6 +495,7 @@ function SettingsCenter() {
               <GeminiWebTab
                 config={config}
                 updateConfig={updateConfig}
+                onOpenData={() => navigate('data', { sectionId: 'gemini-history-library' })}
                 expandedSection={expandedSection}
                 openNonce={openNonce}
               />
