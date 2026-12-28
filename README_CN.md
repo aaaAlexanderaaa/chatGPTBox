@@ -220,6 +220,8 @@ ChatGPTBox 运行在浏览器中，也可配合本地网关和 MCP 进程使用�
 
 ### 尚未发布
 
+### v6.1.0
+
 - **恢复 Grok Web 为第三活跃网页引擎**：可在 `设置 → 引擎与 API → 网页引擎` 按需启用并展示动态 `Grok Web` 子页，配备独立 `grok-proxy.js`（`https://grok.com/*`）、仅限扩展页发起的只读账号/模型探测（`GrokWebProbe`），以及完整的本地网关与 MCP 路由（`/engines/grokweb/*`、`/grok/conversations*` 与 MCP `ask_engine`），补齐 v6 HTTP `413` JSON 体积拒绝与严格发送方信任校验；DeepSeek Harness、Firefox MV2、旧悬浮/搜索引擎卡片与 10 种非核心语言包继续保持退役状态。
 - **新增 Gemini Web 本地历史库、同步、多页正文补全与分卷导出**：在 `设置 → 数据、历史与诊断 → Gemini Web 历史库与同步` 按需启用，复用唯一的专用 `readTab` 与 `exclusiveRead` 串行锁（`MaZiqc` 置顶+普通列表同步，`hNvQHb` 按时间顺序水合至多 50 页/会话、按 `nativeTurnId` 去重并诚实标记 `complete`/`partial`），绝不与 Gemini 的 3 并发写槽位竞争；内置共享纯限速策略（`1–20` RPM 默认 `6`、空闲退让）、独立区分 HTTP 429 安全锁（需手动解锁）与非 429 `accountPause`、连续 5 次失败熔断、16 MiB 流式分卷 JSON 备份与非破坏性幂等合并导入（`chatgptbox.gemini-web-history` v1，零 `accountSalt`/`accountFingerprint`），以及内嵌 `GeminiHistoryBrowser`（搜索、筛选、预览、单会话刷新、复制/下载带 YAML frontmatter 的 Markdown 与 `chatgptbox.gemini-web-conversation` v1 JSON）。
 - **澄清工具栏弹窗环境健康灯语义**：将 ChatGPT Web 与 Gemini Web 的历史同步 HTTP 429 安全锁收口为琥珀色 `warn` 徽章（`ChatGPT 同步已暂停`、`Gemini 同步已暂停`、`历史同步已暂停`），点击直达 `数据、历史与诊断` 解锁并明确提示正常聊天仍可用；红色 `danger` 严格留给引擎级聊天阻断（`Gemini 已暂停`、`未选择引擎`），并为选中已关闭 Grok Web 的轨道新增 `Grok 网页未启用` 提示。

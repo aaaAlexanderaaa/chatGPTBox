@@ -1,7 +1,7 @@
 {
   "name": "ChatGPTBox",
   "description": "Personal Chromium browser AI assistant with Shadow DOM micro-layer, Side Panel, local redaction, and optional local API/MCP bridge",
-  "version": "6.0.0",
+  "version": "6.1.0",
   "manifest_version": 3,
   "icons": {
     "16": "logo.png",
