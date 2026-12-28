@@ -15,7 +15,7 @@ import {
 } from '../../../config/limits.mjs'
 
 const TEXT_INPUT_CLASS =
-  'w-56 h-9 px-3 text-sm bg-input border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary text-foreground'
+  'w-full sm:w-56 max-w-full h-9 px-3 text-sm bg-input border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary text-foreground'
 
 const NUMBER_INPUT_CLASS =
   'w-28 h-9 px-3 text-sm bg-input border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary text-right text-foreground'
@@ -66,6 +66,9 @@ export function HistorySyncSection({
     (Number(historyRequestStats.total) || 0) -
       (Number(historySyncMeta?.syncState?.requestCountAtStart) || 0),
   )
+  const isRateLimited = historySyncMeta?.safetyLock?.reason === 'rate_limited'
+  const syncStatus = historySyncMeta?.syncState?.status || 'idle'
+  const isSyncActive = syncStatus === 'running' || syncStatus === 'pause_requested'
 
   const runHistorySync = useCallback(
     async (resume = false) => {
@@ -210,6 +213,33 @@ export function HistorySyncSection({
         </div>
       )}
 
+      {isRateLimited && (
+        <div
+          role="alert"
+          data-chatgpt-history-rate-limited="true"
+          className="rounded-lg border border-amber-500/60 bg-amber-500/10 p-3 text-xs space-y-2 text-amber-800 dark:text-amber-200"
+        >
+          <div className="font-medium">
+            {t(
+              'Automatic history requests were stopped after HTTP 429. They will remain disabled until you unlock them manually.',
+            )}
+          </div>
+          {historySyncMeta?.lastSyncError && (
+            <div className="text-destructive">{t(historySyncMeta.lastSyncError)}</div>
+          )}
+          {historySyncError && <div className="text-destructive">{t(historySyncError)}</div>}
+          <div className="flex flex-wrap gap-2 pt-1">
+            <button
+              type="button"
+              className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground"
+              onClick={unlockHistorySync}
+            >
+              {t('Unlock after reviewing settings')}
+            </button>
+          </div>
+        </div>
+      )}
+
       {config.chatgptWebHistorySyncEnabled === true && (
         <>
           <SettingRow
@@ -314,22 +344,9 @@ export function HistorySyncSection({
             />
           </SettingRow>
 
-          <div
-            className={`rounded-lg border p-3 text-xs space-y-2 ${
-              historySyncMeta?.safetyLock?.reason === 'rate_limited'
-                ? 'border-red-500/50 bg-red-500/10 text-red-700 dark:text-red-300'
-                : 'border-border bg-secondary/30 text-muted-foreground'
-            }`}
-          >
-            {historySyncMeta?.safetyLock?.reason === 'rate_limited' && (
-              <div className="font-medium">
-                {t(
-                  'Automatic history requests were stopped after HTTP 429. They will remain disabled until you unlock them manually.',
-                )}
-              </div>
-            )}
+          <div className="rounded-lg border border-border bg-secondary/30 p-3 text-xs space-y-2 text-muted-foreground">
             <div>
-              {t('Status')}: {t(historySyncMeta?.syncState?.status || 'idle')}
+              {t('Status')}: {t(syncStatus)}
             </div>
             <div>
               {t('Progress')}: {historySyncMeta?.syncState?.itemsFetched || 0}{' '}
@@ -349,51 +366,48 @@ export function HistorySyncSection({
               {historyRequestsLastMinute} / {chatgptWebHistorySyncRpmValue}; {t('last 24 hours')}:{' '}
               {historyRequestsLastDay}
             </div>
-            {historySyncMeta?.lastSyncError && <div>{historySyncMeta.lastSyncError}</div>}
-            {historySyncError && <div>{historySyncError}</div>}
-            <div className="flex flex-wrap gap-2 pt-1">
-              {historySyncMeta?.safetyLock?.reason === 'rate_limited' ? (
+            {!isRateLimited && historySyncMeta?.lastSyncError && (
+              <div role="alert" className="text-destructive">
+                {t(historySyncMeta.lastSyncError)}
+              </div>
+            )}
+            {!isRateLimited && historySyncError && (
+              <div role="alert" className="text-destructive">
+                {t(historySyncError)}
+              </div>
+            )}
+            {!isRateLimited && (
+              <div className="flex flex-wrap gap-2 pt-1">
                 <button
                   type="button"
-                  className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground"
-                  onClick={unlockHistorySync}
+                  disabled={historySyncBusy || isSyncActive}
+                  className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground disabled:opacity-50"
+                  onClick={() => runHistorySync(false)}
                 >
-                  {t('Unlock after reviewing settings')}
+                  {t('Start full list sync')}
                 </button>
-              ) : (
-                <>
+                {['paused', 'failed'].includes(syncStatus) && (
                   <button
                     type="button"
-                    disabled={historySyncBusy || historySyncMeta?.syncState?.status === 'running'}
-                    className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground disabled:opacity-50"
-                    onClick={() => runHistorySync(false)}
+                    disabled={historySyncBusy || isSyncActive}
+                    className="px-3 py-1.5 rounded-md border border-border disabled:opacity-50"
+                    onClick={() => runHistorySync(true)}
                   >
-                    {t('Start full list sync')}
+                    {t('Resume')}
                   </button>
-                  {['paused', 'failed', 'pause_requested'].includes(
-                    historySyncMeta?.syncState?.status,
-                  ) && (
-                    <button
-                      type="button"
-                      disabled={historySyncBusy}
-                      className="px-3 py-1.5 rounded-md border border-border disabled:opacity-50"
-                      onClick={() => runHistorySync(true)}
-                    >
-                      {t('Resume')}
-                    </button>
-                  )}
-                  {historySyncMeta?.syncState?.status === 'running' && (
-                    <button
-                      type="button"
-                      className="px-3 py-1.5 rounded-md border border-border"
-                      onClick={stopHistorySync}
-                    >
-                      {t('Stop')}
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
+                )}
+                {isSyncActive && (
+                  <button
+                    type="button"
+                    disabled={syncStatus === 'pause_requested'}
+                    className="px-3 py-1.5 rounded-md border border-border disabled:opacity-50"
+                    onClick={stopHistorySync}
+                  >
+                    {syncStatus === 'pause_requested' ? t('pause_requested') : t('Stop')}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </>
       )}

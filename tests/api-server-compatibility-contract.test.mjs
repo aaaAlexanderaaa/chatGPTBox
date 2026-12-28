@@ -22,7 +22,9 @@ import {
   createGatewayCompletionHandlers,
 } from '../scripts/lib/gateway-completions.mjs'
 import { createGatewayChatgptHandlers } from '../scripts/lib/gateway-chatgpt-routes.mjs'
+import { createGatewayGrokHandlers } from '../scripts/lib/gateway-grok-routes.mjs'
 import { createGatewayWriteOperations } from '../scripts/lib/gateway-write-operations.mjs'
+import { PayloadTooLargeError } from '../scripts/lib/gateway-http-utils.mjs'
 
 const draftsWriteClientSource = fs.readFileSync(
   new URL('../docs/drafts/scripts/action-3-send-waiting-reply.js', import.meta.url),
@@ -258,6 +260,262 @@ describe('API gateway compatibility contract', () => {
       ),
     ).rejects.toMatchObject({ code: 'RESULT_UNCERTAIN', runId: 'known-run' })
     expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not mark Grok pre-POST failures as ambiguous_dispatch and requires previousResponseID before ledger begin', async () => {
+    const ledger = {
+      records: new Map(),
+      begin: vi.fn(() => ({ kind: 'new', record: { operationId: 'grok-op' } })),
+      abort: vi.fn(),
+      ambiguous: vi.fn(),
+      complete: vi.fn(),
+    }
+    const writeOps = createGatewayWriteOperations({
+      operationLedger: ledger,
+      log() {},
+      logError() {},
+    })
+    const grok = createGatewayGrokHandlers({
+      bridge: {
+        isBridgeConnected: () => true,
+        sendControlRequestToBridge: async () => ({
+          dispatched: false,
+          error: 'Please login at https://grok.com first',
+        }),
+        bridgeRuntimeConfig: { requestTimeoutMs: 60_000 },
+      },
+      writeOps,
+      operationLedger: ledger,
+      readBodyObject: async (req) => req.body,
+    })
+
+    const missingPrevRes = makeRes()
+    await grok.handleGrokConversationMessage(
+      { headers: {}, body: { query: 'follow up' } },
+      missingPrevRes,
+      'conv-1',
+    )
+    expect(missingPrevRes.writeHead).toHaveBeenCalledWith(400, expect.anything())
+    expect(ledger.begin).not.toHaveBeenCalled()
+
+    const prePostRes = makeRes()
+    await grok.handleGrokConversationCreate({ headers: {}, body: { query: 'hi' } }, prePostRes)
+    expect(ledger.abort).toHaveBeenCalledTimes(1)
+    expect(ledger.ambiguous).not.toHaveBeenCalled()
+    expect(prePostRes.writeHead.mock.calls[0][0]).not.toBe(409)
+  })
+
+  it('returns HTTP 413 with Connection: close and dispatched:false on oversized Grok route bodies', async () => {
+    const ledger = {
+      records: new Map(),
+      begin: vi.fn(),
+      abort: vi.fn(),
+      ambiguous: vi.fn(),
+      complete: vi.fn(),
+    }
+    const writeOps = createGatewayWriteOperations({
+      operationLedger: ledger,
+      log() {},
+      logError() {},
+    })
+    const grok = createGatewayGrokHandlers({
+      bridge: {
+        isBridgeConnected: () => true,
+        sendControlRequestToBridge: vi.fn(),
+        bridgeRuntimeConfig: { requestTimeoutMs: 60_000 },
+      },
+      writeOps,
+      operationLedger: ledger,
+      readBodyObject: async () => {
+        throw new PayloadTooLargeError()
+      },
+    })
+
+    const createRes = makeRes()
+    await grok.handleGrokConversationCreate({ headers: {} }, createRes)
+    expect(createRes.writeHead).toHaveBeenCalledWith(
+      413,
+      expect.objectContaining({ Connection: 'close' }),
+    )
+    expect(JSON.parse(createRes.end.mock.calls[0][0])).toMatchObject({
+      error: { dispatched: false, type: 'invalid_request_error' },
+    })
+
+    const msgRes = makeRes()
+    await grok.handleGrokConversationMessage({ headers: {} }, msgRes, 'conv-1')
+    expect(msgRes.writeHead).toHaveBeenCalledWith(
+      413,
+      expect.objectContaining({ Connection: 'close' }),
+    )
+    expect(JSON.parse(msgRes.end.mock.calls[0][0])).toMatchObject({
+      error: { dispatched: false, type: 'invalid_request_error' },
+    })
+    expect(ledger.begin).not.toHaveBeenCalled()
+  })
+
+  it('maps post-dispatch Grok 429 to HTTP 429 instead of ambiguous_dispatch', async () => {
+    const ledger = {
+      records: new Map(),
+      begin: vi.fn(() => ({ kind: 'new', record: { operationId: 'grok-429-op' } })),
+      abort: vi.fn(),
+      ambiguous: vi.fn(),
+      complete: vi.fn(),
+    }
+    const writeOps = createGatewayWriteOperations({
+      operationLedger: ledger,
+      log() {},
+      logError() {},
+    })
+    const grok = createGatewayGrokHandlers({
+      bridge: {
+        isBridgeConnected: () => true,
+        sendControlRequestToBridge: async () => {
+          throw new Error('Grok Web request failed (429): Too Many Requests')
+        },
+        bridgeRuntimeConfig: { requestTimeoutMs: 60_000 },
+      },
+      writeOps,
+      operationLedger: ledger,
+      readBodyObject: async (req) => req.body,
+    })
+
+    const res = makeRes()
+    await grok.handleGrokConversationCreate({ headers: {}, body: { query: 'hi' } }, res)
+    expect(res.writeHead).toHaveBeenCalledWith(429, expect.anything())
+    expect(ledger.ambiguous).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(res.end.mock.calls[0][0])).toMatchObject({
+      error: { retryable: false, operation_id: 'grok-429-op' },
+    })
+  })
+
+  it('aborts the ledger cleanly on pre-dispatch EngineErrors (dispatched:false / not_attempted) instead of recording ambiguous_dispatch', async () => {
+    const cases = [
+      { code: 'ENGINE_DISABLED', expectedStatus: 403, message: 'Grok Web is disabled.' },
+      {
+        code: 'EXTERNAL_ACCESS_DISABLED',
+        expectedStatus: 403,
+        message: 'External access to Grok Web is disabled.',
+      },
+      { code: 'PARAMETER_UNSUPPORTED', expectedStatus: 400, message: 'Invalid Grok model.' },
+      { code: 'ENGINE_BUSY', expectedStatus: 409, message: 'Grok Web is busy.' },
+      { code: 'BINDING_CHANGED', expectedStatus: 409, message: 'Head changed.' },
+      { code: 'ENGINE_NOT_READY', expectedStatus: 409, message: 'Engine not ready.' },
+      { code: 'BRIDGE_UNAVAILABLE', expectedStatus: 503, message: 'Bridge unavailable.' },
+    ]
+
+    for (const testCase of cases) {
+      const ledger = {
+        records: new Map(),
+        begin: vi.fn(() => ({ kind: 'new', record: { operationId: `op-${testCase.code}` } })),
+        abort: vi.fn(),
+        ambiguous: vi.fn(),
+        complete: vi.fn(),
+      }
+      const writeOps = createGatewayWriteOperations({
+        operationLedger: ledger,
+        log() {},
+        logError() {},
+      })
+      const grok = createGatewayGrokHandlers({
+        bridge: {
+          isBridgeConnected: () => true,
+          sendControlRequestToBridge: async () => {
+            throw Object.assign(new Error(testCase.message), {
+              code: testCase.code,
+              submission: 'not_attempted',
+              dispatched: false,
+            })
+          },
+          bridgeRuntimeConfig: { requestTimeoutMs: 60_000 },
+        },
+        writeOps,
+        operationLedger: ledger,
+        readBodyObject: async (req) => req.body,
+      })
+
+      const res = makeRes()
+      await grok.handleGrokConversationCreate({ headers: {}, body: { query: 'hi' } }, res)
+      expect(res.writeHead, testCase.code).toHaveBeenCalledWith(
+        testCase.expectedStatus,
+        expect.anything(),
+      )
+      expect(ledger.abort, testCase.code).toHaveBeenCalledTimes(1)
+      expect(ledger.ambiguous, testCase.code).not.toHaveBeenCalled()
+      const payload = JSON.parse(res.end.mock.calls[0][0])
+      expect(payload.error.code).toBe(testCase.code)
+      expect(payload.error.code).not.toBe('ambiguous_dispatch')
+      expect(payload.error.dispatched).toBe(false)
+    }
+
+    // submission: 'not_attempted' without explicit dispatched: false also aborts cleanly
+    const subLedger = {
+      records: new Map(),
+      begin: vi.fn(() => ({ kind: 'new', record: { operationId: 'op-sub' } })),
+      abort: vi.fn(),
+      ambiguous: vi.fn(),
+      complete: vi.fn(),
+    }
+    const subWriteOps = createGatewayWriteOperations({
+      operationLedger: subLedger,
+      log() {},
+      logError() {},
+    })
+    const subGrok = createGatewayGrokHandlers({
+      bridge: {
+        isBridgeConnected: () => true,
+        sendControlRequestToBridge: async () => {
+          throw Object.assign(new Error('Rejected before send'), {
+            code: 'ENGINE_DISABLED',
+            submission: 'not_attempted',
+          })
+        },
+        bridgeRuntimeConfig: { requestTimeoutMs: 60_000 },
+      },
+      writeOps: subWriteOps,
+      operationLedger: subLedger,
+      readBodyObject: async (req) => req.body,
+    })
+    const subRes = makeRes()
+    await subGrok.handleGrokConversationMessage(
+      { headers: {}, body: { query: 'hi', previousResponseID: 'r1' } },
+      subRes,
+      'c1',
+    )
+    expect(subRes.writeHead).toHaveBeenCalledWith(403, expect.anything())
+    expect(subLedger.abort).toHaveBeenCalledTimes(1)
+    expect(subLedger.ambiguous).not.toHaveBeenCalled()
+
+    // Post-dispatch unknown errors STILL mark the operation ambiguous (409 ambiguous_dispatch)
+    const ambLedger = {
+      records: new Map(),
+      begin: vi.fn(() => ({ kind: 'new', record: { operationId: 'op-amb' } })),
+      abort: vi.fn(),
+      ambiguous: vi.fn(),
+      complete: vi.fn(),
+    }
+    const ambWriteOps = createGatewayWriteOperations({
+      operationLedger: ambLedger,
+      log() {},
+      logError() {},
+    })
+    const ambGrok = createGatewayGrokHandlers({
+      bridge: {
+        isBridgeConnected: () => true,
+        sendControlRequestToBridge: async () => {
+          throw new Error('Grok proxy tab disconnected before response completed')
+        },
+        bridgeRuntimeConfig: { requestTimeoutMs: 60_000 },
+      },
+      writeOps: ambWriteOps,
+      operationLedger: ambLedger,
+      readBodyObject: async (req) => req.body,
+    })
+    const ambRes = makeRes()
+    await ambGrok.handleGrokConversationCreate({ headers: {}, body: { query: 'hi' } }, ambRes)
+    expect(ambRes.writeHead).toHaveBeenCalledWith(409, expect.anything())
+    expect(ambLedger.ambiguous).toHaveBeenCalledTimes(1)
+    expect(ambLedger.abort).not.toHaveBeenCalled()
+    expect(JSON.parse(ambRes.end.mock.calls[0][0]).error.code).toBe('ambiguous_dispatch')
   })
 
   it('obtains /v1/models from registered, enabled engine catalogs without restoring stale slugs', async () => {

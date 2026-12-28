@@ -7,7 +7,9 @@ import DeleteButton from '../DeleteButton'
 import {
   isUsingChatgptWebEngine,
   isUsingGeminiWebEngine,
+  isUsingGrokWebEngine,
 } from '../../config/engine-selection.mjs'
+import { grokWebConversationUrl } from '../../config/grok-web.mjs'
 import { geminiWebConversationUrl } from '../../config/gemini-web.mjs'
 import { RuntimeMessage } from '../../protocol/messages.mjs'
 import { ModelPicker } from './ModelPicker.jsx'
@@ -109,6 +111,22 @@ export function CardHeader({
               title={t('Continue on official website')}
               aria-label={t('Continue on official website')}
               href={'https://chatgpt.com/c/' + session.conversationId}
+              target="_blank"
+              rel="nofollow noopener noreferrer"
+              className="gpt-util-icon"
+              style="color: inherit;"
+            >
+              <ExternalLink size={16} />
+            </a>
+          )}
+        {!config.disableWebModeHistory &&
+          session &&
+          session.conversationId &&
+          isUsingGrokWebEngine(session) && (
+            <a
+              title={t('Continue on official website')}
+              aria-label={t('Continue on official website')}
+              href={grokWebConversationUrl(session.conversationId)}
               target="_blank"
               rel="nofollow noopener noreferrer"
               className="gpt-util-icon"

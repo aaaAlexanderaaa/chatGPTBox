@@ -141,7 +141,7 @@
   margin: 10px 0;
   overflow-wrap: anywhere;
 }
-@media (max-width: 640px) {
+@media (max-width: 900px) {
   .history-browser-grid {
     grid-template-columns: minmax(0, 1fr);
   }

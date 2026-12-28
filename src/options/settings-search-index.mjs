@@ -28,6 +28,14 @@ export const ENGINE_PAGES = [
     enabled: (config) => config.geminiWebEnabled === true,
     enableHint: 'Gemini Web is currently off.',
   },
+  {
+    id: 'grokweb',
+    label: 'Grok Web',
+    description: 'Signed-in grok.com account probe and enabled models',
+    configKey: 'grokWebEnabled',
+    enabled: (config) => config.grokWebEnabled === true,
+    enableHint: 'Grok Web is currently off.',
+  },
 ]
 
 export const SETTINGS_NAV_GROUPS = [
@@ -100,7 +108,8 @@ export const SETTINGS_NAV_GROUPS = [
         id: 'data',
         label: 'Data, History & Diagnostics',
         icon: Database,
-        description: 'Config backup, local chat export, ChatGPT history sync, debug logs, and reset',
+        description:
+          'Config backup, local chat export, ChatGPT & Gemini history sync, debug logs, and reset',
       },
     ],
   },
@@ -182,6 +191,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   { id: 'chatgpt-polling', page: 'chatgptweb', sectionId: 'chatgpt-polling', label: 'ChatGPT Web Polling & Custom Endpoint', keywords: 'poll interval timeout custom url path', configKey: 'chatgptWebConversationPollTimeoutSeconds' },
   { id: 'gemini-thinking', page: 'geminiweb', label: 'Gemini Web Default Thinking Level', keywords: 'gemini thinking low medium high', configKey: 'geminiWebThinkingLevel' },
   { id: 'gemini-tabs', page: 'geminiweb', sectionId: 'gemini-maintenance', label: 'Gemini Interrupted Requests & Tabs', keywords: 'gemini hold slots close idle tabs' },
+  { id: 'grok-probe', page: 'grokweb', label: 'Grok Web Account & Models', keywords: 'grok refresh probe tier catalog', configKey: 'grokWebEnabledModels' },
 
   // Privacy & Redaction
   { id: 'paste-check', page: 'privacy', label: 'Local paste redaction', keywords: 'privacy redaction clipboard chatgpt projects', configKey: 'chatgptNativePasteEnabled' },
@@ -213,6 +223,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   { id: 'personal-exit-endpoints', page: 'data', sectionId: 'personal-exit-endpoints', label: 'Personal Exit Endpoints', keywords: 'personal exit endpoints webhook outbound reading card drafts source inbox url', configKey: 'outboundWebhookUrl' },
   { id: 'local-sessions', page: 'data', label: 'Local Conversations Backup', keywords: 'independent panel local chats export import' },
   { id: 'history-library', page: 'data', sectionId: 'chatgpt-history-library', label: 'ChatGPT Web History Library & Sync', keywords: 'history sync hydrate backup ndjson', configKey: 'chatgptWebHistorySyncEnabled' },
+  { id: 'gemini-history-library', page: 'data', sectionId: 'gemini-history-library', label: 'Gemini Web History Library & Sync', keywords: 'gemini history sync hydrate backup export markdown json', configKey: 'geminiWebHistorySyncEnabled' },
   { id: 'diagnostics', page: 'data', sectionId: 'developer-diagnostics', label: 'Developer Diagnostics & Protocol Checks', keywords: 'debug logs protocol probe fingerprints', configKey: 'debugChatgptWebRequests' },
   { id: 'reset-settings', page: 'data', label: 'Reset Settings to Defaults', keywords: 'reset factory defaults restore' },
 ]

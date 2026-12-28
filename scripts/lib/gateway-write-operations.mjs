@@ -4,6 +4,12 @@ import {
   isLegacyChatgptNotDispatchedOperation,
   makeChatgptNotDispatchedError,
 } from './chatgpt-write-operations.mjs'
+import {
+  grokPrePostRetryable,
+  grokPrePostStatus,
+  isGrokWebPrePostControlError,
+  isGrokWebRateLimitError,
+} from '../../src/services/clients/grok-web/pre-post-errors.mjs'
 import { makeStreamChunk, sendJson } from './gateway-http-utils.mjs'
 
 export function getIdempotencyKey(req, body = {}) {
@@ -86,6 +92,91 @@ export function createGatewayWriteOperations({ operationLedger, log, logError })
     } catch (ledgerError) {
       logError(ledgerError.message)
     }
+  }
+
+  function grokNotDispatchedStatus(result) {
+    const message = result?.error || ''
+    const code = String(result?.code || '').trim()
+    if (grokPrePostStatus(message) === 401) return 401
+    if (grokPrePostStatus(message) === 429) return 429
+    const codeStatus = {
+      ENGINE_DISABLED: 403,
+      EXTERNAL_ACCESS_DISABLED: 403,
+      OPERATION_NOT_EXPOSED: 403,
+      ENGINE_NOT_FOUND: 404,
+      INPUT_UNSUPPORTED: 400,
+      PARAMETER_UNSUPPORTED: 400,
+      INVALID_REQUEST: 400,
+      MODEL_UNAVAILABLE: 422,
+      OPERATION_NOT_IMPLEMENTED: 422,
+      ENGINE_NOT_READY: 409,
+      ENGINE_BUSY: 409,
+      CONTEXT_UNAVAILABLE: 409,
+      BINDING_CHANGED: 409,
+      RUN_CONFLICT: 409,
+      STORAGE_UNAVAILABLE: 503,
+      BRIDGE_UNAVAILABLE: 503,
+    }[code]
+    if (codeStatus) return codeStatus
+    if (Number.isInteger(result?.status) && result.status >= 400 && result.status < 600) {
+      return result.status
+    }
+    return grokPrePostStatus(message)
+  }
+
+  function respondGrokNotDispatched(res, operation, result) {
+    operationLedger.abort(operation)
+    const message = result?.error || 'Grok Web write was not dispatched'
+    const status = grokNotDispatchedStatus(result)
+    const code = result?.code ? String(result.code) : undefined
+    res.writeHead(status, { 'Content-Type': 'application/json', 'x-should-retry': 'false' })
+    res.end(
+      JSON.stringify({
+        error: {
+          message,
+          ...(code ? { code } : {}),
+          type: status >= 500 ? 'server_error' : 'invalid_request_error',
+          dispatched: false,
+          retryable: grokPrePostRetryable(message),
+        },
+      }),
+    )
+  }
+
+  function respondGrokWriteFailure(res, operation, error) {
+    if (
+      isGrokWebPrePostControlError(error) ||
+      error?.dispatched === false ||
+      error?.submission === 'not_attempted'
+    ) {
+      respondGrokNotDispatched(res, operation, {
+        error: error?.message || String(error || ''),
+        code: error?.code,
+        status: error?.status,
+      })
+      return
+    }
+    if (isGrokWebRateLimitError(error)) {
+      // POST already left the browser; do not replay. Surface 429 so clients
+      // back off instead of treating this as an ambiguous 409.
+      markOperationAmbiguous(operation, error)
+      const message = error?.message || String(error || '')
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(
+        JSON.stringify({
+          error: {
+            message,
+            type: 'invalid_request_error',
+            retryable: false,
+            operation_id: operation?.operationId || null,
+          },
+        }),
+      )
+      return
+    }
+    markOperationAmbiguous(operation, error)
+    res.writeHead(409, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify(makeAmbiguousDispatchError(operation, error.message, 'Grok Web')))
   }
 
   function finishCompletionFailure(record, error) {
@@ -200,6 +291,8 @@ export function createGatewayWriteOperations({ operationLedger, log, logError })
   return {
     beginWriteOperation,
     makeAmbiguousDispatchError,
+    respondGrokNotDispatched,
+    respondGrokWriteFailure,
     markOperationAmbiguous,
     finishCompletionFailure,
     respondForExistingOperation,

@@ -62,7 +62,7 @@ vi.mock('../src/services/clients/chatgpt-web/client.mjs', () => ({
   generateAnswersWithChatgptWebApi: vi.fn(),
 }))
 
-const { syncChatgptWebConversationCache } = await import(
+const { syncChatgptWebConversationCache, unlockChatgptWebConversationSync } = await import(
   '../src/services/clients/chatgpt-web/conversation-api.mjs'
 )
 const { getUserConfig } = await import('../src/config/storage.mjs')
@@ -191,12 +191,34 @@ describe('ChatGPT history sync engine', () => {
     expect(meta.syncState.status).toBe('rate_limited')
     expect(meta.requestStats.rateLimited).toBe(1)
     expect(clearAlarm).toHaveBeenCalled()
-    expect(setBadgeText).toHaveBeenCalledWith({ text: '429' })
+    expect(setBadgeText).not.toHaveBeenCalled()
 
     await expect(
       syncChatgptWebConversationCache({ mode: 'incremental', automatic: true }),
     ).rejects.toMatchObject({ code: 'CHATGPT_HISTORY_RATE_LIMITED' })
     expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('unlocks a 429 safety lock even when chatgptWebHistorySyncEnabled is false without directly mutating the action badge', async () => {
+    fetch.mockResolvedValueOnce(jsonResponse(429, { message: 'rate limited' }))
+    const locked = expect(
+      syncChatgptWebConversationCache({ mode: 'full', reason: 'manual_full_sync' }),
+    ).rejects.toThrow('rate limited')
+    await vi.runAllTimersAsync()
+    await locked
+
+    getUserConfig.mockResolvedValue({
+      accessToken: 'test-token',
+      chatgptWebHistorySyncEnabled: false,
+      chatgptWebHistorySyncRpm: 30,
+      customChatGptWebApiUrl: 'https://chatgpt.com',
+    })
+    setBadgeText.mockClear()
+
+    const unlocked = await unlockChatgptWebConversationSync()
+    expect(unlocked.safetyLock).toBeNull()
+    expect(unlocked.syncState.status).toBe('paused')
+    expect(setBadgeText).not.toHaveBeenCalled()
   })
 
   it('sends the observed ChatGPT account id on history list requests', async () => {

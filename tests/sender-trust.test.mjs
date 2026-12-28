@@ -6,6 +6,7 @@ import {
   requireExtensionPageSender,
 } from '../src/background/sender-trust.mjs'
 import { createMessageRouter } from '../src/background/message-router.mjs'
+import { defaultConfig } from '../src/config/storage.mjs'
 import { RuntimeMessage } from '../src/protocol/messages.mjs'
 
 afterEach(() => {
@@ -311,5 +312,198 @@ describe('sender trust boundary', () => {
       if (prevChrome === undefined) delete globalThis.chrome
       else globalThis.chrome = prevChrome
     }
+  })
+
+  it('requires an extension page for GrokWebProbe', () => {
+    const router = createMessageRouter()
+    const contentSender = {
+      id: Browser.runtime.id,
+      url: 'https://grok.com/',
+      tab: { id: 18, url: 'https://grok.com/' },
+    }
+    expect(() => router({ type: RuntimeMessage.GrokWebProbe }, contentSender)).toThrow(
+      /extension page/i,
+    )
+  })
+
+  it('rejects webpage content scripts for all 6 GrokWeb legacy controls, privileged ChatGPT/Gemini legacy controls, and EngineRequest while allowing extension pages and page-card DeleteConversation', async () => {
+    const router = createMessageRouter()
+    const contentSender = {
+      id: Browser.runtime.id,
+      url: 'https://untrusted.example/article',
+      tab: { id: 33, url: 'https://untrusted.example/article' },
+      frameId: 0,
+    }
+    const extSender = {
+      id: Browser.runtime.id,
+      url: Browser.runtime.getURL('options.html'),
+    }
+
+    const grokControls = [
+      RuntimeMessage.GrokWebCreateConversation,
+      RuntimeMessage.GrokWebSendConversationMessage,
+      RuntimeMessage.GrokWebListConversations,
+      RuntimeMessage.GrokWebGetConversation,
+      RuntimeMessage.GrokWebRefreshConversation,
+      RuntimeMessage.GrokWebListModels,
+    ]
+    const otherPrivilegedLegacyControls = [
+      RuntimeMessage.ChatgptWebCreateConversation,
+      RuntimeMessage.ChatgptWebSendConversationMessage,
+      RuntimeMessage.ChatgptWebListConversations,
+      RuntimeMessage.ChatgptWebGetConversation,
+      RuntimeMessage.ChatgptWebRefreshConversation,
+      RuntimeMessage.ChatgptWebGetTurnStatus,
+      RuntimeMessage.ChatgptWebListModels,
+      RuntimeMessage.ChatgptWebListProjects,
+      RuntimeMessage.ChatgptWebUploadImages,
+      RuntimeMessage.ChatgptWebSyncConversations,
+      RuntimeMessage.GeminiWebListModels,
+    ]
+
+    for (const type of [...grokControls, ...otherPrivilegedLegacyControls]) {
+      expect(
+        () => router({ type, data: {} }, contentSender),
+        `${type} must reject content scripts`,
+      ).toThrow(/extension page/i)
+    }
+
+    for (const method of [
+      'engines.list',
+      'engines.models',
+      'engines.invoke',
+      'conversations.list',
+      'conversations.read',
+      'exposure.set',
+    ]) {
+      expect(
+        () => router({ type: RuntimeMessage.EngineRequest, data: { method, payload: {} } }, contentSender),
+        `EngineRequest(${method}) must reject content scripts`,
+      ).toThrow(/extension page/i)
+    }
+
+    // Set up an in-memory storage mock so real engineRuntime can execute for trusted callers
+    const storageData = {
+      ...structuredClone(defaultConfig),
+      grokWebEnabled: true,
+      grokWebSignedIn: true,
+      grokWebAccountModels: ['grok-chat-fast'],
+    }
+    vi.spyOn(Browser.storage.local, 'get').mockImplementation(async (query) => {
+      if (typeof query === 'string') return { [query]: storageData[query] }
+      if (Array.isArray(query)) {
+        return Object.fromEntries(query.filter((k) => k in storageData).map((k) => [k, storageData[k]]))
+      }
+      if (query && typeof query === 'object') {
+        return {
+          ...query,
+          ...Object.fromEntries(
+            Object.keys(query)
+              .filter((k) => k in storageData)
+              .map((k) => [k, storageData[k]]),
+          ),
+        }
+      }
+      return { ...storageData }
+    })
+    vi.spyOn(Browser.storage.local, 'set').mockImplementation(async (patch) => {
+      Object.assign(storageData, structuredClone(patch))
+    })
+
+    // Extension pages succeed on EngineRequest
+    const listReply = await router(
+      { type: RuntimeMessage.EngineRequest, data: { method: 'engines.list', payload: {} } },
+      extSender,
+    )
+    expect(listReply.ok).toBe(true)
+    expect(Array.isArray(listReply.value)).toBe(true)
+
+    // Extension pages pass the router trust check on GrokWeb legacy controls
+    await expect(
+      router({ type: RuntimeMessage.GrokWebListModels, data: {} }, extSender),
+    ).resolves.toEqual(['grok-chat-fast'])
+
+    // Legitimate page-card DeleteConversation from a content script still passes sender trust
+    // (fails downstream on missing conversationId rather than extension-page rejection).
+    await expect(
+      router({ type: RuntimeMessage.DeleteConversation, data: {} }, contentSender),
+    ).rejects.toMatchObject({ code: 'INVALID_REQUEST' })
+  })
+
+  it('restricts every Gemini history sync, hydrate, and export message to extension pages and translates hydrate order', async () => {
+    const controller = {
+      syncConversationList: vi.fn(async () => ({ ok: true })),
+      stopConversationSync: vi.fn(async () => ({ ok: true })),
+      unlockConversationSync: vi.fn(async () => ({ ok: true })),
+      hydrateConversations: vi.fn(async () => ({ ok: true })),
+      stopConversationHydrate: vi.fn(async () => ({ ok: true })),
+      retryHydrateFailure: vi.fn(async () => ({ ok: true })),
+      clearHydrateFailures: vi.fn(async () => ({ ok: true })),
+      resetHydrateCircuit: vi.fn(async () => ({ ok: true })),
+      reconcileHydrateState: vi.fn(async () => ({ ok: true })),
+      readConversationForExport: vi.fn(async () => ({ conversationId: 'c_test1234', messages: [] })),
+    }
+    const router = createMessageRouter({ geminiHistorySyncController: controller })
+    const contentSender = {
+      id: Browser.runtime.id,
+      url: 'https://gemini.google.com/app',
+      tab: { id: 22, url: 'https://gemini.google.com/app' },
+    }
+    const extSender = {
+      id: Browser.runtime.id,
+      url: Browser.runtime.getURL('options.html'),
+    }
+
+    const geminiHistoryMessages = [
+      RuntimeMessage.GeminiWebSyncConversations,
+      RuntimeMessage.GeminiWebStopConversationSync,
+      RuntimeMessage.GeminiWebUnlockConversationSync,
+      RuntimeMessage.GeminiWebHydrateConversations,
+      RuntimeMessage.GeminiWebStopConversationHydrate,
+      RuntimeMessage.GeminiWebRetryHydrateFailure,
+      RuntimeMessage.GeminiWebClearHydrateFailures,
+      RuntimeMessage.GeminiWebResetHydrateCircuit,
+      RuntimeMessage.GeminiWebReconcileHydrate,
+      RuntimeMessage.GeminiWebReadConversationForExport,
+      RuntimeMessage.GeminiWebCacheMutation,
+    ]
+
+    for (const type of geminiHistoryMessages) {
+      expect(() => router({ type, data: {} }, contentSender), `${type} must reject web pages`).toThrow(
+        /extension page/i,
+      )
+    }
+
+    await router(
+      {
+        type: RuntimeMessage.GeminiWebHydrateConversations,
+        data: { order: 'oldest', limit: 10 },
+      },
+      extSender,
+    )
+    expect(controller.hydrateConversations).toHaveBeenCalledWith({
+      order: 'updated_asc',
+      limit: 10,
+    })
+
+    await router(
+      {
+        type: RuntimeMessage.GeminiWebRetryHydrateFailure,
+        data: { conversationId: 'c_fail1234' },
+      },
+      extSender,
+    )
+    expect(controller.retryHydrateFailure).toHaveBeenCalledWith('c_fail1234')
+
+    await router(
+      {
+        type: RuntimeMessage.GeminiWebReadConversationForExport,
+        data: { reference: 'c_test1234', cachedOnly: true },
+      },
+      extSender,
+    )
+    expect(controller.readConversationForExport).toHaveBeenCalledWith('c_test1234', {
+      cachedOnly: true,
+    })
   })
 })

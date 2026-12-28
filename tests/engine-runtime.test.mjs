@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createEngineRuntime } from '../src/engines/runtime.mjs'
 import { createEngineStore } from '../src/engines/store.mjs'
+import { createLegacyEngineControls } from '../src/engines/legacy-controls.mjs'
 import { EngineError, EngineOperation as Op } from '../src/engines/contract.mjs'
+import { RuntimeMessage } from '../src/protocol/messages.mjs'
 
 const api = { kind: 'api', principal: 'gateway-api' }
 const internal = { kind: 'extension', principal: 'extension-page', admin: true }
@@ -723,5 +725,213 @@ describe('common engine runtime', () => {
     })
     expect(f.adapter.recover).toHaveBeenCalledTimes(1)
     expect((await f.store.get(firstReceipt.runId)).resolved).toBe(false)
+  })
+
+  it('denies runtime.list and runtime.models to non-admin content callers while allowing admin extension pages', async () => {
+    const f = fixture()
+    const contentCaller = { kind: 'extension', principal: 'content:5:0', admin: false }
+
+    await expect(f.runtime.list(contentCaller)).rejects.toMatchObject({
+      code: 'OPERATION_NOT_EXPOSED',
+    })
+    await expect(f.runtime.models('fourth', contentCaller)).rejects.toMatchObject({
+      code: 'OPERATION_NOT_EXPOSED',
+    })
+    expect(await f.runtime.list(internal)).toHaveLength(1)
+    expect((await f.runtime.models('fourth', internal)).items).toEqual([{ id: 'chosen-model' }])
+  })
+
+  it('re-verifies stale Grok bindings against live remote history after web continuation and rejects non-admin legacy controls', async () => {
+    let remoteHead = 'resp-1'
+    let writes = 0
+    const data = {}
+    const config = {
+      apiServerEnabled: true,
+      grokWebEnabled: true,
+      grokWebSignedIn: true,
+      grokWebAccountModels: ['grok-chat-fast'],
+    }
+    const grokDefinition = {
+      id: 'grokweb',
+      label: 'Grok Web',
+      enabledKey: 'grokWebEnabled',
+      defaultEnabled: false,
+      operations: {
+        [Op.Generate]: { implemented: true },
+        [Op.Append]: { implemented: true },
+        [Op.ReadConversation]: { implemented: true },
+        [Op.ListConversations]: { implemented: true },
+      },
+      execution: { concurrencyScope: 'engine', maxConcurrent: 1 },
+      extensionOperations: [],
+    }
+    const grokAdapter = {
+      describe: () => grokDefinition,
+      resolveModel: () => 'grok-chat-fast',
+      listModels: async () => ({ items: [{ id: 'grok-chat-fast' }], source: 'account-probe' }),
+      fromLegacyControl: (payload) => ({
+        request: {
+          contractVersion: 1,
+          engineId: 'grokweb',
+          operation: Op.Generate,
+          modelId: payload.model || 'grok-chat-fast',
+          input: { prompt: payload.query || '' },
+        },
+        session: { modelName: `grokweb/${payload.model || 'grok-chat-fast'}` },
+      }),
+      referenceFromHistory: (detail, modelId) => ({
+        session: {
+          conversationId: detail.conversationId,
+          previousResponseID: detail.previousResponseID,
+          modelName: `grokweb/${modelId || 'grok-chat-fast'}`,
+        },
+        head: detail.previousResponseID,
+      }),
+      readConversation: vi.fn(async ({ conversationId }) => ({
+        conversationId,
+        previousResponseID: remoteHead,
+      })),
+      listConversations: vi.fn(async () => ({ items: [] })),
+      prepare: async (req, context) => {
+        if (req.operation === Op.Append && context.nativeRef.head !== remoteHead) {
+          throw new EngineError('BINDING_CHANGED', 'Remote head changed before append')
+        }
+      },
+      generate: async (_req, context) => {
+        writes += 1
+        const nextHead = `resp-${writes === 1 ? '1' : writes + 1}`
+        remoteHead = nextHead
+        const nativeRef = {
+          session: {
+            conversationId: 'grok-conv-1',
+            messageId: context.runId,
+            previousResponseID: nextHead,
+          },
+          head: nextHead,
+        }
+        await context.report({
+          type: 'accepted',
+          evidence: { kind: 'grok-sse' },
+          nativeRef,
+        })
+        return {
+          outcome: 'completed',
+          submission: 'accepted',
+          finalOutput: { format: 'markdown', content: `Reply ${writes}` },
+          nativeRef,
+        }
+      },
+    }
+    grokAdapter.append = grokAdapter.generate
+
+    let serial = 0
+    const runtime = createEngineRuntime({
+      adapters: [grokAdapter],
+      store: createEngineStore({
+        storage: {
+          get: async (key) => structuredClone({ [key]: data[key] }),
+          set: async (value) => Object.assign(data, structuredClone(value)),
+        },
+        uuid: () => `grok-id-${++serial}`,
+      }),
+      uuid: () => `grok-id-${++serial}`,
+      getConfig: async () => structuredClone(config),
+      setConfig: async (patch) => Object.assign(config, structuredClone(patch)),
+    })
+    const legacyControls = createLegacyEngineControls({
+      service: runtime,
+      adapters: [grokAdapter],
+      getConfig: async () => structuredClone(config),
+    })
+
+    // Non-admin content caller is rejected at legacy-controls layer too
+    const contentCaller = { kind: 'extension', principal: 'content:9:0', admin: false }
+    await expect(
+      legacyControls(
+        { type: RuntimeMessage.GrokWebCreateConversation, data: { query: 'hi' } },
+        contentCaller,
+      ),
+    ).rejects.toMatchObject({ code: 'OPERATION_NOT_EXPOSED' })
+
+    // Turn 1: create conversation via gateway -> cached binding has head 'resp-1'
+    const first = await legacyControls(
+      {
+        type: RuntimeMessage.GrokWebCreateConversation,
+        data: { query: 'Turn 1', model: 'grok-chat-fast' },
+      },
+      api,
+    )
+    expect(first).toMatchObject({
+      conversationId: 'grok-conv-1',
+      previousResponseID: 'resp-1',
+      answer: 'Reply 1',
+    })
+
+    // User continues externally on grok.com -> remote head advances to 'resp-2'
+    remoteHead = 'resp-2'
+
+    // Turn 2: caller fetches live GET -> passes previousResponseID: 'resp-2'.
+    // Must refresh binding from live remote history instead of deadlocking with BINDING_CHANGED.
+    const second = await legacyControls(
+      {
+        type: RuntimeMessage.GrokWebSendConversationMessage,
+        data: {
+          conversationId: 'grok-conv-1',
+          query: 'Turn 2 after web continuation',
+          previousResponseID: 'resp-2',
+        },
+      },
+      api,
+    )
+    expect(grokAdapter.readConversation).toHaveBeenCalledWith(
+      expect.objectContaining({ conversationId: 'grok-conv-1', forceRefresh: true }),
+      expect.anything(),
+    )
+    expect(second).toMatchObject({
+      conversationId: 'grok-conv-1',
+      previousResponseID: 'resp-3',
+      answer: 'Reply 2',
+    })
+
+    // Turn 3: next append uses the newest matching binding ('resp-3') without hitting stale 'resp-1'
+    const readCountBeforeTurn3 = grokAdapter.readConversation.mock.calls.length
+    const third = await legacyControls(
+      {
+        type: RuntimeMessage.GrokWebSendConversationMessage,
+        data: {
+          conversationId: 'grok-conv-1',
+          query: 'Turn 3',
+          previousResponseID: 'resp-3',
+        },
+      },
+      api,
+    )
+    expect(grokAdapter.readConversation.mock.calls.length).toBe(readCountBeforeTurn3)
+    expect(third).toMatchObject({
+      conversationId: 'grok-conv-1',
+      previousResponseID: 'resp-4',
+      answer: 'Reply 3',
+    })
+
+    // Bogus previousResponseID that disagrees with live remote head still fails with BINDING_CHANGED & dispatched: false
+    const writesBeforeMismatch = writes
+    await expect(
+      legacyControls(
+        {
+          type: RuntimeMessage.GrokWebSendConversationMessage,
+          data: {
+            conversationId: 'grok-conv-1',
+            query: 'Wrong head',
+            previousResponseID: 'resp-bogus',
+          },
+        },
+        api,
+      ),
+    ).rejects.toMatchObject({
+      code: 'BINDING_CHANGED',
+      dispatched: false,
+      submission: 'not_attempted',
+    })
+    expect(writes).toBe(writesBeforeMismatch)
   })
 })

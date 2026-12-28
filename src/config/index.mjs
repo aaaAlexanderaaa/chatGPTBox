@@ -43,6 +43,19 @@ export {
 } from './chatgpt-web-models.mjs'
 
 export {
+  GROK_WEB_SLUGS,
+  grokWebModelKeys,
+  grokSlugToModeId,
+  grokSlugToModelKey,
+  grokWebConversationUrl,
+  grokWebApiModesForAccount,
+  isGrokChatSlug,
+  pickDefaultGrokWebKey,
+  pickDefaultGrokWebSlug,
+  slugsForGrokWebTier,
+} from './grok-web.mjs'
+
+export {
   clearOldAccessToken,
   defaultConfig,
   getNavigatorLanguage,

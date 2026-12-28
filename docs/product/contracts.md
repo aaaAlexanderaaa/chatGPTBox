@@ -4,7 +4,7 @@ status: current
 authority: normative
 implementation: partial
 verification_status: partial
-last_reconciled: 2026-12-25
+last_reconciled: 2026-12-28
 supersedes: ["docs/history/2026-08-15-feature-contracts.md"]
 ---
 
@@ -65,9 +65,9 @@ Chrome 侧边栏必须给出答案、进度或明确失败；等待不能以无�
 
 引擎作为 ChatGPTBox 可调用的执行后端，与平台适配、模型和访问入口分别承担
 职责。[统一引擎设计](../engine-contract.md)拥有独立请求、指定会话追加、执行状态、
-内部接口和 API/MCP 开放契约及兼容迁移。活跃网页引擎（**ChatGPT Web** 与
-**Gemini Web**）已接入同一 background 运行服务；Grok Web 与 DeepSeek Harness
-已退役至 git 历史。平台适配覆盖仍不同，下述配置、绑定、历史与账号边界继续适用。
+内部接口和 API/MCP 开放契约及兼容迁移。活跃网页引擎（**ChatGPT Web**、
+**Gemini Web** 与按需启用的 **Grok Web**）已接入同一 background 运行服务；
+DeepSeek Harness 已退役至 git 历史。平台适配覆盖仍不同，下述配置、绑定、历史与账号边界继续适用。
 验证边界由[实施证据](../evidence/2026-11-12-engine-runtime-review.md)记录。
 
 API 使用自定义提供商及其启用模型。厂商模板是预填配置，不是互不相通的
@@ -80,7 +80,10 @@ API 使用自定义提供商及其启用模型。厂商模板是预填配置，�
 导出，升级后的提供商需要按实际情况重新配置。来源保留在
 [引擎改写记录](../plans/2026-09-17-engines-providers.md)。
 
-扩展自己的会话列表与引擎侧历史分开保存，读取或缓存远端历史时保持独立归属，不混入扩展会话列表。换连接时应说明哪些上下文会保留、哪些记忆不能继续，避免暗示无缝继承。缓存与恢复的具体规则由[缓存契约](../cache-lifecycle.md)和[网关恢复契约](../api-server.md#at-most-once-writes-and-bounded-recovery)维护。
+扩展自己的会话列表与引擎侧历史分开保存，ChatGPT Web 与 Gemini Web 各自在
+`设置 → 数据、历史与诊断` 维护独立隔离的本地历史库、按需同步、多页正文补全与
+16 MiB 分卷备份（不混入扩展侧边栏会话列表），Grok Web 保持实时读取不建本地历史缓存。
+换连接时应说明哪些上下文会保留、哪些记忆不能继续，避免暗示无缝继承。缓存与恢复的具体规则由[缓存契约](../cache-lifecycle.md)和[网关恢复契约](../api-server.md#at-most-once-writes-and-bounded-recovery)维护。
 
 同一提供商内部换模型保留远端绑定。跨提供商切换保留本地可见记录，开始新的
 远端会话；切回也不复活旧绑定。选择前说明数据流向：API 将按既有上下文长度
@@ -102,22 +105,41 @@ API 使用自定义提供商及其启用模型。厂商模板是预填配置，�
 
 ## 网页引擎与真实账号
 
-**ChatGPT Web** 与 **Gemini Web** 复用用户自己的站点登录会话，内容质量由服务方决定。
+**ChatGPT Web**、**Gemini Web** 与 **Grok Web** 复用用户自己的站点登录会话，内容质量由服务方决定。
 登录失效、配额、上游变更和访问受限必须如实呈现；不能把账号风险转化为
 后台重复写入、换模型重发或不透明的自动探测。
 
 已发出但结果不确定的写请求保留原身份并只读核查，绝不自动重发。运行账本与
 网关操作账本触及 2,000 条容量上限时，仅按 FIFO 淘汰最早已终结（`resolved === true`）
-的条目，绝不淘汰任何未确认写请求；超过 48 MiB 的网关 HTTP 请求直接返回 `413`。
+的条目，绝不淘汰任何未确认写请求；超过 48 MiB 的网关 HTTP 请求（覆盖 completions、
+ChatGPT 与 Grok 写入路由）直接返回 `413` JSON（`dispatched: false`）。
 读状态、读历史与发送新消息是独立操作；恢复只读取已知会话或消息的状态。网关鉴权、
 请求身份、确认与恢复边界由[API 契约](../api-server.md)和[MCP 契约](../mcp-server.md)维护。
 ChatGPT Web 额外记录非敏感的静默降级遥测（`src/services/clients/chatgpt-web/degradation-telemetry.mjs`，
 2 小时 TTL），在 OpenAI Sentinel PoW 难度升高（3 个前导零标记升高，4 个及以上标记严重）或
-返回模型与请求模型静默不一致时，在工具栏弹窗 `Engines` 健康灯与 `ChatGPT Web` 设置页给出
+返回模型与请求模型静默不一致时，在工具栏弹窗 `引擎` 健康灯与 `ChatGPT Web` 设置页给出
 非阻塞提示，不阻断用户操作也不自动重放写请求。
+
+工具栏弹窗 `引擎` 环境健康灯明确区分**真正的引擎聊天阻断**与**历史同步限流锁**：
+红色 `danger` 仅用于无法正常聊天的状态（如 Gemini 账号暂停 `Gemini 已暂停` 或未配置引擎 `未选择引擎`）；
+ChatGPT Web 或 Gemini Web 的历史同步 HTTP `429` 安全锁不影响正常对话，呈现为琥珀色 `warn`
+徽章（`ChatGPT 同步已暂停` / `Gemini 同步已暂停` / `历史同步已暂停`）并直达
+`数据、历史与诊断` 解锁，同时说明正常聊天仍可用；快/深轨指向已关闭的 Grok Web 时显示
+`Grok 网页未启用` 提示。
+
 Gemini 的原生网页提交、零 `chrome.debugger` 公开 DOM/ARIA 驱动、默认关闭、三个独立并发名额与逐请求未确认保护
-由 [Gemini Web 契约](../gemini-web.md)维护。Grok Web 已退役至 git 历史
-（早期[专项设计](2026-08-17-grok-web-design.md#账号安全优先对标-chatgpt-web)仅作历史记录保留）。
+由 [Gemini Web 契约](../gemini-web.md)维护；其可选本地历史库与同步（位于 `设置 → 数据、历史与诊断 → Gemini Web 历史库与同步`）
+复用唯一 `readTab` 与 `exclusiveRead`（不与 3 并发写槽位竞争），遵守共享纯限速策略
+（`src/services/history/sync-policy.mjs`，`1–20` RPM 默认 `6`、空闲退让、`MaZiqc` 置顶+普通列表同步、
+`hNvQHb` 至多 50 页按时间顺序去重水合并诚实标记 `complete`/`partial`、非 429 的 `accountPause` 不误锁 429、
+连续 5 次失败熔断），并以 16 MiB 分卷 JSON 导出（`chatgptbox.gemini-web-history` v1，零 `accountSalt`/`accountFingerprint`）
+及非破坏性幂等合并导入。
+
+Grok Web 为默认关闭的可选第三网页引擎（`设置 → 引擎与 API → 网页引擎`），通过独立域内脚本
+`grok-proxy.js`（`https://grok.com/*`）与仅限扩展页发起的只读手动账号/模型探测（`GrokWebProbe`）
+运行，串行化单引擎写入（`maxConcurrent: 1`），开放 `/engines/grokweb/*`、`/grok/conversations*` 与
+MCP `ask_engine`，保留发送后最多一次语义且不声称支持精确自动恢复（早期背景设计见
+[Grok 设计](2026-08-17-grok-web-design.md#账号安全优先对标-chatgpt-web)）。
 
 2026 年 8 月的 ChatGPT Web“冻结搬迁”只约束当时的结构搬迁，不禁止之后
 已授权的官网协议适配。新的适配以实际请求和当前代码为证据，遵守项目的

@@ -17,6 +17,11 @@ import { createSession, getSessions } from '../../services/local-session.mjs'
 import { CHATGPT_WEB_CONVERSATION_META_KEY } from '../../services/clients/chatgpt-web/conversation-cache.mjs'
 import { getChatgptHistoryLibraryStats } from '../../services/clients/chatgpt-web/history-transfer.mjs'
 import {
+  GEMINI_WEB_CONVERSATION_INDEX_KEY,
+  GEMINI_WEB_CONVERSATION_META_KEY,
+  getGeminiHistoryLibraryStats,
+} from '../../services/clients/gemini-web/history-cache.mjs'
+import {
   DisclosureSection,
   Divider,
   SettingSection,
@@ -24,6 +29,9 @@ import {
 import { HistorySyncSection } from '../../popup/components/chatgpt-web/HistorySyncSection.jsx'
 import { HistoryHydrateSection } from '../../popup/components/chatgpt-web/HistoryHydrateSection.jsx'
 import { HistoryBackupSection } from '../../popup/components/chatgpt-web/HistoryBackupSection.jsx'
+import { HistorySyncSection as GeminiHistorySyncSection } from '../../popup/components/gemini-web/HistorySyncSection.jsx'
+import { HistoryHydrateSection as GeminiHistoryHydrateSection } from '../../popup/components/gemini-web/HistoryHydrateSection.jsx'
+import { HistoryBackupSection as GeminiHistoryBackupSection } from '../../popup/components/gemini-web/HistoryBackupSection.jsx'
 import { DebugViewerSection } from '../../popup/components/chatgpt-web/DebugViewerSection.jsx'
 import { ProtocolProbeSection } from '../../popup/components/ProtocolProbeSection.jsx'
 import { Button } from '../../components/ui/Button.jsx'
@@ -136,6 +144,110 @@ ChatgptHistoryLibraryContent.propTypes = {
   updateConfig: PropTypes.func.isRequired,
 }
 
+function GeminiHistoryLibraryContent({ config, updateConfig }) {
+  const { t } = useTranslation()
+  const [historySyncMeta, setHistorySyncMeta] = useState({})
+  const [historyLibraryStats, setHistoryLibraryStats] = useState(null)
+  const [refreshKey, setRefreshKey] = useState(0)
+  const statsRead = useRef(null)
+  const statsPending = useRef(false)
+
+  const loadHistoryLibraryStats = useCallback(async () => {
+    if (statsRead.current) {
+      statsPending.current = true
+      return statsRead.current
+    }
+    statsRead.current = (async () => {
+      do {
+        statsPending.current = false
+        try {
+          const stats = await getGeminiHistoryLibraryStats()
+          setHistoryLibraryStats(stats || null)
+          setRefreshKey((current) => current + 1)
+        } catch {
+          // Informational only
+        }
+      } while (statsPending.current)
+    })()
+    try {
+      await statsRead.current
+    } finally {
+      statsRead.current = null
+    }
+  }, [])
+
+  const loadHistorySyncMeta = useCallback(async () => {
+    try {
+      await Browser.runtime.sendMessage({ type: RuntimeMessage.GeminiWebReconcileHydrate })
+    } catch {
+      // Background may be waking
+    }
+    const data = await Browser.storage.local.get({ [GEMINI_WEB_CONVERSATION_META_KEY]: {} })
+    setHistorySyncMeta(data?.[GEMINI_WEB_CONVERSATION_META_KEY] || {})
+    await loadHistoryLibraryStats()
+  }, [loadHistoryLibraryStats])
+
+  useEffect(() => {
+    void loadHistorySyncMeta()
+    let timer = null
+    const listener = (changes) => {
+      if (changes?.[GEMINI_WEB_CONVERSATION_META_KEY]) {
+        setHistorySyncMeta(changes[GEMINI_WEB_CONVERSATION_META_KEY].newValue || {})
+      }
+      if (
+        changes?.[GEMINI_WEB_CONVERSATION_META_KEY] ||
+        changes?.[GEMINI_WEB_CONVERSATION_INDEX_KEY]
+      ) {
+        if (timer === null) {
+          timer = setTimeout(() => {
+            timer = null
+            void loadHistoryLibraryStats()
+          }, 1500)
+        }
+      }
+    }
+    const storageChanges = Browser.storage?.onChanged || Browser.storage?.local?.onChanged
+    storageChanges?.addListener?.(listener)
+    return () => {
+      storageChanges?.removeListener?.(listener)
+      if (timer !== null) clearTimeout(timer)
+    }
+  }, [loadHistoryLibraryStats, loadHistorySyncMeta])
+
+  return (
+    <div className="space-y-4">
+      <SettingSection title={t('History sync')}>
+        <GeminiHistorySyncSection
+          config={config}
+          updateConfig={updateConfig}
+          historySyncMeta={historySyncMeta}
+          historyLibraryStats={historyLibraryStats}
+          onMetaChanged={loadHistorySyncMeta}
+        />
+        {config.geminiWebHistorySyncEnabled === true && (
+          <GeminiHistoryHydrateSection
+            config={config}
+            updateConfig={updateConfig}
+            historySyncMeta={historySyncMeta}
+            onMetaChanged={loadHistorySyncMeta}
+          />
+        )}
+      </SettingSection>
+      <Divider />
+      <GeminiHistoryBackupSection
+        onStatsChanged={loadHistoryLibraryStats}
+        onMetaChanged={loadHistorySyncMeta}
+        refreshKey={refreshKey}
+      />
+    </div>
+  )
+}
+
+GeminiHistoryLibraryContent.propTypes = {
+  config: PropTypes.object.isRequired,
+  updateConfig: PropTypes.func.isRequired,
+}
+
 export function DataDiagnosticsPage({
   config,
   updateConfig,
@@ -158,6 +270,50 @@ export function DataDiagnosticsPage({
   const [sourceInboxDraft, setSourceInboxDraft] = useState(config.sourceInboxWebhookUrl || '')
   const [endpointNotice, setEndpointNotice] = useState('')
   const [endpointError, setEndpointError] = useState('')
+  const [historyRateLimited, setHistoryRateLimited] = useState({
+    chatgpt: false,
+    gemini: false,
+  })
+
+  useEffect(() => {
+    let active = true
+    if (typeof Browser.storage?.local?.get === 'function') {
+      void Browser.storage.local
+        .get([CHATGPT_WEB_CONVERSATION_META_KEY, GEMINI_WEB_CONVERSATION_META_KEY])
+        .then((data) => {
+          if (!active) return
+          setHistoryRateLimited({
+            chatgpt:
+              data?.[CHATGPT_WEB_CONVERSATION_META_KEY]?.safetyLock?.reason === 'rate_limited',
+            gemini: data?.[GEMINI_WEB_CONVERSATION_META_KEY]?.safetyLock?.reason === 'rate_limited',
+          })
+        })
+        .catch(() => {})
+    }
+    const listener = (changes) => {
+      if (
+        changes?.[CHATGPT_WEB_CONVERSATION_META_KEY] ||
+        changes?.[GEMINI_WEB_CONVERSATION_META_KEY]
+      ) {
+        setHistoryRateLimited((prev) => ({
+          chatgpt: changes?.[CHATGPT_WEB_CONVERSATION_META_KEY]
+            ? changes[CHATGPT_WEB_CONVERSATION_META_KEY].newValue?.safetyLock?.reason ===
+              'rate_limited'
+            : prev.chatgpt,
+          gemini: changes?.[GEMINI_WEB_CONVERSATION_META_KEY]
+            ? changes[GEMINI_WEB_CONVERSATION_META_KEY].newValue?.safetyLock?.reason ===
+              'rate_limited'
+            : prev.gemini,
+        }))
+      }
+    }
+    const storageChanges = Browser.storage?.onChanged || Browser.storage?.local?.onChanged
+    storageChanges?.addListener?.(listener)
+    return () => {
+      active = false
+      storageChanges?.removeListener?.(listener)
+    }
+  }, [])
 
   useEffect(() => {
     setOutboundWebhookDraft(config.outboundWebhookUrl || '')
@@ -597,13 +753,34 @@ export function DataDiagnosticsPage({
       <DisclosureSection
         id="chatgpt-history-library"
         title={t('ChatGPT Web History Library & Sync')}
-        summary={
-          config.chatgptWebHistorySyncEnabled ? t('Sync enabled') : t('Sync off')
-        }
+        summary={[
+          config.chatgptWebHistorySyncEnabled ? t('Sync enabled') : t('Sync off'),
+          historyRateLimited.chatgpt ? t('Rate-limited (429)') : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+        className={historyRateLimited.chatgpt ? 'border-amber-500/60' : undefined}
         forceOpen={expandedSection === 'chatgpt-history-library'}
         openNonce={openNonce}
       >
         <ChatgptHistoryLibraryContent config={config} updateConfig={updateConfig} />
+      </DisclosureSection>
+
+      {/* Gemini Web History Sync & Backup */}
+      <DisclosureSection
+        id="gemini-history-library"
+        title={t('Gemini Web History Library & Sync')}
+        summary={[
+          config.geminiWebHistorySyncEnabled ? t('Sync enabled') : t('Sync off'),
+          historyRateLimited.gemini ? t('Rate-limited (429)') : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+        className={historyRateLimited.gemini ? 'border-amber-500/60' : undefined}
+        forceOpen={expandedSection === 'gemini-history-library'}
+        openNonce={openNonce}
+      >
+        <GeminiHistoryLibraryContent config={config} updateConfig={updateConfig} />
       </DisclosureSection>
 
       {/* Developer Diagnostics (Debug Viewer + Protocol Probe) */}

@@ -2,7 +2,7 @@
 doc_type: architecture
 status: current
 authority: normative
-last_reconciled: 2026-12-25
+last_reconciled: 2026-12-28
 ---
 
 # ChatGPTBox architecture
@@ -40,28 +40,29 @@ and MCP processes (no hosted project backend or database):
    [QuickSettingsTab.jsx](src/popup/components/QuickSettingsTab.jsx)) with zero
    embedded chat tab.
 
-Active AI connections are **ChatGPT Web**, **Gemini Web**, and custom L1
+Active AI connections are **ChatGPT Web**, **Gemini Web**, **Grok Web**
+(opt-in under `Settings → Engines & API → Web Engines`), and custom L1
 API/Ollama providers; active UI locales are `en`, `zh-hans`, and `zh-hant` (all
 bundled inline). Retired surfaces and engines live in git history:
 `FloatingToolbar`, `DecisionCard`, 17 legacy search-engine `site-adapters`,
 Popup `ChatPanel`, standalone chat window/page commands
 (`openConversationWindow`, `openConversationPage`), Firefox MV2,
-`-without-katex-and-tiktoken`, DeepSeek Harness (`src/modules/`), Grok Web, and
+`-without-katex-and-tiktoken`, DeepSeek Harness (`src/modules/`), and
 10 non-core UI locales.
 
 | Boundary | Source owner | Responsibility |
 | --- | --- | --- |
 | Surface 1: In-page micro-layer | [Content shell](src/content-script/shell.mjs), [Shell overlays](src/content-script/shell-overlays.mjs), [Shadow host](src/content-script/shadow-host.mjs), [Content UI](src/content-script/index.jsx), [UI injector](src/background/content-ui-injector.mjs), [browser assistant](src/browser-assistant/), [Preset metadata](src/browser-assistant/preset-metadata.mjs) | Lightweight `<all_urls>` trigger shell (`content-script.js`, `<= 80 KiB`, zero host CSS) that renders the Shadow DOM selection micro-capsule, global Command Bar (with physical context inference), and opt-in draft guard directly using `popover="manual"` top-layer mounting, then loads `shared.js`/`content-script-ui.js` on demand via `EnsureContentUi`. Generic overlays mount 100% inside Shadow DOM (`CONTENT_UI_CSS_FILES = []`), while ChatGPT's native enhancement dock and the cross-site paste status toast mount in host DOM by design |
 | Surface 2: Chrome Side Panel & exits | [IndependentPanel](src/pages/IndependentPanel/App.jsx), [PageContextBar](src/pages/IndependentPanel/PageContextBar.jsx), [PDF reader](src/services/pdf-reader.mjs), `src/pages/PdfSandbox/index.html`, `src/pages/PdfSandbox/sandbox-entry.mjs`, `src/services/untrusted-context.mjs`, `src/browser-assistant/personal-exits.mjs` | Sole deep-work conversation workspace: active-tab Markdown extraction, explicit 2–5 multi-tab synthesis, MV3 sandboxed offline PDF parsing (`PdfSandbox.html`), indirect prompt injection data-boundary framing, background task handoff, URL history, and three zero-dust downstream exits (Research Context Packet, Drafts Reading Card / optional webhook, Source Candidate Capture) |
-| Surface 3: Toolbar Popup hub | [PopupNew](src/popup/PopupNew.jsx), [QuickHubBar](src/popup/QuickHubBar.jsx), [HealthLightsStrip](src/popup/components/HealthLightsStrip.jsx), [Health lights](src/popup/health-lights.mjs), [QuickSettingsTab](src/popup/components/QuickSettingsTab.jsx) | Single-screen 3-second control & Ambient Health-Light Hub (no embedded chat tab): 4 primary launchers (Side Panel, Command Bar, Screenshot, Pick Block), current-site Mute / Paste Redaction / History strip, 3 clickable health lights (Bridge/Drafts, Engines Fast/Deep + pause/key/degradation alerts, Privacy Guard), and compact quick controls |
-| Origin-scoped site entries | [ChatGPT proxy entry](src/content-script/chatgpt-proxy-entry.mjs), [ChatGPT native UI](src/native-chatgpt/site-entry.mjs) | `chatgpt-proxy.js` injects dynamically only into dedicated `?chatgptbox_proxy=1` proxy tabs; `native-chatgpt-ui.js` loads on `https://chatgpt.com/*` with minimal native-only dependencies |
+| Surface 3: Toolbar Popup hub | [PopupNew](src/popup/PopupNew.jsx), [QuickHubBar](src/popup/QuickHubBar.jsx), [HealthLightsStrip](src/popup/components/HealthLightsStrip.jsx), [Health lights](src/popup/health-lights.mjs), [QuickSettingsTab](src/popup/components/QuickSettingsTab.jsx) | Single-screen 3-second control & Ambient Health-Light Hub (no embedded chat tab): 4 primary launchers (Side Panel, Command Bar, Screenshot, Pick Block), current-site Mute / Paste Redaction / History strip, 3 clickable health lights (Bridge/Drafts; Engines Fast/Deep distinguishing engine-level chat blockers like `Gemini paused` / `No engine` from amber `warn` history-sync HTTP 429 locks `ChatGPT sync paused` / `Gemini sync paused` / `History sync paused` that link directly to `Data, History & Diagnostics` while normal chat still works, plus missing-key, sign-in/check, `Grok Web disabled`, and ChatGPT Web degradation alerts; and Privacy Guard), and compact quick controls |
+| Origin-scoped site entries | [ChatGPT proxy entry](src/content-script/chatgpt-proxy-entry.mjs), [ChatGPT native UI](src/native-chatgpt/site-entry.mjs), [Grok proxy entry](src/content-script/grok-proxy-entry.mjs), [Grok proxy handlers](src/content-script/grok-proxy-handlers.mjs) | `chatgpt-proxy.js` injects dynamically only into dedicated `?chatgptbox_proxy=1` proxy tabs; `native-chatgpt-ui.js` loads on `https://chatgpt.com/*` with minimal native-only dependencies; `grok-proxy.js` runs standalone (`chunkLoading: false`) on `https://grok.com/*` |
 | Shared conversation UI | [Components](src/components/), [ConversationCard](src/components/ConversationCard/index.jsx), [ConversationTimeline](src/components/ConversationCard/ConversationTimeline.jsx), [useCardScrollAndDraft](src/components/ConversationCard/useCardScrollAndDraft.mjs), [useCardPortTransport](src/components/ConversationCard/useCardPortTransport.mjs), [conversation runtime](src/hooks/useConversationRuntime.mjs), [layered content styles](src/content-script/styles-new.css), [chart bundle](src/components/MarkdownRender/genui-charts-entry.mjs) | Decomposed conversation presentation (`CardHeader`, `ModelPicker`, `ConversationTimeline`, port-transport and scroll/draft hooks), Direction A layered CSS (`src/content-script/styles/*.css`), lazy on-demand extension-page chart rendering (`genui-charts.js`), and `CONVERSATION_CHAT_PORT` messaging |
-| Browser background | [Background entry](src/background/index.mjs), [message router](src/background/message-router.mjs), [sender trust](src/background/sender-trust.mjs), [assistant task service](src/background/assistant-task-service.mjs), [capture service](src/background/capture-service.mjs), [tab context service](src/background/tab-context-service.mjs), [dynamic script activator](src/background/dynamic-script-activator.mjs), [providers](src/background/providers/registry.mjs) | Lifecycle wiring, single-router runtime messages (admin, task-list, and URL-history messages restricted to extension pages), persistent background assistant task execution (`ASSISTANT_TASK_PORT`, strict extension-page sender checks, duplicate-`taskId` guard, 20s MV3 keepalive), streaming-capped region & SSRF-guarded image capture, explicit multi-tab extraction, acyclic provider routing, MV3 opt-in early paste-script registration, and web-engine background services |
-| Provider transport | [Services](src/services/README.md), `src/services/clients/chatgpt-web/degradation-telemetry.mjs` | Modern L1 API request adaptation (streaming-capable reasoning models, clamped output limits, zero legacy v1 key fallbacks) and web-provider protocol, recovery, and silent-degradation observability |
-| Configuration & sync pack | [Config storage](src/config/storage.mjs), [config schema](src/config/schema.mjs), [import/export](src/config/import-export.mjs), [engine resolution](src/config/engine-selection.mjs), [ChatGPT Web models](src/config/chatgpt-web-models.mjs), `src/config/personal-sync-pack.mjs`, `scripts/build-personal-sync-pack.mjs` | Defaults, single-write migrations, single-owner site/domain/runtime key schema, secret-stripped selective export and local-key-preserving import, safe reset, engine selection, web model catalogs, and the secret-free Personal Sync Pack (`npm run pack:personal`, isolated to Options/CLI/tests so `re2js` never enters core bundles) |
+| Browser background | [Background entry](src/background/index.mjs), [message router](src/background/message-router.mjs), [sender trust](src/background/sender-trust.mjs), [assistant task service](src/background/assistant-task-service.mjs), [capture service](src/background/capture-service.mjs), [tab context service](src/background/tab-context-service.mjs), [dynamic script activator](src/background/dynamic-script-activator.mjs), [Grok proxy service](src/background/grok-proxy-service.mjs), [Grok probe service](src/background/grok-probe-service.mjs), [Gemini history sync](src/background/gemini-web-history-sync.mjs), [providers](src/background/providers/registry.mjs) | Lifecycle wiring, single-router runtime messages (admin, task-list, URL-history, Grok probe, and history-sync controls restricted to extension pages), persistent background assistant task execution (`ASSISTANT_TASK_PORT`, strict extension-page sender checks, duplicate-`taskId` guard, 20s MV3 keepalive), streaming-capped region & SSRF-guarded image capture, explicit multi-tab extraction, acyclic provider routing, MV3 opt-in early paste-script registration, and web-engine background services |
+| Provider transport | [Services](src/services/README.md), [Shared history sync policy](src/services/history/sync-policy.mjs), `src/services/clients/chatgpt-web/degradation-telemetry.mjs` | Modern L1 API request adaptation (streaming-capable reasoning models, clamped output limits, zero legacy v1 key fallbacks), shared pure history-sync pacing primitives, and web-provider protocol, recovery, history cache/export, and silent-degradation observability |
+| Configuration & sync pack | [Config storage](src/config/storage.mjs), [config schema](src/config/schema.mjs), [import/export](src/config/import-export.mjs), [engine resolution](src/config/engine-selection.mjs), [ChatGPT Web models](src/config/chatgpt-web-models.mjs), [Grok Web models](src/config/grok-web.mjs), `src/config/personal-sync-pack.mjs`, `scripts/build-personal-sync-pack.mjs` | Defaults, single-write migrations, single-owner site/domain/runtime key schema, secret-stripped selective export and local-key-preserving import, safe reset, engine selection, web model catalogs, and the secret-free Personal Sync Pack (`npm run pack:personal`, isolated to Options/CLI/tests so `re2js` never enters core bundles) |
 | Browser functions | [Preset metadata](src/browser-assistant/preset-metadata.mjs), [Function catalog](src/browser-assistant/catalog.mjs), [functions](src/browser-assistant/functions.mjs) | Single-source preset metadata and physical context inference shared across shell and UI, full prompt templates, legacy-tool projection, validation, untrusted-data framing, and portable import/export |
-| Full settings | [Settings center](src/options/SettingsCenter.jsx), [search index](src/options/settings-search-index.mjs), [options pages](src/options/pages/), [Privacy modules](src/options/pages/privacy/) | Grouped 4-section / 8-page settings center with global search (`⌘K`), `@modified` filter, dynamic enabled-engine sub-items (`ChatGPT Web`, `Gemini Web`), decomposed Privacy & Redaction panels (`SitePastePanel`, `OutboundPolicyPanel`, `RulesWorkbenchPanel`, `GlossaryEditorTab`, `BulkConfigTab`, `RedactionSandboxPanel`), and Personal Sync Pack / opt-in Exit Endpoints under `Data, History & Diagnostics` |
-| Local API gateway | [Server](scripts/api-server.mjs), [gateway modules](scripts/lib/gateway-completions.mjs), [bridge console](src/pages/ApiServer/App.jsx), [bridge panels](src/pages/ApiServer/) | Authenticated local HTTP clients connected to the extension over WebSocket (`scripts/lib/gateway-*.mjs` with ping/pong keepalive, atomic bridge replacement, HTTP 413 payload limits, and FIFO resolved-only ledger eviction); decomposed `ApiServer.html` console (`BridgeSettingsCard`, `BridgeStatusCards`, `BridgeLogTerminal`, `BridgeQuickLinksCard`) linking to Options for ChatGPT history management |
+| Full settings | [Settings center](src/options/SettingsCenter.jsx), [search index](src/options/settings-search-index.mjs), [options pages](src/options/pages/), [Privacy modules](src/options/pages/privacy/), [Grok Web tab](src/popup/components/GrokWebTab.jsx) | Grouped 4-section / 8-page settings center with global search (`⌘K`), `@modified` filter, dynamic enabled-engine sub-items (`ChatGPT Web`, `Gemini Web`, `Grok Web`), decomposed Privacy & Redaction panels (`SitePastePanel`, `OutboundPolicyPanel`, `RulesWorkbenchPanel`, `GlossaryEditorTab`, `BulkConfigTab`, `RedactionSandboxPanel`), and ChatGPT/Gemini History Libraries (`src/popup/components/gemini-web/*`, `src/components/GeminiHistoryBrowser/index.jsx`), Personal Sync Pack, and opt-in Exit Endpoints under `Data, History & Diagnostics` |
+| Local API gateway | [Server](scripts/api-server.mjs), [gateway modules](scripts/lib/gateway-completions.mjs), [Grok gateway routes](scripts/lib/gateway-grok-routes.mjs), [bridge console](src/pages/ApiServer/App.jsx), [bridge panels](src/pages/ApiServer/) | Authenticated local HTTP clients connected to the extension over WebSocket (`scripts/lib/gateway-*.mjs` with ping/pong keepalive, atomic bridge replacement, HTTP 413 JSON payload limits across completions, ChatGPT, and Grok routes, and FIFO resolved-only ledger eviction); decomposed `ApiServer.html` console (`BridgeSettingsCard`, `BridgeStatusCards`, `BridgeLogTerminal`, `BridgeQuickLinksCard`) linking to Options for history management |
 | Local MCP server | [Server](scripts/mcp-server.mjs) | Authenticated MCP (`ask_chatgpt`, `ask_gemini`, `ask_engine`, `get_engine_run`), using the local API gateway |
 | Drafts client | [Sources](scripts/drafts/), [shared settings](scripts/drafts/settings.shared.txt), [generator](scripts/sync-drafts-engines.mjs), [local updater](scripts/update-drafts.mjs), [guide/packages](docs/drafts/README.md) | Common actions and shared preferences, readable notes with trailing document state, fixed provider bindings and isolated legacy adapters; optional small launchers load versioned code from Drafts' script library |
 
@@ -150,6 +151,55 @@ untouched; native history supplies a future verified reopening. An explicit
 independent request may rebind an owned blank writer after a fresh
 account/idle/no-draft/zero-turn inspection.
 
+Opt-in **Gemini Web History Library, Sync, Hydration & Export** lives under
+`Settings → Data, History & Diagnostics → Gemini Web History Library & Sync`
+(`src/popup/components/gemini-web/*` and `src/components/GeminiHistoryBrowser/index.jsx`).
+Its background controller
+([gemini-web-history-sync.mjs](src/background/gemini-web-history-sync.mjs))
+always delegates reads through
+[gemini-web-history.mjs](src/background/gemini-web-history.mjs) and
+`geminiWebService`, reusing the single dedicated `readTab` and `exclusiveRead`
+serialization so background history reads never open extra tabs or contend
+with Gemini's three concurrent write slots. Pure pacing and scheduling
+primitives live in [sync-policy.mjs](src/services/history/sync-policy.mjs)
+(shared by both ChatGPT Web and
+[Gemini history sync policy](src/services/clients/gemini-web/history-sync-policy.mjs)):
+jittered RPM pacing (`1–20`, default `6`), `onlyWhenIdle` deferral when Gemini
+writes are active, HTTP 429 `safetyLock` (requiring manual unlock while leaving
+normal chat available), separate non-429 `accountPause` handling that never
+falsely latches a 429 lock, and a 5-failure hydrate circuit breaker.
+`MaZiqc` pinned+unpinned list sync and `hNvQHb` multi-page chronological turn
+hydration (up to 50 pages per conversation, deduplicated by `nativeTurnId` with
+honest `complete`/`partial` flags) persist into isolated per-conversation
+`Browser.storage.local` keys (`geminiWebConversationIndex`,
+`geminiWebConversationMeta`, `geminiWebConversationSnapshot:<id>`) owned by
+[history-cache.mjs](src/services/clients/gemini-web/history-cache.mjs).
+[history-transfer.mjs](src/services/clients/gemini-web/history-transfer.mjs)
+provides 16 MiB streaming multi-volume JSON backup and idempotent
+non-destructive merge import (`chatgptbox.gemini-web-history` v1, strictly
+stripping `accountSalt`, `accountFingerprint`, tokens, and tab IDs), plus
+single-conversation Markdown (YAML frontmatter) and JSON
+(`chatgptbox.gemini-web-conversation` v1) export.
+
+**Grok Web** is an opt-in third web engine (`Settings → Engines & API → Web
+Engines`) using the signed-in `grok.com` browser session through a standalone
+origin-scoped proxy script (`grok-proxy.js` on `https://grok.com/*`, built with
+`chunkLoading: false` from
+[grok-proxy-entry.mjs](src/content-script/grok-proxy-entry.mjs) and
+[grok-proxy-handlers.mjs](src/content-script/grok-proxy-handlers.mjs)). Its
+background services
+([grok-proxy-service.mjs](src/background/grok-proxy-service.mjs),
+[grok-probe-service.mjs](src/background/grok-probe-service.mjs)) serialize
+writes on one engine-wide lock (`maxConcurrent: 1`), maintain an
+`autoDiscardable: false` proxy tab with idle 1-shot reload on pre-POST
+401/login errors, restrict manual GET-only account/model probing
+(`GrokWebProbe`) to extension pages via `requireExtensionPageSender`, and route
+live conversation reads and at-most-once writes through `/engines/grokweb/*`,
+`/grok/conversations*`
+([gateway-grok-routes.mjs](scripts/lib/gateway-grok-routes.mjs), with v6 HTTP
+`413` JSON payload limits), and MCP `ask_engine`. Grok Web keeps conversations
+on `grok.com` with no local history cache and no exact recovery adapter.
+
 ## Unified engine runtime
 
 The [engine contract](docs/engine-contract.md) owns generation, explicit append,
@@ -160,7 +210,7 @@ history and run semantics. [contract](src/engines/contract.mjs),
 resource effects and terminal reduction; the serialized
 [store](src/engines/store.mjs) owns durable claims, bindings and leases.
 [Native adapters](src/engines/adapters.mjs) invoke native web transports
-directly (`chatgpt-proxy-service`, `gemini-web-service`)
+directly (`chatgpt-proxy-service`, `grok-proxy-service`, `gemini-web-service`)
 over the structured [execution sink](src/engines/execution-sink.mjs)
 (`ExecutionChannel`) rather than adapting back through extension Port mocks.
 
@@ -206,12 +256,12 @@ lower shared layers never import feature/UI layers, provider routing remains
 acyclic, `content-script.js` stays `<= 80 KiB`, Direction A tokens stay in
 parity across `src/styles/tokens.css`, `src/content-script/styles/tokens.css`,
 and `SHADOW_BASE_CSS`, `re2js` and `pdfjs-dist` stay isolated out of
-`shared.js`, `background.js`, `content-script.js` (and `PdfSandbox.js` loads
-`pdfjs` dynamically without bundling it), Chromium `web_accessible_resources`
-use `use_dynamic_url: true`, and retired engine/surface paths (`src/modules/`,
-DSH, Grok Web, `FloatingToolbar`, `DecisionCard`, `site-adapters`, `ChatPanel`)
-cannot be re-imported. Changing these boundaries requires updating this owner
-and the corresponding guards together.
+`shared.js`, `background.js`, `content-script.js`, and `grok-proxy.js` (and
+`PdfSandbox.js` loads `pdfjs` dynamically without bundling it), Chromium
+`web_accessible_resources` use `use_dynamic_url: true`, and retired
+engine/surface paths (`src/modules/`, DSH, `FloatingToolbar`, `DecisionCard`,
+`site-adapters`, `ChatPanel`) cannot be re-imported. Changing these boundaries
+requires updating this owner and the corresponding guards together.
 
 Shared runtime messages are defined in [the protocol](src/protocol/messages.mjs).
 Update senders and receivers through that owner. Provider-specific request,
@@ -221,13 +271,26 @@ interface contract, rather than being independently inferred by UI surfaces.
 Persisted settings and migrations belong to config storage. The browser function
 catalog projects existing selection tools alongside saved functions; this is
 separate from the retired extension-internal agent runtime. ChatGPT Web
-history/cache and acknowledged turn
-recovery have separate state owners under `src/services/clients/chatgpt-web/`;
-see [cache lifecycle](docs/cache-lifecycle.md) and
+history/cache and acknowledged turn recovery live under
+`src/services/clients/chatgpt-web/`, Gemini Web's isolated history library and
+multi-volume exporter live under `src/services/clients/gemini-web/` and
+[gemini-web-history-sync.mjs](src/background/gemini-web-history-sync.mjs), and
+both reuse the pure sync-pacing primitives in
+[sync-policy.mjs](src/services/history/sync-policy.mjs); see
+[cache lifecycle](docs/cache-lifecycle.md) and
 [gateway recovery](docs/api-server.md#at-most-once-writes-and-bounded-recovery).
 The [September stream study](docs/chatgpt-web-stream-resume.md) records its
 protocol sources. UI visibility does not
 determine whether an acknowledged remote turn has finished.
+
+Popup Ambient Health Lights ([health-lights.mjs](src/popup/health-lights.mjs),
+[HealthLightsStrip](src/popup/components/HealthLightsStrip.jsx)) separate
+engine-level chat blockers (red `danger`: `Gemini paused` from
+`geminiWebRuntimeV1.accountPause`, or `No engine`) from HTTP 429 history-sync
+safety locks (amber `warn`: `ChatGPT sync paused`, `Gemini sync paused`, or
+`History sync paused`, linking directly to `Data, History & Diagnostics` to
+unlock while confirming normal chat still works), as well as `Grok Web disabled`
+when an active track selects `grokweb/*` while Grok Web is turned off.
 
 MV3 service workers can restart. Store durable state in extension storage or
 the owning recovery journal, since module-local memory resets on restart.
@@ -277,8 +340,10 @@ Result consumers use final content only after successful completion.
 Local conversation records remain separate from remote continuation fields.
 Cross-provider switches advance a stored binding generation and clear remote
 fields; provider snapshots may restore only matching generations and providers.
-ChatGPT index mutations from proxy pages route to the background's serialized
-owner; a page-local Promise queue cannot serialize different JS contexts.
+ChatGPT index mutations from proxy pages (via `CHATGPT_WEB_CACHE_MUTATION`) and
+Gemini history index imports from extension pages (via
+`GEMINI_WEB_CACHE_MUTATION`) route to their respective background serialized
+owners; a page-local Promise queue cannot serialize different JS contexts.
 Local Box session mutations likewise use a named background owner and compare
 binding-parent generations before replacement. A stale window keeps its view
 and draft but blocks further input until the saved conversation is reopened;
@@ -298,7 +363,7 @@ durable once storage acknowledges the write.
 and [CI](.github/workflows/pr-tests.yml) declare the supported development
 runtime. Firefox MV2, `-without-katex-and-tiktoken` reduced archives, Safari
 packaging, the former extension-internal agent runtime, DeepSeek Harness
-(`src/modules/`), Grok Web, and 10 non-core UI locales are retired to git
+(`src/modules/`), and 10 non-core UI locales are retired to git
 history; old documents referring to them remain in `docs/history/` or frozen
 records.
 
@@ -426,7 +491,7 @@ without blocking personal workflows:
 | Capability | Source owner | Boundary & isolation rule |
 | --- | --- | --- |
 | Zero-host-CSS Shadow DOM overlays (`popover="manual"` top-layer) & host-DOM exceptions | [Shadow host](src/content-script/shadow-host.mjs), [Shadow mount](src/content-script/shadow-mount.mjs), [Shadow styles](src/content-script/shadow-styles.mjs), [InlineBubble](src/browser-assistant/InlineBubble.jsx), [Markdown](src/components/MarkdownRender/markdown.jsx) | `CONTENT_UI_CSS_FILES` is empty; all generic in-page overlays (micro-capsule, Command Bar, inline bubble, assistant dialog, jump-back notice, element picker, region capture, marginalia popover) mount 100% inside Shadow DOM with Direction A token parity, keyboard/IME event fencing, and feature-detected `popover="manual"` / `showPopover()` top-layer promotion (checking active `<dialog>` modals and falling back cleanly to `z-index`). Region screenshots and image actions route through `InlineBubble` with 1-click Side Panel handoff. Two native-page pieces mount in host DOM by design: ChatGPT's native enhancement dock ([enhancement-dock.mjs](src/native-chatgpt/enhancement-dock.mjs), styled via `native-dock.css` on `chatgpt.com`) and the cross-site paste status toast ([paste-controller.mjs](src/native-chatgpt/paste-controller.mjs), non-sensitive status/cancel chrome only). `build.mjs` extracts pre-inlined `data:font/woff2` KaTeX `@font-face` blocks into `katex-fonts.css`, linked once per page via `ensureKatexHostFonts()` with zero `/node_modules/` URLs |
-| Background assistant tasks & handoff | [Task service](src/background/assistant-task-service.mjs), [Task client](src/services/assistant-tasks.mjs), [Action badge](src/background/action-badge.mjs) | Bubble runs execute in background over virtual provider Ports (`assistantTasks` in `Browser.storage.local`, attachments stripped before persist), surviving bubble close with a 20s MV3 keepalive while active, rejecting duplicate active `taskId`s, and settling streams that end without `done: true` as `incomplete`. Non-extension-page `ASSISTANT_TASK_PORT` connections receive updates only for explicitly watched `taskId`s; task list, task delete, and URL session lookup strictly require an authenticated extension-page sender. Action badge priority stays `active/unread tasks > idle` |
+| Background assistant tasks & handoff | [Task service](src/background/assistant-task-service.mjs), [Task client](src/services/assistant-tasks.mjs), [Action badge](src/background/action-badge.mjs) | Bubble runs execute in background over virtual provider Ports (`assistantTasks` in `Browser.storage.local`, attachments stripped before persist), surviving bubble close with a 20s MV3 keepalive while active, rejecting duplicate active `taskId`s, and settling streams that end without `done: true` as `incomplete`. Non-extension-page `ASSISTANT_TASK_PORT` connections receive updates only for explicitly watched `taskId`s; task list, task delete, and URL session lookup strictly require an authenticated extension-page sender. Action badge priority stays `HTTP 429 history-sync rate-limit lock (amber #b45309, gated on enabled engines, single owner action-badge.mjs) > active/unread tasks > idle` |
 | Inline core locales & MV3 sandboxed offline PDF | [Locale sync](src/_locales/language-sync.mjs), [PDF reader](src/services/pdf-reader.mjs), `src/pages/PdfSandbox/index.html`, `src/pages/PdfSandbox/sandbox-entry.mjs`, [Build script](build.mjs) | Supported UI locales (`en`, `zh-hans`, `zh-hant`) are bundled inline. Offline PDF parsing runs inside a hidden `PdfSandbox.html` MV3 sandbox iframe (`sandbox.pages` + `content_security_policy.sandbox`, opaque `null` origin, zero `chrome.*` APIs, `isEvalSupported: false`, `useWorkerFetch: false`). The trusted parent extension page supplies the packaged `pdf.min.mjs` / `pdf.worker.min.mjs` sources (loaded as same-origin `blob:` URLs inside `PdfSandbox.html`), exchanges transferable `ArrayBuffer` messages via `postMessage`, and proxies trimmed CJK `.bcmap` reads via `BinaryDataFactory` over `postMessage`, avoiding opaque-origin CORS issues while keeping `pdfjs-dist` isolated from privileged extension APIs (`0` bytes bundled in `shared.js`, `background.js`, `content-script.js`, or `PdfSandbox.js`) |
 | Structured context, SSRF & prompt-injection data boundary | [Markdown extractor](src/browser-assistant/markdown-extract.mjs), [Element picker](src/content-script/element-picker.mjs), [Region capture](src/content-script/region-capture.mjs), [Capture service](src/background/capture-service.mjs), [Tab context](src/background/tab-context-service.mjs), `src/services/untrusted-context.mjs`, [API shared](src/services/apis/shared.mjs) | Readability + Turndown extracts structured Markdown while preserving frozen `blocks` for annotation switching; `capture-service.mjs`, `tab-context-service.mjs`, and `pdf-reader.mjs` enforce streaming byte caps and block non-`http(s)` or private/loopback/link-local image URLs for non-extension callers. `untrusted-context.mjs` frames untrusted webpage, PDF, and multi-tab content inside `<untrusted_web_context>` tags (escaping literal closing delimiters) so embedded page text cannot hijack model instructions. Element picker & region capture supply multimodal image attachments (`<= 4`) to OpenAI, Anthropic, Azure, Custom, and ChatGPT Web. Multi-tab synthesis extracts only user-checked tabs (2–5) and reports skipped/restricted tabs |
 | Personal Sync Pack & Side Panel downstream exits | `src/config/personal-sync-pack.mjs`, `scripts/build-personal-sync-pack.mjs`, `src/browser-assistant/personal-exits.mjs`, [DataDiagnosticsPage](src/options/pages/DataDiagnosticsPage.jsx), [PageContextBar](src/pages/IndependentPanel/PageContextBar.jsx) | `personal-sync-pack.mjs` (`chatgptbox.personal-sync-pack` v1) and `npm run pack:personal` idempotently bundle and merge portable skills and redaction rules without touching secrets, tokens, or activation-only keys (loaded only in Options, CLI, and tests to keep `re2js` out of core bundles). `personal-exits.mjs` powers the Side Panel's three zero-dust exits (Research Context Packet Markdown/download, Drafts Reading Card via `drafts://x-callback-url/create` with long-URL clipboard fallback + optional `outboundWebhookUrl`, and canonicalized Source Candidate TOML/JSON + optional `sourceInboxWebhookUrl`); webhook URLs default to `""`, validate as `http(s)://`, and fire only on explicit click |

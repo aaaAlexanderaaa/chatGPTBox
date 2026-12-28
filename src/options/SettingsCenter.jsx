@@ -20,6 +20,7 @@ import { GeneralTab } from '../popup/components/GeneralTab.jsx'
 import { AppearanceTab } from '../popup/components/AppearanceTab.jsx'
 import { EnginesTab } from '../popup/components/EnginesTab.jsx'
 import { ChatgptWebTab } from '../popup/components/ChatgptWebTab.jsx'
+import { GrokWebTab } from '../popup/components/GrokWebTab.jsx'
 import { GeminiWebTab } from '../popup/components/GeminiWebTab.jsx'
 import { ToolsTab } from '../popup/components/ToolsTab.jsx'
 import { FeaturesTab } from '../popup/components/FeaturesTab.jsx'
@@ -104,17 +105,29 @@ function SettingsCenter() {
     }
   }, [])
 
-  // Keep browser Back/Forward synchronized.
+  // Keep browser Back/Forward and in-tab hash navigation synchronized.
   useEffect(() => {
-    const onPopState = () => {
-      setActivePage(parseRouteFromLocation(window.location.search, window.location.hash))
+    const onLocationChange = () => {
+      const nextPage = parseRouteFromLocation(window.location.search, window.location.hash)
+      const nextSection = parseSectionFromLocation(window.location.search, window.location.hash)
+      setActivePage(nextPage)
       setExpandedTarget((prev) => ({
-        id: parseSectionFromLocation(window.location.search, window.location.hash),
+        id: nextSection,
         nonce: prev.nonce + 1,
       }))
+      if (window.location.hash) {
+        const normalized = buildUrlForPage(nextPage)
+        if (normalized.href !== window.location.href) {
+          window.history.replaceState(null, '', normalized)
+        }
+      }
     }
-    window.addEventListener('popstate', onPopState)
-    return () => window.removeEventListener('popstate', onPopState)
+    window.addEventListener('popstate', onLocationChange)
+    window.addEventListener('hashchange', onLocationChange)
+    return () => {
+      window.removeEventListener('popstate', onLocationChange)
+      window.removeEventListener('hashchange', onLocationChange)
+    }
   }, [])
 
   // Scroll smoothly to target disclosure drawer after search jump.
@@ -490,9 +503,16 @@ function SettingsCenter() {
               <GeminiWebTab
                 config={config}
                 updateConfig={updateConfig}
+                onOpenData={() => navigate('data', { sectionId: 'gemini-history-library' })}
                 expandedSection={expandedSection}
                 openNonce={openNonce}
               />
+            </div>
+          )}
+
+          {activePage === 'grokweb' && (
+            <div className="settings-card">
+              <GrokWebTab config={config} updateConfig={updateConfig} />
             </div>
           )}
 

@@ -3,11 +3,13 @@
 
 import { CHATGPT_WEB_DEFAULT_MODEL_SLUG } from './limits.mjs'
 import { LEGACY_CHATGPT_WEB_KEY_TO_SLUG } from './chatgpt-web-models.mjs'
+import { GROK_WEB_SLUGS } from './grok-web.mjs'
 import { GEMINI_WEB_MODEL } from './gemini-web.mjs'
 
 export const PROVIDER_SCHEMA_VERSION = 2
 
 export const L2_CHATGPT_WEB = 'chatgptweb'
+export const L2_GROK_WEB = 'grokweb'
 export const L2_GEMINI_WEB = 'geminiweb'
 
 export const L1_FORMATS = Object.freeze([
@@ -81,7 +83,7 @@ export const L1_PROVIDER_PRESETS = Object.freeze([
   },
 ])
 
-const RESERVED_PROVIDER_IDS = new Set([L2_CHATGPT_WEB, L2_GEMINI_WEB])
+const RESERVED_PROVIDER_IDS = new Set([L2_CHATGPT_WEB, L2_GROK_WEB, L2_GEMINI_WEB])
 
 export function createDefaultL1Providers() {
   return [
@@ -116,6 +118,9 @@ function canonicalizeEngineSelection(value) {
   if (parseEngineSelection(value)) return value
   if (value.startsWith('chatgptWeb') && LEGACY_CHATGPT_WEB_KEY_TO_SLUG[value]) {
     return formatEngineSelection(L2_CHATGPT_WEB, LEGACY_CHATGPT_WEB_KEY_TO_SLUG[value])
+  }
+  if (GROK_WEB_SLUGS[value]) {
+    return formatEngineSelection(L2_GROK_WEB, GROK_WEB_SLUGS[value])
   }
   return value
 }
@@ -201,6 +206,9 @@ export function resolveEngine(configOrSession, config) {
   if (providerId === L2_CHATGPT_WEB) {
     return { kind: 'chatgpt-web', providerId, modelId, selection }
   }
+  if (providerId === L2_GROK_WEB) {
+    return { kind: 'grok-web', providerId, modelId, selection }
+  }
   if (providerId === L2_GEMINI_WEB) {
     return { kind: 'gemini-web', providerId, modelId, selection }
   }
@@ -218,6 +226,10 @@ export function resolveEngine(configOrSession, config) {
 
 export function isUsingChatgptWebEngine(configOrSession) {
   return resolveEngine(configOrSession).kind === 'chatgpt-web'
+}
+
+export function isUsingGrokWebEngine(configOrSession) {
+  return resolveEngine(configOrSession).kind === 'grok-web'
 }
 
 export function isUsingGeminiWebEngine(configOrSession) {
@@ -350,6 +362,26 @@ export function enabledChatgptWebSelections(config) {
     }))
 }
 
+export function enabledGrokWebSelections(config) {
+  if (config?.grokWebEnabled !== true) return []
+  const catalog = Array.isArray(config?.grokWebAccountModels)
+    ? config.grokWebAccountModels.filter(Boolean)
+    : []
+  let enabled = Array.isArray(config?.grokWebEnabledModels)
+    ? config.grokWebEnabledModels.filter(Boolean)
+    : []
+  if (enabled.length === 0) return []
+  const catalogSet = new Set(catalog)
+  return enabled
+    .filter((slug) => catalog.length === 0 || catalogSet.has(slug))
+    .map((slug) => ({
+      value: formatEngineSelection(L2_GROK_WEB, slug),
+      providerId: L2_GROK_WEB,
+      modelId: slug,
+      providerName: 'Grok Web',
+    }))
+}
+
 export function enabledGeminiWebSelections(config) {
   if (config?.geminiWebEnabled !== true || config?.geminiWebReady !== true) return []
   const catalog = Array.isArray(config?.geminiWebAccountModels)
@@ -365,12 +397,13 @@ export function enabledGeminiWebSelections(config) {
 }
 
 /**
- * Enabled picker rows in product order: L1 → ChatGPT Web → Gemini Web.
+ * Enabled picker rows in product order: L1 → ChatGPT Web → Grok Web → Gemini Web.
  */
 export function listEnabledEngineSelections(config) {
   return [
     ...enabledL1Selections(config),
     ...enabledChatgptWebSelections(config),
+    ...enabledGrokWebSelections(config),
     ...enabledGeminiWebSelections(config),
   ]
 }
@@ -438,7 +471,7 @@ export function fallbackEngineSelection(config) {
 
 /**
  * Map leftover vendor keys (`chatgptApi5_4`, `customModel`, …) to a current
- * `{providerId}/{modelId}` selection. ChatGPT Web / Gemini Web / known L1 rows stay.
+ * `{providerId}/{modelId}` selection. ChatGPT Web / Grok Web / Gemini Web / known L1 rows stay.
  */
 export function coerceStoredEngineSelection(modelName, config) {
   const canonical = canonicalizeEngineSelection(modelName)

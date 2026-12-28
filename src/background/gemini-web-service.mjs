@@ -445,6 +445,8 @@ export function createGeminiWebService(deps = {}) {
   }
 
   const reservations = () => journal.stateAction((state) => holdsOf(state))
+  const hasActiveRuns = () => activeRuns.size > 0
+  const isAccountPaused = () => Boolean(journal.getObservedAccountPause())
 
   return {
     run,
@@ -458,6 +460,8 @@ export function createGeminiWebService(deps = {}) {
     readConversation: history.readConversation,
     recover: history.recover,
     reservations,
+    hasActiveRuns,
+    isAccountPaused,
   }
 }
 

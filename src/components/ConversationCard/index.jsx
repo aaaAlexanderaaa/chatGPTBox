@@ -10,6 +10,7 @@ import {
   engineSelectionLabel,
   getSelectionString,
   isUsingChatgptWebEngine as isUsingChatgptWebModel,
+  isUsingGrokWebEngine as isUsingGrokWebModel,
   isUsingGeminiWebEngine as isUsingGeminiWebModel,
 } from '../../config/engine-selection.mjs'
 import { useTranslation } from 'react-i18next'
@@ -22,6 +23,10 @@ import {
   deleteChatgptWebSessionSnapshot,
   restoreChatgptWebSessionSnapshot,
 } from '../../services/clients/chatgpt-web/thread-state.mjs'
+import {
+  deleteGrokWebSessionSnapshot,
+  restoreGrokWebSessionOnto,
+} from '../../services/clients/grok-web/thread-state.mjs'
 import { RuntimeMessage } from '../../protocol/messages.mjs'
 import { ConversationItemData } from './conversation-item.mjs'
 import { CardHeader } from './CardHeader.jsx'
@@ -143,7 +148,9 @@ function ConversationCard(props) {
     const dispatchGeneration = initialDispatchGeneration.current
     setIsReady(false)
     ;(async () => {
-      const restoredSession = await (isUsingChatgptWebModel(session)
+      const restoredSession = await (isUsingGrokWebModel(session)
+        ? restoreGrokWebSessionOnto(session)
+        : isUsingChatgptWebModel(session)
         ? restoreChatgptWebSessionSnapshot(session)
         : Promise.resolve(session)
       ).catch(() => session)
@@ -219,6 +226,9 @@ function ConversationCard(props) {
     config.chatgptWebEnabled,
     config.chatgptWebEnabledModels,
     config.chatgptWebAccountModels,
+    config.grokWebEnabled,
+    config.grokWebEnabledModels,
+    config.grokWebAccountModels,
     config.geminiWebEnabled,
     config.geminiWebReady,
     session.apiMode,
@@ -271,6 +281,8 @@ function ConversationCard(props) {
   const showMemoryNote = (nextModelName) => {
     if (isUsingChatgptWebModel({ modelName: nextModelName }))
       setEngineMemoryNote(t('ChatGPT Web keeps the conversation server-side'))
+    else if (isUsingGrokWebModel({ modelName: nextModelName }))
+      setEngineMemoryNote(t('Grok Web keeps the conversation server-side'))
     else if (isUsingGeminiWebModel({ modelName: nextModelName }))
       setEngineMemoryNote(
         t(
@@ -333,6 +345,9 @@ function ConversationCard(props) {
       }
       let cleanupFailed = false
       await deleteChatgptWebSessionSnapshot(session.sessionId).catch(() => {
+        cleanupFailed = true
+      })
+      await deleteGrokWebSessionSnapshot(session.sessionId).catch(() => {
         cleanupFailed = true
       })
       setConversationItemData(

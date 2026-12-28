@@ -173,9 +173,6 @@ async function engageHistoryRateLimitSafetyLock({ path, reason }) {
     },
   }))
   await Promise.resolve(Browser.alarms?.clear?.(CHATGPT_WEB_HISTORY_SYNC_ALARM)).catch(() => {})
-  const badgeApi = Browser.action || Browser.browserAction
-  await Promise.resolve(badgeApi?.setBadgeText?.({ text: '429' })).catch(() => {})
-  await Promise.resolve(badgeApi?.setBadgeBackgroundColor?.({ color: '#b91c1c' })).catch(() => {})
   return meta
 }
 
@@ -848,14 +845,8 @@ export async function stopChatgptWebConversationCacheSync() {
 }
 
 export async function unlockChatgptWebConversationSync() {
-  const config = await getUserConfig().catch(() => ({}))
-  if (config.chatgptWebHistorySyncEnabled !== true) {
-    const error = new Error('Enable ChatGPT history synchronization before unlocking it')
-    error.code = 'CHATGPT_HISTORY_SYNC_DISABLED'
-    throw error
-  }
   const unlockedAt = new Date().toISOString()
-  const nextMeta = await updateConversationMeta((meta) => ({
+  return await updateConversationMeta((meta) => ({
     ...meta,
     safetyLock: null,
     lastSyncError: null,
@@ -868,9 +859,6 @@ export async function unlockChatgptWebConversationSync() {
       updatedAt: unlockedAt,
     },
   }))
-  const badgeApi = Browser.action || Browser.browserAction
-  await Promise.resolve(badgeApi?.setBadgeText?.({ text: '' })).catch(() => {})
-  return nextMeta
 }
 
 export async function listChatgptWebConversations({

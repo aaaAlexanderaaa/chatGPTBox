@@ -140,6 +140,38 @@ export function sanitizeImportedConfig(imported, existingConfig = null) {
       ? filtered.geminiWebThinkingLevel
       : ''
   }
+  if ('geminiWebHistorySyncEnabled' in filtered) {
+    filtered.geminiWebHistorySyncEnabled = filtered.geminiWebHistorySyncEnabled === true
+  }
+  if ('geminiWebHistoryAutoSyncMode' in filtered) {
+    filtered.geminiWebHistoryAutoSyncMode = ['off', 'adaptive', 'fixed'].includes(
+      filtered.geminiWebHistoryAutoSyncMode,
+    )
+      ? filtered.geminiWebHistoryAutoSyncMode
+      : 'off'
+  }
+  if ('geminiWebHistorySyncOnlyWhenIdle' in filtered) {
+    filtered.geminiWebHistorySyncOnlyWhenIdle = filtered.geminiWebHistorySyncOnlyWhenIdle !== false
+  }
+  if ('geminiWebHistoryHydrateOrder' in filtered) {
+    filtered.geminiWebHistoryHydrateOrder = ['updated', 'oldest'].includes(
+      filtered.geminiWebHistoryHydrateOrder,
+    )
+      ? filtered.geminiWebHistoryHydrateOrder
+      : 'updated'
+  }
+  if ('geminiWebHistoryHydrateRefreshListFirst' in filtered) {
+    filtered.geminiWebHistoryHydrateRefreshListFirst =
+      filtered.geminiWebHistoryHydrateRefreshListFirst === true
+  }
+  if ('grokWebEnabled' in filtered) {
+    filtered.grokWebEnabled = filtered.grokWebEnabled === true
+  }
+  if ('grokWebEnabledModels' in filtered) {
+    filtered.grokWebEnabledModels = Array.isArray(filtered.grokWebEnabledModels)
+      ? filtered.grokWebEnabledModels.filter((slug) => typeof slug === 'string' && slug.trim())
+      : []
+  }
   if ('themeMode' in filtered && !['auto', 'light', 'dark'].includes(filtered.themeMode)) {
     filtered.themeMode = defaultConfig.themeMode
   }

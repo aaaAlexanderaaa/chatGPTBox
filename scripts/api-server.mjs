@@ -12,6 +12,7 @@ import {
 } from './lib/bridge-auth.mjs'
 import { allowedClientOrigin, isAllowedHost, clientRole } from './lib/gateway-access.mjs'
 import { OperationLedger } from './lib/operation-ledger.mjs'
+import { matchGrokConversationRoute } from './lib/grok-conversation-routes.mjs'
 import {
   InvalidPathEncodingError,
   decodeRequestId,
@@ -23,6 +24,7 @@ import { createGatewayBridgeSession } from './lib/gateway-bridge-session.mjs'
 import { createGatewayWriteOperations } from './lib/gateway-write-operations.mjs'
 import { createGatewayCompletionHandlers } from './lib/gateway-completions.mjs'
 import { createGatewayChatgptHandlers } from './lib/gateway-chatgpt-routes.mjs'
+import { createGatewayGrokHandlers } from './lib/gateway-grok-routes.mjs'
 
 // ---------------------------------------------------------------------------
 // Configuration: CLI args > env vars > defaults
@@ -179,6 +181,7 @@ const chatgptRoutes = createGatewayChatgptHandlers({
   attachmentStore,
   imageSendOperations,
 })
+const grokRoutes = createGatewayGrokHandlers({ bridge, writeOps, operationLedger })
 
 // ---------------------------------------------------------------------------
 // Status & Health
@@ -328,6 +331,13 @@ async function handleHttpRequest(req, res) {
   const conversationRefreshMatch = url.pathname.match(
     /^\/chatgpt\/conversations\/([^/]+)\/refresh$/,
   )
+  let grokRoute
+  try {
+    grokRoute = matchGrokConversationRoute(url.pathname)
+  } catch (error) {
+    if (error instanceof URIError) throw new InvalidPathEncodingError('Invalid URL path encoding')
+    throw error
+  }
 
   if (url.pathname === '/chatgpt/attachments' && req.method === 'POST') {
     await chatgptRoutes.handleAttachmentUpload(req, res)
@@ -403,6 +413,16 @@ async function handleHttpRequest(req, res) {
       decodeRequestId(conversationRefreshMatch[1]),
       url,
     )
+  } else if (grokRoute?.kind === 'collection' && req.method === 'GET') {
+    await grokRoutes.handleGrokConversationList(url, res)
+  } else if (grokRoute?.kind === 'collection' && req.method === 'POST') {
+    await grokRoutes.handleGrokConversationCreate(req, res)
+  } else if (grokRoute?.kind === 'item' && req.method === 'GET') {
+    await grokRoutes.handleGrokConversationGet(grokRoute.id, res)
+  } else if (grokRoute?.kind === 'messages' && req.method === 'POST') {
+    await grokRoutes.handleGrokConversationMessage(req, res, grokRoute.id)
+  } else if (grokRoute?.kind === 'refresh' && req.method === 'POST') {
+    await grokRoutes.handleGrokConversationRefresh(grokRoute.id, res)
   } else {
     res.writeHead(404, { 'Content-Type': 'application/json' })
     res.end(

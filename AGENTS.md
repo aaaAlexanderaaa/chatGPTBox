@@ -2,10 +2,10 @@
 
 ChatGPTBox is a **personal-first, source-public** Preact browser extension targeting
 **Chromium Manifest V3**, with all-site page functions, local privacy redaction,
-AI connections (**ChatGPT Web**, **Gemini Web**, and custom OpenAI-compatible,
+AI connections (**ChatGPT Web**, **Gemini Web**, **Grok Web**, and custom OpenAI-compatible,
 Anthropic, Azure, Completions, and Ollama APIs), and optional local Node.js API
 and MCP servers. Supported UI locales are `en`, `zh-hans`, and `zh-hant` (inline);
-Firefox MV2, `-without-katex-and-tiktoken`, DeepSeek Harness, Grok Web, and 10
+Firefox MV2, `-without-katex-and-tiktoken`, DeepSeek Harness, and 10
 non-core locales are retired to git history. Core extension and gateway paths are
 `stable`; new experimental surfaces may move faster as `prototype` or `usable`
 work before hardening.
@@ -89,8 +89,8 @@ Check three perspectives together before choosing design or process depth:
 - **Use exact current UI labels**: [SettingsCenter](src/options/SettingsCenter.jsx)
   owns current settings navigation organized into 4 sidebar groups (`Workspace`:
   `General & Shortcuts`, `Appearance & Interaction`, `Functions`; `Engines`:
-  `Engines & API` plus dynamic sub-pages for enabled web engines `ChatGPT Web`
-  and `Gemini Web`; `Sites & Privacy`: `Privacy & Redaction`,
+  `Engines & API` plus dynamic sub-pages for enabled web engines `ChatGPT Web`,
+  `Gemini Web`, and `Grok Web`; `Sites & Privacy`: `Privacy & Redaction`,
   `Sites & Enhancements`; `Gateway & Data`: `Local API & MCP`,
   `Data, History & Diagnostics`).
 - **Maintain docs at their owners**: Reconcile guides and plan states at

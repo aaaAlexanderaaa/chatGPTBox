@@ -287,6 +287,27 @@ describe('Gemini wire-parser', () => {
     expect(parseGeminiTurnInner([])).toBeNull()
   })
 
+  it('marks batchexecute wrb rate-limit errors (8 / 1037) with status 429 and accountBlocked:false while preserving auth accountBlocked:true', () => {
+    for (const errCode of [8, 1037]) {
+      const wire = wrapChunked([[['wrb.fr', 'MaZiqc', null, null, null, [errCode]]]])
+      const envelopes = parseBatchexecuteResponse(wire, 'MaZiqc')
+      expect(envelopes).toHaveLength(1)
+      expect(envelopes[0].error).toMatchObject({
+        code: 'GEMINI_RATE_LIMITED',
+        status: 429,
+        accountBlocked: false,
+      })
+    }
+
+    const authWire = wrapChunked([[['wrb.fr', 'hNvQHb', null, null, null, [16]]]])
+    const authEnvelopes = parseBatchexecuteResponse(authWire, 'hNvQHb')
+    expect(authEnvelopes).toHaveLength(1)
+    expect(authEnvelopes[0].error).toMatchObject({
+      code: 'GEMINI_SIGN_IN_REQUIRED',
+      accountBlocked: true,
+    })
+  })
+
   it('recognizes Helium and 4 Helium model labels in parseGeminiTurnInner', () => {
     expect(parseGeminiTurnInner(makeInnerPayload({ modelLabel: 'Helium' }))).toMatchObject({
       modelLabel: 'Helium',

@@ -14,6 +14,10 @@ import {
   registerChatgptWebCacheMutationOwner,
 } from '../services/clients/chatgpt-web/conversation-cache.mjs'
 import {
+  applyGeminiWebCacheMutation,
+  registerGeminiWebCacheMutationOwner,
+} from '../services/clients/gemini-web/history-cache.mjs'
+import {
   applyLocalSessionMutation,
   querySessionsByUrl,
   registerLocalSessionMutationOwner,
@@ -50,6 +54,8 @@ import {
 } from './chatgpt-proxy-service.mjs'
 import { sidePanelPaths, whitelistSidePanelPath } from './sidepanel-path.mjs'
 import { geminiWebService } from './gemini-web-service.mjs'
+import { createGeminiHistorySyncController } from './gemini-web-history-sync.mjs'
+import { triggerManualGrokProbe } from './grok-probe-service.mjs'
 import { runProtocolProbeOnOpenTabs } from './protocol-probe-service.mjs'
 import { getChatgptWebPageIntegrityForSender } from './chatgpt-page-integrity.mjs'
 import {
@@ -173,9 +179,23 @@ function validateInputDraftPayloadForSender(data, sender, { requireUrlMatch = fa
 export function createMessageRouter({
   assistantTaskService = null,
   inputDraftService = createInputDraftService(),
+  geminiHistorySyncController = null,
 } = {}) {
   registerChatgptWebCacheMutationOwner()
+  registerGeminiWebCacheMutationOwner()
   registerLocalSessionMutationOwner()
+  let fallbackGeminiHistorySyncController = null
+  const getGeminiHistorySyncController = () => {
+    if (geminiHistorySyncController) return geminiHistorySyncController
+    if (!fallbackGeminiHistorySyncController) {
+      fallbackGeminiHistorySyncController = createGeminiHistorySyncController({
+        geminiService: geminiWebService,
+        getConfig: getUserConfig,
+        browser: { alarms: Browser.alarms },
+      })
+    }
+    return fallbackGeminiHistorySyncController
+  }
   const geminiSettingsCall = (method, sender, data) => {
     requireExtensionPageSender(
       sender,
@@ -226,8 +246,10 @@ export function createMessageRouter({
   }
 
   const routedHandlers = {
-    [RuntimeMessage.EngineRequest]: (message, sender) =>
-      engineRequestReply(message.data || {}, sender),
+    [RuntimeMessage.EngineRequest]: (message, sender) => {
+      requireExtensionPageSender(sender, 'Engine requests require an extension page')
+      return engineRequestReply(message.data || {}, sender)
+    },
     [RuntimeMessage.EngineBridgeRequest]: (message, sender) =>
       engineRequestReply(message.data || {}, sender, { bridge: true }),
     [RuntimeMessage.GeminiWebInspect]: (_message, sender) => geminiSettingsCall('inspect', sender),
@@ -582,14 +604,100 @@ export function createMessageRouter({
       )
       return reconcileChatgptWebHydrateStateWithFallback()
     },
+    [RuntimeMessage.GeminiWebSyncConversations]: (message, sender) => {
+      requireExtensionPageSender(sender, 'Gemini history sync controls require an extension page')
+      return getGeminiHistorySyncController().syncConversationList(message.data || {})
+    },
+    [RuntimeMessage.GeminiWebStopConversationSync]: (_message, sender) => {
+      requireExtensionPageSender(sender, 'Gemini history sync controls require an extension page')
+      return getGeminiHistorySyncController().stopConversationSync()
+    },
+    [RuntimeMessage.GeminiWebUnlockConversationSync]: (_message, sender) => {
+      requireExtensionPageSender(sender, 'Gemini history sync controls require an extension page')
+      return getGeminiHistorySyncController().unlockConversationSync()
+    },
+    [RuntimeMessage.GeminiWebHydrateConversations]: (message, sender) => {
+      requireExtensionPageSender(
+        sender,
+        'Gemini history hydration controls require an extension page',
+      )
+      const payload = message.data && typeof message.data === 'object' ? { ...message.data } : {}
+      if (payload.order === 'oldest') payload.order = 'updated_asc'
+      return getGeminiHistorySyncController().hydrateConversations(payload)
+    },
+    [RuntimeMessage.GeminiWebStopConversationHydrate]: (_message, sender) => {
+      requireExtensionPageSender(
+        sender,
+        'Gemini history hydration controls require an extension page',
+      )
+      return getGeminiHistorySyncController().stopConversationHydrate()
+    },
+    [RuntimeMessage.GeminiWebRetryHydrateFailure]: (message, sender) => {
+      requireExtensionPageSender(
+        sender,
+        'Gemini history hydration controls require an extension page',
+      )
+      return getGeminiHistorySyncController().retryHydrateFailure(message.data?.conversationId)
+    },
+    [RuntimeMessage.GeminiWebClearHydrateFailures]: (_message, sender) => {
+      requireExtensionPageSender(
+        sender,
+        'Gemini history hydration controls require an extension page',
+      )
+      return getGeminiHistorySyncController().clearHydrateFailures()
+    },
+    [RuntimeMessage.GeminiWebResetHydrateCircuit]: (_message, sender) => {
+      requireExtensionPageSender(
+        sender,
+        'Gemini history hydration controls require an extension page',
+      )
+      return getGeminiHistorySyncController().resetHydrateCircuit()
+    },
+    [RuntimeMessage.GeminiWebReconcileHydrate]: (_message, sender) => {
+      requireExtensionPageSender(
+        sender,
+        'Gemini history hydration controls require an extension page',
+      )
+      return getGeminiHistorySyncController().reconcileHydrateState()
+    },
+    [RuntimeMessage.GeminiWebReadConversationForExport]: (message, sender) => {
+      requireExtensionPageSender(sender, 'Gemini history export requires an extension page')
+      const { reference, conversationId, ...options } =
+        message.data && typeof message.data === 'object' ? message.data : {}
+      return getGeminiHistorySyncController().readConversationForExport(
+        reference || conversationId || '',
+        options,
+      )
+    },
+    [RuntimeMessage.GeminiWebCacheMutation]: (message, sender) => {
+      requireExtensionPageSender(
+        sender,
+        'Gemini conversation cache mutation requires an extension page',
+      )
+      return applyGeminiWebCacheMutation(message.data?.method, message.data?.payload)
+    },
     [RuntimeMessage.ProtocolProbeRun]: (_message, sender) => {
       requireExtensionPageSender(sender, 'Protocol checks require an extension page')
       return runProtocolProbeOnOpenTabs({ trigger: 'manual' })
     },
+    [RuntimeMessage.GrokWebProbe]: (_message, sender) => {
+      requireExtensionPageSender(sender, 'Grok account refresh requires an extension page')
+      return triggerManualGrokProbe()
+    },
   }
 
+  const contentScriptLegacyControls = new Set([
+    RuntimeMessage.DeleteConversation,
+    RuntimeMessage.Feedback,
+  ])
+
   return (message, sender) => {
-    if (legacyControlForMessage(message?.type)) return executeLegacyEngineControl(message, sender)
+    if (legacyControlForMessage(message?.type)) {
+      if (!contentScriptLegacyControls.has(message.type)) {
+        requireExtensionPageSender(sender, 'Engine control requests require an extension page')
+      }
+      return executeLegacyEngineControl(message, sender)
+    }
     const handler = routedHandlers[message?.type]
     if (!handler) return undefined
     return handler(message, sender)

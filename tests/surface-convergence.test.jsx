@@ -29,6 +29,7 @@ import { computePopupHealthLights } from '../src/popup/health-lights.mjs'
 import { HealthLightsStrip } from '../src/popup/components/HealthLightsStrip.jsx'
 import { GeneralTab } from '../src/popup/components/GeneralTab.jsx'
 import { EnginesTab } from '../src/popup/components/EnginesTab.jsx'
+import { GrokWebTab } from '../src/popup/components/GrokWebTab.jsx'
 import { DataDiagnosticsPage } from '../src/options/pages/DataDiagnosticsPage.jsx'
 import SettingsCenter from '../src/options/SettingsCenter.jsx'
 import {
@@ -362,9 +363,50 @@ describe('Surface 3 Popup Control & Ambient Health-Light Hub', () => {
       chatgptRuntimePaused: true,
     })
     expect(ePaused).toMatchObject({
-      status: 'danger',
-      badge: 'ChatGPT paused',
+      status: 'warn',
+      badge: 'ChatGPT sync paused',
       targetPage: 'data',
+      targetSection: 'chatgpt-history-library',
+      degradationInfo: { kind: 'history_sync_rate_limited', engine: 'ChatGPT Web' },
+    })
+    expect(ePaused.degradationDetail).toContain('normal chat still works')
+
+    const [, eGemSyncPaused] = computePopupHealthLights({
+      config: { ...baseConfig, geminiWebEnabled: true },
+      geminiHistorySyncRateLimited: true,
+    })
+    expect(eGemSyncPaused).toMatchObject({
+      status: 'warn',
+      badge: 'Gemini sync paused',
+      targetPage: 'data',
+      targetSection: 'gemini-history-library',
+      degradationInfo: { kind: 'history_sync_rate_limited', engine: 'Gemini Web' },
+    })
+
+    const [, eBothSyncPaused] = computePopupHealthLights({
+      config: { ...baseConfig, geminiWebEnabled: true },
+      chatgptHistorySyncRateLimited: true,
+      geminiHistorySyncRateLimited: true,
+    })
+    expect(eBothSyncPaused).toMatchObject({
+      status: 'warn',
+      badge: 'History sync paused',
+      targetPage: 'data',
+      targetSection: 'chatgpt-history-library',
+      degradationInfo: { kind: 'history_sync_rate_limited', engine: 'ChatGPT & Gemini' },
+    })
+
+    const [, eGrokDisabled] = computePopupHealthLights({
+      config: {
+        ...baseConfig,
+        grokWebEnabled: false,
+        fastEngineSelection: 'grokweb/grok-4',
+      },
+    })
+    expect(eGrokDisabled).toMatchObject({
+      status: 'warn',
+      badge: 'Grok Web disabled',
+      targetPage: 'engines',
     })
 
     const [, eNoToken] = computePopupHealthLights({
@@ -393,7 +435,12 @@ describe('Surface 3 Popup Control & Ambient Health-Light Hub', () => {
       config: { ...baseConfig, geminiWebEnabled: true },
       geminiRuntimePaused: true,
     })
-    expect(eGemPaused).toMatchObject({ status: 'danger', targetPage: 'geminiweb' })
+    expect(eGemPaused).toMatchObject({
+      status: 'danger',
+      badge: 'Gemini paused',
+      targetPage: 'geminiweb',
+      targetSection: 'gemini-maintenance',
+    })
 
     const [, eNoKey] = computePopupHealthLights({
       config: {
@@ -585,13 +632,14 @@ describe('Surface 3 Popup Control & Ambient Health-Light Hub', () => {
     await act(async () => {
       engineLight.click()
     })
-    expect(onOpenSettings).toHaveBeenCalledWith('geminiweb')
+    expect(onOpenSettings).toHaveBeenCalledWith('geminiweb', 'gemini-maintenance')
   })
 
-  it('reads ChatGPT rate_limited safetyLock and exposes localized aria-label/title for PoW degradation in HealthLightsStrip', async () => {
+  it('reads ChatGPT and Gemini rate_limited safetyLocks as warn lights and exposes localized aria-label/title for PoW degradation in HealthLightsStrip', async () => {
     vi.spyOn(Browser.storage.local, 'get').mockResolvedValue({
       chatgptWebConversationMeta: { safetyLock: { reason: 'rate_limited' } },
     })
+    const onOpenSettings = vi.fn()
 
     await act(async () => {
       render(
@@ -599,7 +647,7 @@ describe('Surface 3 Popup Control & Ambient Health-Light Hub', () => {
           config={baseConfig}
           host="example.com"
           isRedactionSite={false}
-          onOpenSettings={() => {}}
+          onOpenSettings={onOpenSettings}
         />,
         root,
       )
@@ -608,8 +656,47 @@ describe('Surface 3 Popup Control & Ambient Health-Light Hub', () => {
     await act(tick)
 
     const pausedLight = root.querySelector('[data-health-light="engines"]')
-    expect(pausedLight.getAttribute('data-health-status')).toBe('danger')
-    expect(pausedLight.textContent).toContain('ChatGPT paused')
+    expect(pausedLight.getAttribute('data-health-status')).toBe('warn')
+    expect(pausedLight.textContent).toContain('ChatGPT sync paused')
+    expect(pausedLight.getAttribute('title')).toContain(
+      'ChatGPT Web history sync paused after HTTP 429 (normal chat still works)',
+    )
+    await act(async () => {
+      pausedLight.click()
+    })
+    expect(onOpenSettings).toHaveBeenCalledWith('data', 'chatgpt-history-library')
+
+    act(() => render(null, root))
+    onOpenSettings.mockClear()
+
+    vi.spyOn(Browser.storage.local, 'get').mockResolvedValue({
+      geminiWebConversationMeta: { safetyLock: { reason: 'rate_limited' } },
+    })
+
+    await act(async () => {
+      render(
+        <HealthLightsStrip
+          config={{ ...baseConfig, geminiWebEnabled: true }}
+          host="example.com"
+          isRedactionSite={false}
+          onOpenSettings={onOpenSettings}
+        />,
+        root,
+      )
+    })
+    await act(tick)
+    await act(tick)
+
+    const gemSyncLight = root.querySelector('[data-health-light="engines"]')
+    expect(gemSyncLight.getAttribute('data-health-status')).toBe('warn')
+    expect(gemSyncLight.textContent).toContain('Gemini sync paused')
+    expect(gemSyncLight.getAttribute('aria-label')).toContain(
+      'Gemini Web history sync paused after HTTP 429 (normal chat still works)',
+    )
+    await act(async () => {
+      gemSyncLight.click()
+    })
+    expect(onOpenSettings).toHaveBeenCalledWith('data', 'gemini-history-library')
 
     act(() => render(null, root))
 
@@ -743,6 +830,9 @@ describe('R1 Surface & UX polish (Command Bar, Settings, Side Panel Exits)', () 
       expect(
         SETTINGS_SEARCH_ITEMS.find((item) => item.id === 'personal-exit-endpoints')?.sectionId,
       ).toBe('personal-exit-endpoints')
+      expect(
+        SETTINGS_SEARCH_ITEMS.find((item) => item.id === 'gemini-history-library')?.sectionId,
+      ).toBe('gemini-history-library')
       expect(parseSectionFromLocation('?tab=data&settings_only=true', '#personal-exit-endpoints')).toBe(
         'personal-exit-endpoints',
       )
@@ -763,12 +853,101 @@ describe('R1 Surface & UX polish (Command Bar, Settings, Side Panel Exits)', () 
       await act(tick)
       expect(root.textContent).toContain('Theme')
       expect(root.textContent).not.toContain('No matching settings')
+
+      // SettingsCenter: clearing #hash on hashchange allows repeat popup deep-link clicks to re-expand
+      act(() => render(null, root))
+      window.history.replaceState(null, '', '/options.html?tab=data')
+      await act(async () => {
+        render(<SettingsCenter />, root)
+      })
+      await act(tick)
+      await act(async () => {
+        window.history.replaceState(null, '', '/options.html?tab=data#gemini-history-library')
+        window.dispatchEvent(new HashChangeEvent('hashchange'))
+      })
+      await act(tick)
+      expect(window.location.hash).toBe('')
+      const gemDisclosureBtn = root.querySelector('#gemini-history-library > button')
+      expect(gemDisclosureBtn.getAttribute('aria-expanded')).toBe('true')
+
+      // Collapse disclosure manually, then fire the exact same #hash deep-link a second time
+      await act(async () => {
+        gemDisclosureBtn.click()
+      })
+      expect(gemDisclosureBtn.getAttribute('aria-expanded')).toBe('false')
+      await act(async () => {
+        window.history.replaceState(null, '', '/options.html?tab=data#gemini-history-library')
+        window.dispatchEvent(new HashChangeEvent('hashchange'))
+      })
+      await act(tick)
+      expect(window.location.hash).toBe('')
+      expect(gemDisclosureBtn.getAttribute('aria-expanded')).toBe('true')
     } finally {
       act(() => render(null, root))
       Browser.runtime.getManifest = prevManifest
       Browser.tabs.create = prevCreate
       Browser.storage.local.onChanged = prevStorageOnChanged
     }
+  })
+
+  it('renders localized Grok plan labels, handles probedTab === false before signedIn, and uses role="alert" for probe errors in GrokWebTab', async () => {
+    const sendSpy = vi.spyOn(Browser.runtime, 'sendMessage')
+
+    for (const [tier, expectedLabel] of [
+      ['basic', 'Grok Basic'],
+      ['super', 'SuperGrok'],
+      ['heavy', 'SuperGrok Heavy'],
+    ]) {
+      act(() => render(null, root))
+      await act(async () => {
+        render(
+          <GrokWebTab
+            config={{
+              grokWebEnabled: true,
+              grokWebSignedIn: true,
+              grokWebAccountTier: tier,
+              grokWebAccountModels: ['grok-chat-fast'],
+              grokWebEnabledModels: ['grok-chat-fast'],
+            }}
+            updateConfig={vi.fn()}
+          />,
+          root,
+        )
+      })
+      expect(root.textContent).toContain(`Grok plan: ${expectedLabel}`)
+      expect(root.textContent).not.toContain(`Grok plan: ${tier}`)
+    }
+
+    // probedTab === false with grokWebSignedIn: true must NOT falsely report 0 models detected
+    sendSpy.mockResolvedValueOnce({
+      ok: true,
+      hasOpenTab: true,
+      probedTab: false,
+      grokWebSignedIn: true,
+      grokWebAccountModels: [],
+    })
+    const refreshBtn = [...root.querySelectorAll('button')].find((b) =>
+      b.textContent.includes('Refresh account & models'),
+    )
+    await act(async () => {
+      refreshBtn.click()
+    })
+    await act(tick)
+    expect(root.querySelector('[role="status"]')?.textContent).toContain(
+      'did not respond to the account check',
+    )
+    expect(root.textContent).not.toContain('Detected 0 models')
+
+    // Catch / error path renders role="alert" with text-destructive
+    sendSpy.mockRejectedValueOnce(new Error('Background offline'))
+    await act(async () => {
+      refreshBtn.click()
+    })
+    await act(tick)
+    const alertEl = root.querySelector('[role="alert"]')
+    expect(alertEl).not.toBeNull()
+    expect(alertEl.className).toContain('text-destructive')
+    expect(alertEl.textContent).toContain('Background offline')
   })
 
   it('guards Sync Pack on configReadState, renames Side Panel label, and reports paste-guard reset errors in DataDiagnosticsPage', async () => {

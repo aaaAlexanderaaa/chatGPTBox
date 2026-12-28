@@ -250,7 +250,7 @@ function emptyTurnState(transport) {
   }
 }
 
-function parseWrbErrorCode(row) {
+function parseWrbErrorCode(row, { blockAccountOnRateLimit = true } = {}) {
   const errSlot = row?.[5]
   if (!Array.isArray(errSlot) || !errSlot.length) return null
   const code = Number(errSlot[0])
@@ -258,7 +258,8 @@ function parseWrbErrorCode(row) {
   if (code === 8 || code === 1037) {
     return {
       code: 'GEMINI_RATE_LIMITED',
-      accountBlocked: true,
+      status: 429,
+      accountBlocked: blockAccountOnRateLimit === true,
       message: 'Gemini reported a quota or rate limit. Check its website before sending again.',
     }
   }
@@ -408,7 +409,7 @@ export function parseBatchexecuteResponse(raw, expectedRpcId = '') {
       if (!Array.isArray(row) || row[0] !== 'wrb.fr') continue
       const rpcId = typeof row[1] === 'string' ? row[1] : ''
       if (expectedRpcId && rpcId !== expectedRpcId) continue
-      const rowError = parseWrbErrorCode(row)
+      const rowError = parseWrbErrorCode(row, { blockAccountOnRateLimit: false })
       if (rowError) {
         results.push({ rpcId, error: rowError, payload: null })
         continue

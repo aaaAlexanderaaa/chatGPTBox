@@ -430,10 +430,10 @@ describe('ChatGPT Web silent degradation telemetry', () => {
     })
     expect(staleOk.status).toBe('ok')
 
-    // Paused account always takes priority over advisory degradation warnings
-    const [, pausedDanger] = computePopupHealthLights({
+    // History-sync 429 safety lock surfaces as amber warn (not engine danger) and takes priority over advisory degradation warnings
+    const [, syncPausedWarn] = computePopupHealthLights({
       config: baseHealthConfig,
-      chatgptRuntimePaused: true,
+      chatgptHistorySyncRateLimited: true,
       chatgptWebHealth: {
         observedAt: freshNow,
         requestedModel: 'gpt-5-4-pro',
@@ -443,10 +443,32 @@ describe('ChatGPT Web silent degradation telemetry', () => {
         powSeverity: 'severe',
       },
     })
-    expect(pausedDanger).toMatchObject({
-      status: 'danger',
-      badge: 'ChatGPT paused',
+    expect(syncPausedWarn).toMatchObject({
+      status: 'warn',
+      badge: 'ChatGPT sync paused',
       targetPage: 'data',
+      targetSection: 'chatgpt-history-library',
+    })
+
+    // Real Gemini account pause takes danger priority over history-sync locks and advisory warnings
+    const [, geminiPausedDanger] = computePopupHealthLights({
+      config: { ...baseHealthConfig, geminiWebEnabled: true },
+      chatgptHistorySyncRateLimited: true,
+      geminiRuntimePaused: true,
+      chatgptWebHealth: {
+        observedAt: freshNow,
+        requestedModel: 'gpt-5-4-pro',
+        actualModel: 'gpt-4o-mini',
+        modelMismatch: true,
+        powDifficulty: '000032',
+        powSeverity: 'severe',
+      },
+    })
+    expect(geminiPausedDanger).toMatchObject({
+      status: 'danger',
+      badge: 'Gemini paused',
+      targetPage: 'geminiweb',
+      targetSection: 'gemini-maintenance',
     })
   })
 

@@ -100,6 +100,10 @@ export const RuntimeMessage = {
   ChatgptProxyControlRequest: 'CHATGPT_PROXY_CONTROL_REQUEST',
   ChatgptWebPageIntegrity: 'CHATGPT_WEB_PAGE_INTEGRITY',
 
+  // Grok proxy tab request relay (background -> content-script)
+  GrokProxyRequest: 'GROK_PROXY_REQUEST',
+  GrokProxyControlRequest: 'GROK_PROXY_CONTROL_REQUEST',
+
   // ChatGPT Web conversation cache APIs (UI -> background)
   ChatgptWebListConversations: 'CHATGPT_WEB_LIST_CONVERSATIONS',
   ChatgptWebCacheMutation: 'CHATGPT_WEB_CACHE_MUTATION',
@@ -120,12 +124,30 @@ export const RuntimeMessage = {
   ChatgptWebListModels: 'CHATGPT_WEB_LIST_MODELS',
   ChatgptWebListProjects: 'CHATGPT_WEB_LIST_PROJECTS',
   ChatgptWebUploadImages: 'CHATGPT_WEB_UPLOAD_IMAGES',
+  GrokWebListModels: 'GROK_WEB_LIST_MODELS',
+  GrokWebProbe: 'GROK_WEB_PROBE',
   GeminiWebInspect: 'GEMINI_WEB_INSPECT',
   GeminiWebOpen: 'GEMINI_WEB_OPEN',
   GeminiWebReview: 'GEMINI_WEB_REVIEW',
   GeminiWebRebindAccount: 'GEMINI_WEB_REBIND_ACCOUNT',
   GeminiWebCloseIdleTabs: 'GEMINI_WEB_CLOSE_IDLE_TABS',
   GeminiWebListModels: 'GEMINI_WEB_LIST_MODELS',
+  GeminiWebCacheMutation: 'GEMINI_WEB_CACHE_MUTATION',
+  GeminiWebSyncConversations: 'GEMINI_WEB_SYNC_CONVERSATIONS',
+  GeminiWebStopConversationSync: 'GEMINI_WEB_STOP_CONVERSATION_SYNC',
+  GeminiWebUnlockConversationSync: 'GEMINI_WEB_UNLOCK_CONVERSATION_SYNC',
+  GeminiWebHydrateConversations: 'GEMINI_WEB_HYDRATE_CONVERSATIONS',
+  GeminiWebStopConversationHydrate: 'GEMINI_WEB_STOP_CONVERSATION_HYDRATE',
+  GeminiWebRetryHydrateFailure: 'GEMINI_WEB_RETRY_HYDRATE_FAILURE',
+  GeminiWebClearHydrateFailures: 'GEMINI_WEB_CLEAR_HYDRATE_FAILURES',
+  GeminiWebResetHydrateCircuit: 'GEMINI_WEB_RESET_HYDRATE_CIRCUIT',
+  GeminiWebReconcileHydrate: 'GEMINI_WEB_RECONCILE_HYDRATE',
+  GeminiWebReadConversationForExport: 'GEMINI_WEB_READ_CONVERSATION_FOR_EXPORT',
+  GrokWebListConversations: 'GROK_WEB_LIST_CONVERSATIONS',
+  GrokWebGetConversation: 'GROK_WEB_GET_CONVERSATION',
+  GrokWebRefreshConversation: 'GROK_WEB_REFRESH_CONVERSATION',
+  GrokWebCreateConversation: 'GROK_WEB_CREATE_CONVERSATION',
+  GrokWebSendConversationMessage: 'GROK_WEB_SEND_CONVERSATION_MESSAGE',
 
   // API bridge diagnose (ApiServer page -> background)
   ApiBridgeDiagnose: 'API_BRIDGE_DIAGNOSE',
@@ -170,6 +192,28 @@ export const ChatgptProxyControlAction = {
 
 export const CHATGPT_PROXY_CONTROL_ACTIONS = Object.freeze(
   new Set(Object.values(ChatgptProxyControlAction)),
+)
+
+// ---------------------------------------------------------------------------
+// grok-web proxy control `action` values (data.action, NOT a message.type)
+// ---------------------------------------------------------------------------
+
+/**
+ * Action values carried inside a `GROK_PROXY_CONTROL_REQUEST` message's
+ * `data.action` field. These are dispatched by the content script running on
+ * grok.com. Kept lowercase as an on-wire protocol value.
+ */
+export const GrokProxyControlAction = {
+  ListConversations: 'grok_web_list_conversations',
+  GetConversation: 'grok_web_get_conversation',
+  RefreshConversation: 'grok_web_refresh_conversation',
+  CreateConversation: 'grok_web_create_conversation',
+  SendConversationMessage: 'grok_web_send_conversation_message',
+  ListModels: 'grok_web_list_models',
+}
+
+export const GROK_PROXY_CONTROL_ACTIONS = Object.freeze(
+  new Set(Object.values(GrokProxyControlAction)),
 )
 
 // A local config read only; it never opens or probes the Gemini website.

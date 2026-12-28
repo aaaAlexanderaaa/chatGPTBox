@@ -2,7 +2,7 @@
 doc_type: guide
 status: current
 authority: guidance
-last_reconciled: 2026-12-25
+last_reconciled: 2026-12-28
 ---
 
 # Execution records
@@ -13,6 +13,7 @@ IDs, and task instructions apply only to their original work.
 
 | Record                                                                 | State and remaining limit                                                                                                                                                                   |
 | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [v6.1.0 Grok Web restoration & Gemini Web history library](2026-12-28-v6.1-grok-and-gemini-history.md) | Completed: restored Grok Web as the third opt-in web engine (with v6 `413` JSON & sender-trust hardening), added Gemini Web History Library/Sync/Hydration/Multi-Volume Export & Browser UI, clarified Popup Ambient Health Lights (amber `warn` 429 sync locks vs red chat blockers), and reconciled docs & tri-locale i18n |
 | [v6 Personal Outpost overhaul](2026-12-25-v6-personal-outpost.md) | Completed: three-wave Chromium MV3 slimdown, runtime/L1/gateway hardening, property & token-parity guards, monolith splits, 3 orthogonal surfaces & Popup Health-Light Hub, Personal Sync Pack & 3 Side Panel exits, sandboxed PDF, prompt-injection boundary, and ChatGPT Web degradation telemetry |
 | [Browser assistant overhaul](2026-12-11-browser-assistant-overhaul.md) | Completed: mouse-first Command Bar, 100% Shadow DOM, all-site paste/outbound redaction, multimodal/PDF/picker/multi-tab capture, diff writing, page-aware Side Panel, dual-track routing |
 | [Gemini concurrency](2026-11-16-gemini-concurrency.md) | Completed: three independent write slots, isolated holds and same-conversation exclusion |
@@ -29,7 +30,7 @@ IDs, and task instructions apply only to their original work.
 | [Documentation reconciliation](2026-10-22-documentation-discipline.md) | Completed: initial documentation discipline alignment |
 | [Browser assistant first delivery](2026-10-21-browser-assistant.md) | Completed: initial page functions and browser assistant UI |
 | [Engines and providers](2026-09-17-engines-providers.md) | Historical implementation record; live rules live in product contracts |
-| [Grok integration](2026-08-17-grok-web.md) | Historical execution recipe (Grok Web retired to git history) |
+| [Grok integration](2026-08-17-grok-web.md) | Historical initial integration record; Grok Web is restored as the third active web engine in [v6.1.0](2026-12-28-v6.1-grok-and-gemini-history.md) |
 | [DeepSeek Harness full client](2026-08-18-dsh-full-client.md) | Historical execution recipe (DeepSeek Harness retired to git history) |
 | [August platform roadmap](../product/roadmap.md) | Historical sequencing record |
 | [June architecture plan](../architecture-improvement-plan.md) | Historical architecture plan |

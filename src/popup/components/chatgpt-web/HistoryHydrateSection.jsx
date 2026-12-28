@@ -19,7 +19,7 @@ import {
 } from '../../../config/limits.mjs'
 
 const TEXT_INPUT_CLASS =
-  'w-56 h-9 px-3 text-sm bg-input border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary text-foreground'
+  'w-full sm:w-56 max-w-full h-9 px-3 text-sm bg-input border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary text-foreground'
 
 const NUMBER_INPUT_CLASS =
   'w-28 h-9 px-3 text-sm bg-input border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary text-right text-foreground'
@@ -55,6 +55,8 @@ export function HistoryHydrateSection({ config, updateConfig, historySyncMeta, o
     .sort((left, right) => String(right.failedAt || '').localeCompare(String(left.failedAt || '')))
   const hydrateRunning =
     hydrateState.status === 'running' || hydrateState.status === 'pause_requested'
+  const hydrateStopping = hydrateState.status === 'pause_requested'
+  const isRateLimited = historySyncMeta?.safetyLock?.reason === 'rate_limited'
 
   const runHistoryHydrate = useCallback(
     async (resume = false) => {
@@ -310,8 +312,16 @@ export function HistoryHydrateSection({ config, updateConfig, historySyncMeta, o
           {t('failed')}
           {hydrateState.currentConversationId ? ` · ${hydrateState.currentConversationId}` : ''}
         </div>
-        {historySyncMeta?.lastHydrateError && <div>{historySyncMeta.lastHydrateError}</div>}
-        {historyHydrateError && <div>{historyHydrateError}</div>}
+        {historySyncMeta?.lastHydrateError && (
+          <div role="alert" className="text-destructive">
+            {t(historySyncMeta.lastHydrateError)}
+          </div>
+        )}
+        {historyHydrateError && (
+          <div role="alert" className="text-destructive">
+            {t(historyHydrateError)}
+          </div>
+        )}
         {hydrateState.status === 'circuit_open' && (
           <div>
             {t(
@@ -326,21 +336,17 @@ export function HistoryHydrateSection({ config, updateConfig, historySyncMeta, o
               historyHydrateBusy ||
               hydrateRunning ||
               hydrateState.status === 'circuit_open' ||
-              historySyncMeta?.safetyLock?.reason === 'rate_limited'
+              isRateLimited
             }
             className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground disabled:opacity-50"
             onClick={() => runHistoryHydrate(false)}
           >
             {t('Start content backup')}
           </button>
-          {['paused', 'failed', 'pause_requested', 'circuit_open', 'auth_failed'].includes(
-            hydrateState.status,
-          ) && (
+          {['paused', 'failed', 'circuit_open', 'auth_failed'].includes(hydrateState.status) && (
             <button
               type="button"
-              disabled={
-                historyHydrateBusy || historySyncMeta?.safetyLock?.reason === 'rate_limited'
-              }
+              disabled={historyHydrateBusy || hydrateRunning || isRateLimited}
               className="px-3 py-1.5 rounded-md border border-border disabled:opacity-50"
               onClick={() => runHistoryHydrate(true)}
             >
@@ -360,10 +366,11 @@ export function HistoryHydrateSection({ config, updateConfig, historySyncMeta, o
           {hydrateRunning && (
             <button
               type="button"
-              className="px-3 py-1.5 rounded-md border border-border"
+              disabled={historyHydrateBusy || hydrateStopping}
+              className="px-3 py-1.5 rounded-md border border-border disabled:opacity-50"
               onClick={stopHistoryHydrate}
             >
-              {t('Stop content backup')}
+              {hydrateStopping ? t('pause_requested') : t('Stop content backup')}
             </button>
           )}
         </div>
@@ -414,7 +421,7 @@ export function HistoryHydrateSection({ config, updateConfig, historySyncMeta, o
                 {entry.failedAt && <div className="text-muted-foreground">{entry.failedAt}</div>}
                 <button
                   type="button"
-                  disabled={historyHydrateBusy || hydrateRunning}
+                  disabled={historyHydrateBusy || hydrateRunning || isRateLimited}
                   className="px-2 py-1 rounded-md border border-border disabled:opacity-50"
                   onClick={() => retryHydrateFailure(entry.conversationId)}
                 >

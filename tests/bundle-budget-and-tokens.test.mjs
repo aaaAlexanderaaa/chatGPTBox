@@ -231,6 +231,7 @@ describe('Bundle isolation and content-script size budget', () => {
     for (const entry of [
       'src/content-script/shell.mjs',
       'src/content-script/shadow-host.mjs',
+      'src/content-script/grok-proxy-entry.mjs',
       'src/background/index.mjs',
       'src/components/index.mjs',
     ]) {
@@ -244,7 +245,7 @@ describe('Bundle isolation and content-script size budget', () => {
     const chromiumDir = path.join(root, 'build/chromium')
     if (!existsSync(chromiumDir)) return
 
-    for (const bundleName of ['shared.js', 'background.js', 'content-script.js']) {
+    for (const bundleName of ['shared.js', 'background.js', 'content-script.js', 'grok-proxy.js']) {
       const bundlePath = path.join(chromiumDir, bundleName)
       expect(existsSync(bundlePath), `${bundleName} exists`).toBe(true)
       const content = readFileSync(bundlePath, 'utf8')

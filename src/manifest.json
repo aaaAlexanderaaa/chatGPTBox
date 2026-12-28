@@ -73,6 +73,14 @@
       "css": [
         "native-chatgpt-ui.css"
       ]
+    },
+    {
+      "matches": [
+        "https://grok.com/*"
+      ],
+      "js": [
+        "grok-proxy.js"
+      ]
     }
   ],
   "web_accessible_resources": [

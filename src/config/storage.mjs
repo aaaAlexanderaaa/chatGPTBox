@@ -16,6 +16,11 @@ import {
   DEFAULT_CHATGPT_WEB_HISTORY_HYDRATE_RETRY_COUNT,
   DEFAULT_CHATGPT_WEB_HISTORY_SYNC_INTERVAL_HOURS,
   DEFAULT_CHATGPT_WEB_HISTORY_SYNC_RPM,
+  DEFAULT_GEMINI_WEB_HISTORY_HYDRATE_LIMIT,
+  DEFAULT_GEMINI_WEB_HISTORY_HYDRATE_ORDER,
+  DEFAULT_GEMINI_WEB_HISTORY_HYDRATE_RETRY_COUNT,
+  DEFAULT_GEMINI_WEB_HISTORY_SYNC_INTERVAL_HOURS,
+  DEFAULT_GEMINI_WEB_HISTORY_SYNC_RPM,
   DEFAULT_MAX_CONVERSATION_CONTEXT_LENGTH,
   DEFAULT_MAX_RESPONSE_TOKEN_LENGTH,
   DEFAULT_PAGE_CONTEXT_MAX_CHARS,
@@ -151,6 +156,15 @@ export const defaultConfig = {
   chatgptWebHistoryHydrateOrder: 'updated',
   chatgptWebHistoryHydrateIncludeArchived: false,
   chatgptWebHistoryHydrateRefreshListFirst: false,
+  geminiWebHistorySyncEnabled: false,
+  geminiWebHistoryAutoSyncMode: 'off',
+  geminiWebHistorySyncRpm: DEFAULT_GEMINI_WEB_HISTORY_SYNC_RPM,
+  geminiWebHistorySyncIntervalHours: DEFAULT_GEMINI_WEB_HISTORY_SYNC_INTERVAL_HOURS,
+  geminiWebHistorySyncOnlyWhenIdle: true,
+  geminiWebHistoryHydrateLimit: DEFAULT_GEMINI_WEB_HISTORY_HYDRATE_LIMIT,
+  geminiWebHistoryHydrateRetryCount: DEFAULT_GEMINI_WEB_HISTORY_HYDRATE_RETRY_COUNT,
+  geminiWebHistoryHydrateOrder: DEFAULT_GEMINI_WEB_HISTORY_HYDRATE_ORDER,
+  geminiWebHistoryHydrateRefreshListFirst: false,
   customOpenAiApiUrl: 'https://api.openai.com',
   customClaudeApiUrl: 'https://api.anthropic.com',
   disableWebModeHistory: true,
@@ -168,11 +182,15 @@ export const defaultConfig = {
   geminiWebAccountModels: [],
   geminiWebThinkingLevel: '',
   chatgptWebEnabledModels: [CHATGPT_WEB_DEFAULT_MODEL_SLUG],
+  grokWebEnabledModels: [],
   showLegacyProviderNotice: false,
   // Account-available ChatGPT Web slugs (D-15): written by the background
   // whenever the model catalog refreshes; empty = unknown, pickers filter
   // nothing.
   chatgptWebAccountModels: [],
+  grokWebSignedIn: false,
+  grokWebAccountTier: '',
+  grokWebAccountModels: [],
   // Per-site engine assignment (D-14): site key -> { modelName, apiMode }.
   // An absent/empty entry means "follow the global default engine".
   siteEngineOverrides: {},
@@ -335,14 +353,18 @@ export async function getUserConfig() {
       config.providerSchemaVersion = PROVIDER_SCHEMA_VERSION
       config.l1Providers = createDefaultL1Providers()
       config.chatgptWebEnabled = true
+      config.grokWebEnabled = false
       config.chatgptWebEnabledModels = [CHATGPT_WEB_DEFAULT_MODEL_SLUG]
+      config.grokWebEnabledModels = []
       config.apiMode = null
       config.siteEngineOverrides = sanitizeSiteEngineOverrides(config.siteEngineOverrides, config)
       Object.assign(migrationPatch, {
         providerSchemaVersion: PROVIDER_SCHEMA_VERSION,
         l1Providers: config.l1Providers,
         chatgptWebEnabled: true,
+        grokWebEnabled: false,
         chatgptWebEnabledModels: config.chatgptWebEnabledModels,
+        grokWebEnabledModels: [],
         apiMode: null,
         siteEngineOverrides: config.siteEngineOverrides,
       })
@@ -361,8 +383,12 @@ export async function getUserConfig() {
       config.siteEngineOverrides = sanitizedSiteOverrides
     }
     config.chatgptWebEnabled = config.chatgptWebEnabled !== false
+    config.grokWebEnabled = config.grokWebEnabled === true
     if (!Array.isArray(config.chatgptWebEnabledModels)) {
       config.chatgptWebEnabledModels = [CHATGPT_WEB_DEFAULT_MODEL_SLUG]
+    }
+    if (!Array.isArray(config.grokWebEnabledModels)) {
+      config.grokWebEnabledModels = []
     }
 
     // Guard against invalid numeric values (e.g. NaN) persisted by user input/imports.
@@ -429,6 +455,18 @@ export async function getUserConfig() {
     if (!['off', 'adaptive', 'fixed'].includes(config.chatgptWebHistoryAutoSyncMode)) {
       config.chatgptWebHistoryAutoSyncMode = 'off'
       migrationPatch.chatgptWebHistoryAutoSyncMode = 'off'
+    }
+    config.geminiWebHistorySyncEnabled = config.geminiWebHistorySyncEnabled === true
+    config.geminiWebHistorySyncOnlyWhenIdle = config.geminiWebHistorySyncOnlyWhenIdle !== false
+    config.geminiWebHistoryHydrateRefreshListFirst =
+      config.geminiWebHistoryHydrateRefreshListFirst === true
+    if (!['updated', 'oldest'].includes(config.geminiWebHistoryHydrateOrder)) {
+      config.geminiWebHistoryHydrateOrder = DEFAULT_GEMINI_WEB_HISTORY_HYDRATE_ORDER
+      migrationPatch.geminiWebHistoryHydrateOrder = DEFAULT_GEMINI_WEB_HISTORY_HYDRATE_ORDER
+    }
+    if (!['off', 'adaptive', 'fixed'].includes(config.geminiWebHistoryAutoSyncMode)) {
+      config.geminiWebHistoryAutoSyncMode = 'off'
+      migrationPatch.geminiWebHistoryAutoSyncMode = 'off'
     }
 
     const normalizedChatgptWebThinkingEffort = isChatgptWebThinkingEffort(
