@@ -4,7 +4,7 @@ status: current
 authority: normative
 implementation: partial
 verification_status: partial
-last_reconciled: 2026-12-25
+last_reconciled: 2026-12-28
 supersedes: ["docs/history/2026-08-15-product-definition.md"]
 ---
 
@@ -42,8 +42,8 @@ AI 扩展：让用户在浏览、阅读和写作的地方，用自己选择的 A
 ## 引擎与扩展的分工
 
 项目聚焦 Chromium MV3，支持用户配置的自定义 L1 API / Ollama 提供商以及
-**ChatGPT Web**、**Gemini Web** 两个活跃网页会话引擎，界面语言内置 `en`、
-`zh-hans`、`zh-hant`。API 或网页连接的名称不能替代实际能力判断；L1/L2/L3
+**ChatGPT Web**、**Gemini Web**、**Grok Web**（按需启用）三个活跃网页会话引擎，
+界面语言内置 `en`、`zh-hans`、`zh-hant`。API 或网页连接的名称不能替代实际能力判断；L1/L2/L3
 只保留为旧设计与内部讨论的背景，不要求用户先选能力等级。具体承诺见
 [所选能力与材料范围](contracts.md#所选能力与材料范围)。
 
@@ -60,11 +60,12 @@ AI 扩展：让用户在浏览、阅读和写作的地方，用自己选择的 A
 
 在个人优先收口边界下，旧悬浮对话窗（`FloatingToolbar` / `DecisionCard`）、
 17 个搜索引擎注入卡片（`site-adapters`）、弹窗聊天页签（`ChatPanel`）、独立对话窗命令，
-以及 Firefox MV2、`-without-katex-and-tiktoken` 精简包、DeepSeek Harness、
-Grok Web 与 10 种非核心语言包已退役并保留在 git 历史中；
-早期的 [Grok 设计](2026-08-17-grok-web-design.md)与
-[DeepSeek Harness 客户端设计](2026-08-18-dsh-full-client-design.md)仅作
-历史参考保留，不再作为活跃目标。旧版首答 60 秒、审批 3 秒/2 次操作、设置
+以及 Firefox MV2、`-without-katex-and-tiktoken` 精简包、DeepSeek Harness 与
+10 种非核心语言包已退役并保留在 git 历史中；
+早期的 [DeepSeek Harness 客户端设计](2026-08-18-dsh-full-client-design.md)
+仅作历史参考保留，不再作为活跃目标（Grok Web 已在 `v6.1.0` 作为第三活跃网页引擎恢复，
+其早期背景设计见 [Grok 设计](2026-08-17-grok-web-design.md)，当前规范由
+[统一引擎契约](../engine-contract.md) 与 [API 契约](../api-server.md) 维护）。旧版首答 60 秒、审批 3 秒/2 次操作、设置
 可寻性等目标保留在[原始产品定义](../history/2026-08-15-product-definition.md)
 和[原始验收清单](roadmap.md)中。
 

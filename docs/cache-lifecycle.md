@@ -4,16 +4,25 @@ status: current
 authority: normative
 implementation: implemented
 verification_status: partial
-last_reconciled: 2026-11-28
+last_reconciled: 2026-12-28
 ---
 
 # Conversation Cache Lifecycle
 
-This document explains how the ChatGPT Web conversation cache works in ChatGPTBox.
+This document explains how ChatGPTBox stores, synchronizes, hydrates, and backs
+up local conversation history for **ChatGPT Web** and **Gemini Web** (and how
+their shared pacing policy and isolated storage boundaries work).
 
 ## Overview
 
-The conversation cache stores snapshots of ChatGPT Web conversations and their metadata to improve performance and enable features like reasoning data extraction and local API server integration.
+ChatGPT Web and Gemini Web maintain separate, opt-in local conversation caches
+in `Browser.storage.local` so users can search, browse, hydrate, and back up
+conversation history without mixing remote engine histories into Box's own Side
+Panel session list. Both engines share pure jittered RPM pacing and alarm
+scheduling primitives in
+[`src/services/history/sync-policy.mjs`](../src/services/history/sync-policy.mjs).
+**Grok Web** does not use a local conversation cache; all `/grok/conversations*`
+reads fetch live snapshots through the `grok.com` proxy tab.
 
 ## Data Stored
 
@@ -69,8 +78,6 @@ target lets API prompt context omit that answer while storage keeps it; only a
 successful producer commits its replacement. Failed, stopped, incomplete and
 rejected retries preserve the record on reopening. A new ordinary question or
 connection choice clears that replacement intent.
-Closing or switching a DSH observation view only disconnects it; the explicit
-Stop agent session action requests shared-session cancellation.
 
 Input drafts use `inputbox-draft:<draftKey>` in extension storage. Within one
 live extension context, reads wait for prior queued writes and writes/removals
@@ -82,17 +89,77 @@ it runs, so a cleared, admitted draft is not written back by its old timer.
 Separate windows do not merge draft edits, and a process lost before
 storage acknowledges the write has no durability guarantee.
 
-## Other provider state
+## Gemini Web history library
 
-Gemini Web does not join the ChatGPT cache or history exporter. Its separate
-`geminiWebRuntimeV1` journal holds a salted account binding, at most three live
-tab bindings, one uncertain operation and one latest manual-review disposition;
-it does not retain prompts, answers or credentials. The background is its sole
-writer and serializes submission, page checks and recovery. It has no expiry
-that silently releases an uncertain write. The [Gemini contract](gemini-web.md)
-owns its checked-document and explicitly unconfirmed recovery paths; neither
-replays the old request. Clearing browser extension storage removes local protection records without
-canceling or confirming any upstream write.
+Gemini Web stays completely separate from ChatGPT Web's cache keys and
+exporters, and separates its write-safety journal from its opt-in local history
+library:
+
+- **Write-safety journal (`geminiWebRuntimeV1`)**: Owned exclusively by the
+  background service, holding the salted account binding, up to three live
+  writer tab bindings, uncertain-operation holds, and manual-review state; it
+  never stores prompts, answers, or credentials. It has no expiry that silently
+  releases an uncertain write. The [Gemini contract](gemini-web.md) owns its
+  checked-document and explicitly unconfirmed recovery paths; neither replays
+  the old request. Clearing browser extension storage removes local protection
+  records without canceling or confirming any upstream write.
+- **Isolated history storage keys**: Owned by
+  [`src/services/clients/gemini-web/history-cache.mjs`](../src/services/clients/gemini-web/history-cache.mjs)
+  under `Browser.storage.local`:
+  - `geminiWebConversationIndex`: per-conversation metadata index (`id`,
+    `title`, `pinned`, `updatedAt`, `firstSeenAt`, `lastSeenAt`, `hasSnapshot`,
+    `completeness`, `messageCount`, `turnCount`, `lastHydratedAt`, `serverHead`,
+    `responseId`, `nextCursor`).
+  - `geminiWebConversationMeta`: sync/hydrate timestamps, cursors, adaptive
+    interval, request statistics, `safetyLock`, `syncState`, `hydrateState`,
+    and `hydrateFailures`.
+  - `geminiWebConversationSnapshot:<conversationId>`: per-conversation
+    normalized snapshot with chronologically ordered messages (`oldest ->
+    newest`), `completeness` (`complete` or `partial`), `nextCursor`, and
+    `pagesLoaded`.
+- **Single-`readTab` sync and multi-page hydration**:
+  [`src/background/gemini-web-history-sync.mjs`](../src/background/gemini-web-history-sync.mjs)
+  routes every `MaZiqc` (pinned + unpinned list) and `hNvQHb` (detail turn)
+  read through `geminiWebService`'s single dedicated `readTab` and
+  `exclusiveRead` lock, never competing with Gemini's three concurrent write
+  slots. Pacing uses the shared pure primitives in
+  [`src/services/history/sync-policy.mjs`](../src/services/history/sync-policy.mjs)
+  via
+  [`src/services/clients/gemini-web/history-sync-policy.mjs`](../src/services/clients/gemini-web/history-sync-policy.mjs):
+  jittered `1–20` RPM (default `6`), optional adaptive (`6–24` hours) or fixed
+  (`1–168` hours) incremental sync, and `onlyWhenIdle` deferral whenever
+  `hasActiveRuns()` is true. Body hydration follows `hNvQHb` `nextCursor` up to
+  50 pages per conversation, deduplicates by `nativeTurnId` (preferring the
+  richer/completed entry), and records honest `complete` or `partial` status.
+- **Safety lock, account pause, and circuit breaker**:
+  - HTTP `429` latches `safetyLock` (`reason: 'rate_limited'`), stops active
+    history work, clears auto-sync alarms, preserves saved pages, and requires
+    manual unlock in `Settings → Data, History & Diagnostics → Gemini Web
+    History Library & Sync`. In the Toolbar Popup, this displays an amber
+    `warn` light (`Gemini sync paused` / `History sync paused`) noting that
+    normal chat still works.
+  - Non-429 `accountPause`, sign-in prompts, or page-attention errors pause
+    history sync with a clear error without falsely latching a 429 `safetyLock`.
+  - Five consecutive non-429 hydration failures open the hydrate circuit
+    breaker (`status: 'circuit_open'`) until manual reset or resume.
+  - Service worker restarts reconcile stale `'running'` / `'pause_requested'`
+    sync or hydrate states back to `'paused'`.
+- **Streaming multi-volume backup and single-conversation export**:
+  [`src/services/clients/gemini-web/history-transfer.mjs`](../src/services/clients/gemini-web/history-transfer.mjs)
+  streams multi-volume JSON backups (`format: 'chatgptbox.gemini-web-history'`,
+  `schemaVersion: 1`, 16 MiB volume target, 40-key chunked storage reads) and
+  strictly strips `accountSalt`, `accountFingerprint`, tokens, cookies, and
+  tab/document IDs. Idempotent, non-destructive merge import rejects mixed
+  `exportId` volume sets, merges by `conversationId` preferring higher
+  `updatedAt`, `complete` over `partial`, and higher `messageCount`, never
+  deletes existing local conversations absent from the import file, and
+  preserves the local browser's `safetyLock` and sync metadata. Single
+  conversations export via `GeminiHistoryBrowser`
+  (`src/components/GeminiHistoryBrowser/index.jsx`) as Markdown with YAML
+  frontmatter (`source: gemini-web`, `conversation_id`, `url`, `title`,
+  `pinned`, `updated_at`, `completeness`, `message_count`, plus a partial
+  warning notice when incomplete) or JSON
+  (`chatgptbox.gemini-web-conversation` v1).
 
 ## Long conversations
 
@@ -166,14 +233,10 @@ Snapshot merges prefer the newer server revision. For the same revision, a compl
 
 ### How to use:
 
-For one conversation, open **ChatGPT History Backup** in the ChatGPT Web settings or **ChatGPT Conversations** on the API Server Bridge page. Both use the same conversation browser:
+Both history libraries live under **Settings → Data, History & Diagnostics**:
 
-- Search the local list by title or ID, filter active/archived conversations, and page through the results. Listing reads metadata and storage keys, not every cached body.
-- Click a title to preview cached messages. Missing bodies are loaded only for that conversation using the native pagination described above. A partial cache can be previewed offline and resumed with **Load remaining history**.
-- Use a row's **JSON** / **MD** buttons, or paste a ChatGPT `/c/…` link or conversation ID and use **Export JSON** / **Export Markdown**. A fresh complete cache is reused; missing, stale, or incomplete contents are read for that selected conversation before export. A failed/partial read is reported instead of producing a complete-looking export.
-- Select a conversation or paste its link/ID, then use **Copy as JSON** / **Copy as Markdown** to put the same contents on the clipboard. JSON keeps the importable backup format. Copying includes the full loaded transcript, regardless of the preview page; success is shown only after the clipboard write completes.
-- A selected JSON backup contains only that conversation's index entry and raw snapshot. Other snapshots, global metadata, session snapshots, and continuation threads are excluded. It stays compatible with the existing schema-2 importer. Markdown includes the readable user/assistant transcript.
-- Preview renders 20 messages at a time, initially showing the newest messages. Export includes the full loaded transcript, regardless of the preview page.
+- **ChatGPT Web History Library & Sync**: Search the local list by title or ID, filter active/archived conversations, and page through results (reading metadata and storage keys rather than every cached body). Click a title to preview cached messages (20 at a time, newest first), load missing bodies on demand or resume partial caches with **Load remaining history**, and export or copy single conversations as JSON (compatible with the schema-2 importer) or Markdown (full loaded transcript). Use **Export ChatGPT History** / **Import ChatGPT History** for 16 MiB schema-2 multi-volume backups.
+- **Gemini Web History Library & Sync** (`src/popup/components/gemini-web/*`, `src/components/GeminiHistoryBrowser/index.jsx`): Enable sync, run list sync or multi-page body backup at `1–20` RPM, search and filter cached conversations (`Pinned`, `Hydrated`, `Missing body`, `Partial`), preview transcripts, run single-conversation **Refresh from Gemini**, **Copy Markdown**, **Download Markdown** (with YAML frontmatter), **Download JSON**, or run **Export Gemini History** / **Import Gemini History** for 16 MiB `chatgptbox.gemini-web-history` v1 multi-volume backups.
 
 ## Risks and Limitations
 
@@ -188,8 +251,8 @@ unaffected.
 
 ## Troubleshooting
 
-If the cache seems stuck or inconsistent:
+If a history cache seems stuck or inconsistent:
 
-- Review the synchronization status in **ChatGPT Web → ChatGPT Web History → History sync**. Resume a partial full sync, or unlock a job stopped by HTTP 429 after lowering its RPM.
-- Use the **Refresh Conversation** button for a specific thread.
-- Perform a manual **Export** followed by an **Import** if you need to migrate to a new profile.
+- Review synchronization status under **Settings → Data, History & Diagnostics** (**ChatGPT Web History Library & Sync** or **Gemini Web History Library & Sync**). Resume a paused sync/hydration job, reset an open hydrate circuit after reviewing failures, or unlock a job stopped by HTTP 429 after lowering its RPM.
+- Use single-conversation refresh (**Refresh** / **Refresh from Gemini**) for a specific thread.
+- Perform a manual **Export** followed by an **Import** when migrating history to a new browser profile.

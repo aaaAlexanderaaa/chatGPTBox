@@ -22,12 +22,13 @@
 - **三正交工作面**：
   - **页内 3 秒微层**（`content-script.js <= 80 KiB`，零宿主 CSS，Shadow DOM 配合 `popover="manual"` 顶层挂载）：划词轻量胶囊（支持一键静音当前站）、全局命令条（`Alt+K`，按物理焦点自动推断范围与快/深轨）、`InlineBubble` 流式回答、词/汉字级 Diff 改写预览、空白输入框起草、自动高亮与悬停边注、可选网页长草稿防丢失保护，以及 ChatGPT 官网增强栏（`chatgpt.com` 草稿改写、默认模型锁定与本地粘贴检查）。参见[使用说明](./docs/browser-assistant.md)。
   - **Chrome 侧边栏（`Alt+Shift+S`，唯一深度工作台）**：多轮对话、Readability + Turndown 正文提取（含 GitHub 讨论与 YouTube 字幕）、DOM 点选区块、可黑框涂抹的可见区域截图、图片粘贴/上传（最多 4 张）、MV3 沙盒隔离离线 PDF 解析（`PdfSandbox.html` + `pdfjs-dist` + 中日韩字库）、手动勾选 2–5 个多标签汇总、间接提示词注入数据边界封装（`<untrusted_web_context>`）、后台任务接管与本页历史会话。
-  - **工具栏弹窗（3 秒控制与环境健康灯中枢）**：单屏零闪烁控制中心（不内嵌聊天页签），提供 4 个主入口（`侧边栏`、`命令条`、`框选截图`、`点选区块`）、当前站点静音/粘贴脱敏/历史条、**3 枚可点击环境健康灯**（Bridge / Drafts 标签页状态、快/深引擎与账号暂停 / 缺失密钥 / ChatGPT Web 健康告警、隐私防护），以及紧凑常用控件。
+  - **工具栏弹窗（3 秒控制与环境健康灯中枢）**：单屏零闪烁控制中心（不内嵌聊天页签），提供 4 个主入口（`侧边栏`、`命令条`、`框选截图`、`点选区块`）、当前站点静音/粘贴脱敏/历史条、**3 枚可点击环境健康灯**（Bridge / Drafts 标签页状态；快/深引擎清晰区分真正的红色聊天阻断如 `Gemini paused` / `No engine` 与琥珀色 `warn` 历史同步 HTTP 429 限流锁 `ChatGPT sync paused` / `Gemini sync paused` / `History sync paused`——直达 `数据、历史与诊断` 解锁且明确提示正常聊天仍可用，同时包含缺失密钥、登录/检查、`Grok Web disabled` 与 ChatGPT Web 健康告警；以及隐私防护），以及紧凑常用控件。
 - **侧边栏 3 个零积灰下游出口**：通过侧边栏 **导出 / 发送** 一键导出或发送 **调研资料包**（带 YAML frontmatter 的 Markdown 复制/下载）、**Drafts 阅读卡片**（`drafts://x-callback-url/create`，超长自动剪贴板回退，并可在 `设置 → 数据、历史与诊断` 配置可选的阅读卡片 Webhook），以及 **信源候选**（自动清理追踪参数的规范链接 TOML/JSON，并可在 `设置 → 数据、历史与诊断` 配置可选的信源候选收件箱 Webhook）。
 - **个人同步包（Personal Sync Pack）**：通过 `npm run pack:personal` 将本地技能 Markdown（`*.md` / `SKILL.md`）与脱敏规则打包为无密钥同步包（`chatgptbox.personal-sync-pack` v1），在 `数据、历史与诊断` 中幂等导入导出，绝不触碰 API 密钥、令牌或站点开关。
+- **本地历史库（ChatGPT Web 与 Gemini Web）**：在 `设置 → 数据、历史与诊断` 提供可选的本地历史同步、多页正文补全、检索/预览/Markdown 与 JSON 导出，以及 16 MiB 流式分卷备份。Gemini Web 历史库复用唯一专用 `readTab`（不与 3 并发写槽位竞争），按 `1–20` RPM 抖动限速并支持空闲退让，按时间顺序水合至多 50 页 `hNvQHb` 并诚实标记 `complete`/`partial`，区分 HTTP 429 安全锁与非 429 `accountPause`，导出 `chatgptbox.gemini-web-history` v1 分卷时严格剥离账号指纹与令牌。
 - **全站本地隐私脱敏**：支持按站点开启 MV3 `document_start` 本地粘贴脱敏，在页内助手与侧边栏统一执行外发提示词脱敏（提醒 / 自动脱敏 / 敏感时改用本地 Ollama），并在侧边栏提供仅存内存的非密钥占位符本地还原显示。
-- **活跃引擎与语言**：**ChatGPT Web**（默认，无需 API Key）和 **Gemini Web**，以及自定义 OpenAI 兼容预设（完整支持现代流式推理模型）、Anthropic、Ollama、Completions 和 Azure 提供商。界面语言内置 `en`、`zh-hans`、`zh-hant`。
-- **本地 API 服务桥接、MCP 服务与 Drafts 动作**：本地 OpenAI 兼容网关、MCP 服务（`ask_chatgpt`、`ask_gemini`、`ask_engine`、`get_engine_run`）、macOS 登录自启管理（`npm run services`），以及统一支持 ChatGPT 和 Gemini（`:c ` / `:g ` 前缀）的 Drafts 动作。
+- **活跃引擎与语言**：**ChatGPT Web**（默认，无需 API Key）、**Gemini Web** 与 **Grok Web**（在 `设置 → 引擎与 API → Web Engines` 按需启用），以及自定义 OpenAI 兼容预设（完整支持现代流式推理模型）、Anthropic、Ollama、Completions 和 Azure 提供商。界面语言内置 `en`、`zh-hans`、`zh-hant`。
+- **本地 API 服务桥接、MCP 服务与 Drafts 动作**：本地 OpenAI 兼容网关（支持 ChatGPT Web、Gemini Web 与 Grok Web）、MCP 服务（`ask_chatgpt`、`ask_gemini`、`ask_engine`、`get_engine_run`）、macOS 登录自启管理（`npm run services`），以及统一支持 ChatGPT 和 Gemini（`:c ` / `:g ` 前缀）的 Drafts 动作。
 - **Markdown 渲染**：增量分块渲染，支持代码块、语法高亮、表格一键复制 CSV/Markdown 与 KaTeX 公式。
 
 ## 截图
@@ -73,7 +74,7 @@
     <td align="center" width="50%">
       <img src="./screenshots/preview_modules_tab.webp" alt="引擎与 API" /><br />
       <b>引擎与 API</b><br />
-      <sub>配置自定义 API 提供商、ChatGPT Web 与 Gemini Web</sub>
+      <sub>配置自定义 API 提供商、ChatGPT Web、Gemini Web 与 Grok Web</sub>
     </td>
     <td align="center" width="50%">
       <img src="./screenshots/preview_functions_tab.webp" alt="功能库" /><br />
@@ -116,15 +117,15 @@ npm run build:extension # 生产构建并更新 ../browser-extensions/chatgptbox
 
 从工具栏弹窗的 `完整设置` 或扩展选项页面打开设置界面。
 
-- 工具栏弹出窗口是单屏控制与健康灯中枢：一键唤起侧边栏/命令条/框选截图/点选区块、当前站点静音与脱敏开关、3 枚可点击环境健康灯（Bridge / Drafts、快/深引擎及 ChatGPT Web 健康告警、隐私防护），以及主题、语言（`en`、`zh-hans`、`zh-hant`）、划词触发方式与快/深引擎选择。
+- 工具栏弹出窗口是单屏控制与健康灯中枢：一键唤起侧边栏/命令条/框选截图/点选区块、当前站点静音与脱敏开关、3 枚可点击环境健康灯（Bridge / Drafts、快/深引擎区分聊天阻断与琥珀色历史同步 429 告警及 ChatGPT Web 健康告警、隐私防护），以及主题、语言（`en`、`zh-hans`、`zh-hant`）、划词触发方式与快/深引擎选择。
 - 完整设置左侧为 4 个导航分组（8 个核心页面，外加已启用网页引擎的动态子页），支持全局搜索（`⌘K`）、`已修改` 筛选按钮与 `@modified` 搜索筛选：
 
 完整设置工作区的主要区域：
 
 - **工作区（Workspace）**：`通用与快捷键`（语言、快捷键、划词触发）、`外观与交互`（主题、强调色、代码配色、发送键与阅读舒适度）和 `功能`（内置与自定义网页、划词和改写功能）。
-- **引擎（Engines）**：`引擎与 API`（自定义 OpenAI 兼容预设与 API 提供商、网页引擎开关与快/深双轨路由），以及已启用网页引擎的动态子页（`ChatGPT Web`、`Gemini Web`）。
+- **引擎（Engines）**：`引擎与 API`（自定义 OpenAI 兼容预设与 API 提供商、网页引擎开关与快/深双轨路由），以及已启用网页引擎的动态子页（`ChatGPT Web`、`Gemini Web`、`Grok Web`）。
 - **站点与隐私（Sites & Privacy）**：`隐私与脱敏`（4 层本地粘贴检查、统一外发脱敏与实时测试沙盒）和 `站点与增强`（ChatGPT 官网增强、静音站点、按站点覆盖引擎与自定义正文提取规则）。
-- **网关与数据（Gateway & Data）**：`本地 API 与 MCP`（API 服务桥接、引擎外部访问开关与近期运行）和 `数据、历史与诊断`（默认脱敏密钥的配置导出/导入、Personal Sync Pack 导入/导出、可选个人出口 Webhook、ChatGPT 历史同步、诊断与安全重置）。
+- **网关与数据（Gateway & Data）**：`本地 API 与 MCP`（API 服务桥接、引擎外部访问开关与近期运行）和 `数据、历史与诊断`（默认脱敏密钥的配置导出/导入、Personal Sync Pack 导入/导出、可选个人出口 Webhook、ChatGPT Web 与 Gemini Web 历史库/同步/备份、诊断与安全重置）。
 
 提供商说明：
 
@@ -146,7 +147,7 @@ npm run build:extension # 生产构建并更新 ../browser-extensions/chatgptbox
 
 ## API 服务桥接
 
-ChatGPTBox 包含一个本地 OpenAI 兼容网关，通过扩展代理 ChatGPT Web 与 Gemini Web：
+ChatGPTBox 包含一个本地 OpenAI 兼容网关，通过扩展代理 ChatGPT Web、Gemini Web 与 Grok Web：
 
 - 在扩展中打开 `网关与数据 -> 本地 API 与 MCP -> 打开桥接控制台`。
 - 在该页面开启 `启用 API 服务桥接`。
@@ -176,9 +177,9 @@ chrome.tabs.create({ url: chrome.runtime.getURL('ApiServer.html') })
 - `GET /runs/:runId`、`POST /runs/:runId/recover`、`POST /runs/:runId/cancel`、`POST /runs/:runId/release`
 - `GET /engines/:engineId/conversations`、`GET /engines/:engineId/conversations/:ref`
 - `GET /status`、`GET /health`
-- ChatGPT 兼容端点（`/chatgpt/conversations*`）
+- ChatGPT 与 Grok 兼容端点（`/chatgpt/conversations*`、`/grok/conversations*`）
 
-MCP 客户端还需启动 `npm run mcp-server`（或用 `npm run services -- install` 安装 macOS 登录自启服务），使用 Streamable HTTP 地址 `http://127.0.0.1:18081/mcp` 和 `~/.chatgptbox/mcp-token` 中的 Bearer token。MCP 服务暴露 `ask_chatgpt`、`ask_gemini`、`ask_engine` 和 `get_engine_run`，等待最终答案且不重发不确定的写请求。详见 [`docs/mcp-server.md`](./docs/mcp-server.md)。
+MCP 客户端还需启动 `npm run mcp-server`（或用 `npm run services -- install` 安装 macOS 登录自启服务），使用 Streamable HTTP 地址 `http://127.0.0.1:18081/mcp` 和 `~/.chatgptbox/mcp-token` 中的 Bearer token。MCP 服务暴露 `ask_chatgpt`、`ask_gemini`、`ask_engine`（支持 `chatgptweb`、`geminiweb`、`grokweb`）和 `get_engine_run`，等待最终答案且不重发不确定的写请求。详见 [`docs/mcp-server.md`](./docs/mcp-server.md)。
 
 网关配置：
 
@@ -197,6 +198,8 @@ MCP 客户端还需启动 `npm run mcp-server`（或用 `npm run services -- ins
 - `POST /chatgpt/conversations`、`POST /chatgpt/conversations/:id/messages` 与 `POST /engines/:engineId/runs` 支持可选的 `Idempotency-Key` 请求头用于客户端去重；Drafts 动作会在发送前自动生成并保存该键。
 - `POST /chatgpt/conversations/:id/messages` 向现有 ChatGPT 对话发送后续消息并返回确认；可通过本地轮次状态接口等待最终答案。
 - `POST /chatgpt/conversations/:id/refresh` 刷新对话，可选择恢复待处理的助手输出。
+- `/grok/conversations*` 经由独立 `grok.com` 代理页（`grok-proxy.js`，无本地缓存）提供实时读取，以及带 `Idempotency-Key` 与 48 MiB HTTP `413` JSON 体积拒绝的最多一次写入。
+- Gemini Web 历史同步、多页正文补全与 16 MiB 分卷备份位于 `设置 → 数据、历史与诊断 → Gemini Web History Library & Sync`（复用单一 `readTab`、`1–20` RPM 限速，触发 HTTP 429 安全锁后不影响正常对话）。
 
 完整 API 服务文档：[`docs/api-server.md`](./docs/api-server.md)
 
@@ -216,6 +219,10 @@ ChatGPTBox 运行在浏览器中，也可配合本地网关和 MCP 进程使用�
 ## 更新日志
 
 ### 尚未发布
+
+- **恢复 Grok Web 为第三活跃网页引擎**：可在 `设置 → 引擎与 API → Web Engines` 按需启用并展示动态 `Grok Web` 子页，配备独立 `grok-proxy.js`（`https://grok.com/*`）、仅限扩展页发起的只读账号/模型探测（`GrokWebProbe`），以及完整的本地网关与 MCP 路由（`/engines/grokweb/*`、`/grok/conversations*` 与 MCP `ask_engine`），补齐 v6 HTTP `413` JSON 体积拒绝与严格发送方信任校验；DeepSeek Harness、Firefox MV2、旧悬浮/搜索引擎卡片与 10 种非核心语言包继续保持退役状态。
+- **新增 Gemini Web 本地历史库、同步、多页正文补全与分卷导出**：在 `设置 → 数据、历史与诊断 → Gemini Web History Library & Sync` 按需启用，复用唯一的专用 `readTab` 与 `exclusiveRead` 串行锁（`MaZiqc` 置顶+普通列表同步，`hNvQHb` 按时间顺序水合至多 50 页/会话、按 `nativeTurnId` 去重并诚实标记 `complete`/`partial`），绝不与 Gemini 的 3 并发写槽位竞争；内置共享纯限速策略（`1–20` RPM 默认 `6`、空闲退让）、独立区分 HTTP 429 安全锁（需手动解锁）与非 429 `accountPause`、连续 5 次失败熔断、16 MiB 流式分卷 JSON 备份与非破坏性幂等合并导入（`chatgptbox.gemini-web-history` v1，零 `accountSalt`/`accountFingerprint`），以及内嵌 `GeminiHistoryBrowser`（搜索、筛选、预览、单会话刷新、复制/下载带 YAML frontmatter 的 Markdown 与 JSON）。
+- **澄清工具栏弹窗环境健康灯语义**：将 ChatGPT Web 与 Gemini Web 的历史同步 HTTP 429 安全锁收口为琥珀色 `warn` 徽章（`ChatGPT sync paused`、`Gemini sync paused`、`History sync paused`），点击直达 `数据、历史与诊断` 解锁并明确提示正常聊天仍可用；红色 `danger` 严格留给引擎级聊天阻断（`Gemini paused`、`No engine`），并为选中已关闭 Grok Web 的轨道新增 `Grok Web disabled` 提示。
 
 ### v6.0.0
 
