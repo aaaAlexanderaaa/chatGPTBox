@@ -2,11 +2,12 @@
 // and single-conversation Markdown/JSON export for Gemini Web history.
 
 import {
-  GEMINI_WEB_CONVERSATION_INDEX_KEY,
   GEMINI_WEB_CONVERSATION_SNAPSHOT_KEY_PREFIX,
   geminiSnapshotStorageKey,
   getGeminiHistoryLibraryStats,
   getGeminiWebConversationIndex,
+  mergeGeminiIndexEntries,
+  mutateGeminiWebConversationIndex,
   normalizeGeminiConversationIndexEntry,
   normalizeGeminiConversationSnapshotRecord,
   toGeminiSortableTimestamp,
@@ -471,81 +472,21 @@ function mergeGeminiSnapshotRecords(existing, incoming) {
   })
 }
 
-function mergeGeminiIndexEntries(existing, incoming, winningSnapshot = null) {
-  const cleanExisting = existing ? sanitizeExportIndexEntry(existing) : null
-  const cleanIncoming = incoming ? sanitizeExportIndexEntry(incoming) : null
-  if (!cleanExisting && !cleanIncoming && !winningSnapshot) return null
-
-  const existingTs = toGeminiSortableTimestamp(cleanExisting?.updatedAt)
-  const incomingTs = toGeminiSortableTimestamp(cleanIncoming?.updatedAt)
-  const incomingNewer = !cleanExisting || incomingTs > existingTs
-  const preferred = incomingNewer ? cleanIncoming || cleanExisting : cleanExisting
-  const fallback = incomingNewer ? cleanExisting : cleanIncoming
-
-  const snapshotTs = toGeminiSortableTimestamp(winningSnapshot?.updatedAt)
-  const latestTs = Math.max(existingTs, incomingTs, snapshotTs)
-  const latestUpdatedAt =
-    latestTs === 0
-      ? cleanExisting?.updatedAt ?? cleanIncoming?.updatedAt ?? winningSnapshot?.updatedAt ?? null
-      : snapshotTs === latestTs && snapshotTs > Math.max(existingTs, incomingTs)
-      ? winningSnapshot?.updatedAt
-      : incomingTs === latestTs && incomingTs > existingTs
-      ? cleanIncoming?.updatedAt
-      : cleanExisting?.updatedAt ?? cleanIncoming?.updatedAt ?? winningSnapshot?.updatedAt ?? null
-
-  const mergedBase = normalizeGeminiConversationIndexEntry(
-    {
-      id: preferred?.id || fallback?.id || winningSnapshot?.conversationId,
-      title: preferred?.title || fallback?.title || winningSnapshot?.title || '',
-      pinned:
-        preferred && typeof preferred.pinned === 'boolean'
-          ? preferred.pinned
-          : fallback?.pinned === true,
-      updatedAt: latestUpdatedAt,
-      firstSeenAt: cleanIncoming?.firstSeenAt || cleanExisting?.firstSeenAt || null,
-      lastSeenAt: cleanIncoming?.lastSeenAt || cleanExisting?.lastSeenAt || null,
-      hasSnapshot: Boolean(
-        winningSnapshot || cleanExisting?.hasSnapshot || cleanIncoming?.hasSnapshot,
-      ),
-      completeness:
-        winningSnapshot?.completeness ||
-        (cleanExisting?.completeness === 'complete' || cleanIncoming?.completeness === 'complete'
-          ? 'complete'
-          : cleanExisting?.completeness || cleanIncoming?.completeness || null),
-      messageCount: winningSnapshot
-        ? winningSnapshot.messageCount
-        : Math.max(cleanExisting?.messageCount || 0, cleanIncoming?.messageCount || 0),
-      turnCount: winningSnapshot
-        ? winningSnapshot.turnCount
-        : Math.max(cleanExisting?.turnCount || 0, cleanIncoming?.turnCount || 0),
-      lastHydratedAt:
-        winningSnapshot?.lastHydratedAt ||
-        cleanExisting?.lastHydratedAt ||
-        cleanIncoming?.lastHydratedAt ||
-        null,
-      snapshotUpdatedAt:
-        winningSnapshot?.updatedAt ||
-        cleanExisting?.snapshotUpdatedAt ||
-        cleanIncoming?.snapshotUpdatedAt ||
-        null,
-      serverHead:
-        winningSnapshot?.serverHead ||
-        preferred?.serverHead ||
-        fallback?.serverHead ||
-        null,
-      responseId:
-        winningSnapshot?.responseId ||
-        preferred?.responseId ||
-        fallback?.responseId ||
-        null,
-      nextCursor: winningSnapshot
-        ? winningSnapshot.nextCursor
-        : preferred?.nextCursor ?? fallback?.nextCursor ?? null,
-    },
-    cleanExisting,
-  )
-
-  return mergedBase ? stripSensitiveFields(mergedBase) : null
+function summarizeSnapshotForIndex(snapshot) {
+  if (!isPlainObject(snapshot)) return null
+  return stripSensitiveFields({
+    conversationId: snapshot.conversationId,
+    title: snapshot.title || '',
+    pinned: snapshot.pinned === true,
+    updatedAt: snapshot.updatedAt || null,
+    completeness: snapshot.completeness || 'complete',
+    messageCount: snapshot.messageCount || 0,
+    turnCount: snapshot.turnCount || 0,
+    lastHydratedAt: snapshot.lastHydratedAt || null,
+    serverHead: snapshot.serverHead || null,
+    responseId: snapshot.responseId || null,
+    nextCursor: snapshot.nextCursor ?? null,
+  })
 }
 
 function extractIncomingVolume(item) {
@@ -565,6 +506,8 @@ function extractIncomingVolume(item) {
     if (!snap) return null
     return {
       exportId: typeof item.exportId === 'string' ? item.exportId.trim() : '',
+      volumeIndex: 1,
+      volumeCount: 1,
       index: {
         [snap.conversationId]: sanitizeExportIndexEntry({
           id: snap.conversationId,
@@ -599,8 +542,14 @@ function extractIncomingVolume(item) {
 
   const index = isPlainObject(item.index) ? item.index : {}
   const snapshots = isPlainObject(item.snapshots) ? item.snapshots : {}
+  const volumeIndex =
+    Number.isInteger(item.volume?.index) && item.volume.index >= 1 ? item.volume.index : null
+  const volumeCount =
+    Number.isInteger(item.volume?.count) && item.volume.count >= 1 ? item.volume.count : null
   return {
     exportId: typeof item.exportId === 'string' ? item.exportId.trim() : '',
+    volumeIndex,
+    volumeCount,
     index,
     snapshots,
   }
@@ -609,6 +558,8 @@ function extractIncomingVolume(item) {
 export async function importGeminiHistoryData(input, { storage } = {}) {
   const volumes = Array.isArray(input) ? input : [input]
   const exportIds = new Set()
+  const seenVolumeIndices = new Set()
+  let expectedVolumeCount = 0
   const incomingIndex = {}
   const incomingSnapshots = {}
   let validVolumeCount = 0
@@ -618,11 +569,18 @@ export async function importGeminiHistoryData(input, { storage } = {}) {
     if (!parsed) continue
     validVolumeCount += 1
     if (parsed.exportId) exportIds.add(parsed.exportId)
+    if (parsed.volumeCount) {
+      expectedVolumeCount = Math.max(expectedVolumeCount, parsed.volumeCount)
+    }
+    if (parsed.volumeIndex) {
+      seenVolumeIndices.add(parsed.volumeIndex)
+    }
 
     for (const [id, entry] of Object.entries(parsed.index)) {
       const clean = sanitizeExportIndexEntry(entry, id)
       if (!clean) continue
-      incomingIndex[clean.id] = mergeGeminiIndexEntries(incomingIndex[clean.id], clean)
+      const merged = mergeGeminiIndexEntries(incomingIndex[clean.id], clean, null)
+      if (merged) incomingIndex[clean.id] = stripSensitiveFields(merged)
     }
 
     for (const [id, record] of Object.entries(parsed.snapshots)) {
@@ -644,8 +602,17 @@ export async function importGeminiHistoryData(input, { storage } = {}) {
     throw new Error(GEMINI_WEB_HISTORY_EMPTY_IMPORT_ERROR)
   }
 
+  if (expectedVolumeCount === 0) {
+    expectedVolumeCount = validVolumeCount
+  }
+  const missingVolumes = []
+  if (seenVolumeIndices.size > 0 && expectedVolumeCount > 1) {
+    for (let idx = 1; idx <= expectedVolumeCount; idx += 1) {
+      if (!seenVolumeIndices.has(idx)) missingVolumes.push(idx)
+    }
+  }
+
   const resolved = await resolveStorage(storage)
-  const existingIndex = await getGeminiWebConversationIndex(resolved)
   const incomingSnapshotIds = Object.keys(incomingSnapshots)
   const existingSnapshotsByKey = await readStorageEntriesInChunks(
     resolved,
@@ -654,9 +621,10 @@ export async function importGeminiHistoryData(input, { storage } = {}) {
   )
 
   // Non-destructive merge: keep every existing local conversation untouched unless
-  // explicitly merged with a newer/richer incoming record.
-  const mergedIndex = { ...existingIndex }
-  const writes = []
+  // explicitly merged with a newer/richer incoming record. Write snapshots first so
+  // the serialized index update only advertises snapshots persisted on disk.
+  const snapshotWrites = []
+  const snapshotsById = {}
   let importedSnapshots = 0
 
   for (const id of incomingSnapshotIds) {
@@ -669,42 +637,37 @@ export async function importGeminiHistoryData(input, { storage } = {}) {
     const existingJson = existingSnap ? JSON.stringify(existingSnap) : null
     const mergedJson = JSON.stringify(mergedSnap)
     if (existingJson !== mergedJson) {
-      writes.push([key, mergedSnap])
+      snapshotWrites.push([key, mergedSnap])
       importedSnapshots += 1
     }
-    mergedIndex[id] = mergeGeminiIndexEntries(
-      mergedIndex[id],
-      incomingIndex[id],
-      mergedSnap,
+    snapshotsById[id] = summarizeSnapshotForIndex(mergedSnap)
+  }
+
+  if (snapshotWrites.length > 0) {
+    await writeStorageEntriesInChunks(
+      resolved,
+      snapshotWrites,
+      GEMINI_WEB_HISTORY_STORAGE_CHUNK_SIZE,
     )
   }
 
-  let importedConversations = 0
-  for (const id of incomingIds) {
-    if (!incomingSnapshots[id]) {
-      mergedIndex[id] = mergeGeminiIndexEntries(mergedIndex[id], incomingIndex[id], null)
-    }
-    const beforeJson = existingIndex[id] ? JSON.stringify(existingIndex[id]) : null
-    const afterJson = mergedIndex[id] ? JSON.stringify(mergedIndex[id]) : null
-    if (beforeJson !== afterJson) {
-      importedConversations += 1
-    }
-  }
-
-  if (JSON.stringify(existingIndex) !== JSON.stringify(mergedIndex)) {
-    writes.push([GEMINI_WEB_CONVERSATION_INDEX_KEY, mergedIndex])
-  }
-
-  if (writes.length > 0) {
-    await writeStorageEntriesInChunks(resolved, writes, GEMINI_WEB_HISTORY_STORAGE_CHUNK_SIZE)
-  }
+  const indexResult = await mutateGeminiWebConversationIndex(
+    'mergeImport',
+    { entries: incomingIndex, snapshotsById },
+    { storage },
+  )
+  const importedConversations = Number(indexResult?.importedConversations) || 0
+  const indexWritten = indexResult?.indexWritten === true ? 1 : 0
+  const keysWritten = snapshotWrites.length + indexWritten
 
   const after = await getGeminiHistoryLibraryStats(resolved)
   return {
     importedAt: new Date().toISOString(),
-    keysWritten: writes.length,
+    keysWritten,
     importedConversations,
     importedSnapshots,
+    missingVolumes,
+    expectedVolumeCount,
     after,
   }
 }

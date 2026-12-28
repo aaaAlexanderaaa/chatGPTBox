@@ -1274,14 +1274,18 @@ export async function runGeminiSameOriginBatchexecute(options = {}) {
         signal: controller.signal,
       })
       if (!response.ok) {
+        const isAuthError = response.status === 401 || response.status === 403
+        const isRateLimit = response.status === 429
         return fail(
-          response.status === 401 || response.status === 403
+          isAuthError
             ? 'GEMINI_SIGN_IN_REQUIRED'
+            : isRateLimit
+            ? 'GEMINI_RATE_LIMITED'
             : 'GEMINI_HISTORY_UNAVAILABLE',
           `Gemini history request failed (HTTP ${response.status}).`,
-          response.status === 401 || response.status === 403
-            ? { accountBlocked: true, staleSessionCandidate: true }
-            : {},
+          isAuthError
+            ? { status: response.status, accountBlocked: true, staleSessionCandidate: true }
+            : { status: response.status },
         )
       }
       const raw = await response.text()

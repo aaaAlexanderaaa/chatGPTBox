@@ -2644,4 +2644,91 @@ describe('Gemini background submission owner', () => {
     expect(inspectCalls).toBe(9)
     expect(wakeUpdates).toEqual([])
   })
+
+  it('preserves nativeCode, status, and accountBlocked on history errors and never pauses the Gemini chat account on history rate limits (P1-1 & P1-2)', async () => {
+    const f = setup({
+      operation(op) {
+        if (op === 'history.list') {
+          return {
+            ok: false,
+            code: 'GEMINI_RATE_LIMITED',
+            status: 429,
+            accountBlocked: true,
+            message: 'Gemini reported a quota or rate limit.',
+            dispatched: false,
+          }
+        }
+        if (op === 'history.read') {
+          return {
+            ok: false,
+            code: 'GEMINI_HISTORY_UNAVAILABLE',
+            status: 503,
+            accountBlocked: false,
+            message: 'Gemini history request failed (HTTP 503).',
+            dispatched: false,
+          }
+        }
+      },
+    })
+
+    await expect(f.service.listConversations()).rejects.toMatchObject({
+      code: 'ENGINE_NOT_READY',
+      nativeCode: 'GEMINI_RATE_LIMITED',
+      status: 429,
+      accountBlocked: false,
+      details: { status: 429, nativeCode: 'GEMINI_RATE_LIMITED', accountBlocked: false },
+    })
+    expect(f.stored[GEMINI_WEB_RUNTIME_KEY].accountPause).toBeUndefined()
+    expect(f.config.geminiWebReady).toBe(true)
+    expect(f.service.isAccountPaused()).toBe(false)
+
+    // Normal chat send must still succeed after history rate limit.
+    const p = port()
+    await f.service.run({ session: f.session, port: p })
+    expect(p.messages.at(-1)).toMatchObject({ outcome: 'completed' })
+
+    // 5xx history read preserves status & nativeCode without pausing account.
+    await expect(
+      f.service.readConversation({
+        conversationId: 'c_missing_12345',
+        verifyHeadOnPaginated: false,
+      }),
+    ).rejects.toMatchObject({
+      code: 'ENGINE_NOT_READY',
+      nativeCode: 'GEMINI_HISTORY_UNAVAILABLE',
+      status: 503,
+      accountBlocked: false,
+      details: { status: 503, nativeCode: 'GEMINI_HISTORY_UNAVAILABLE', accountBlocked: false },
+    })
+    expect(f.stored[GEMINI_WEB_RUNTIME_KEY].accountPause).toBeUndefined()
+  })
+
+  it('forwards verifyHeadOnPaginated:false through readConversation to history.read (P1-5)', async () => {
+    const seenPayloads = []
+    const f = setup({
+      operation(op, call) {
+        if (op === 'history.read') {
+          seenPayloads.push(call.args[0])
+          return {
+            ok: true,
+            conversationId: 'c_forward_1234',
+            messages: [],
+            nextCursor: null,
+          }
+        }
+      },
+    })
+    await f.service.readConversation({
+      conversationId: 'c_forward_1234',
+      cursor: 'tok-2',
+      limit: 100,
+      verifyHeadOnPaginated: false,
+    })
+    expect(seenPayloads).toHaveLength(1)
+    expect(seenPayloads[0]).toMatchObject({
+      conversationId: 'c_forward_1234',
+      cursor: 'tok-2',
+      verifyHeadOnPaginated: false,
+    })
+  })
 })

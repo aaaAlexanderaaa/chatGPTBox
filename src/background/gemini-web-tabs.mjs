@@ -16,6 +16,17 @@ export function createGeminiTabRuntime({
   const freshlyCreatedTabs = new Set()
   const pageDriver = driver || createGeminiPageDriver({ browser, now, delay })
 
+  function shouldObserveAccountPause(action, result) {
+    if (result?.accountBlocked !== true) return false
+    if (
+      (action === 'history.list' || action === 'history.read') &&
+      (result.code === 'GEMINI_RATE_LIMITED' || result.status === 429)
+    ) {
+      return false
+    }
+    return true
+  }
+
   async function invoke(entry, action, data = {}, _discover = false, options = {}) {
     void _discover
     const dispatch = async () => {
@@ -40,7 +51,7 @@ export function createGeminiTabRuntime({
       throw Object.assign(new Error('The Gemini operation returned no verifiable result.'), {
         nonRetriable: true,
       })
-    if (result.accountBlocked === true && options.deferAccountPause !== true)
+    if (shouldObserveAccountPause(action, result) && options.deferAccountPause !== true)
       journal.setObservedAccountPause({ code: result.code, message: result.message, at: now() })
     if (
       (result.nativeId != null &&
@@ -307,7 +318,7 @@ export function createGeminiTabRuntime({
     let wokeCount = 0
     const accountSettleMs = Math.min(4000, timeoutMs)
     const finalizeResult = (result) => {
-      if (result?.accountBlocked === true && options.deferAccountPause !== true) {
+      if (shouldObserveAccountPause(action, result) && options.deferAccountPause !== true) {
         journal.setObservedAccountPause({ code: result.code, message: result.message, at: now() })
       }
       return result

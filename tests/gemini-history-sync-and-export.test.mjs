@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
+import Browser from 'webextension-polyfill'
+import { RuntimeMessage } from '../src/protocol/messages.mjs'
 
 import {
   HISTORY_AUTO_SYNC_MODES,
@@ -35,6 +37,7 @@ import {
   GEMINI_WEB_CONVERSATION_META_KEY,
   GEMINI_WEB_CONVERSATION_SNAPSHOT_KEY_PREFIX,
   GEMINI_WEB_HISTORY_HYDRATE_CIRCUIT_THRESHOLD,
+  applyGeminiWebCacheMutation,
   geminiSnapshotStorageKey,
   getGeminiHistoryLibraryStats,
   getGeminiWebConversationIndex,
@@ -42,6 +45,8 @@ import {
   getGeminiWebConversationSnapshot,
   listCachedGeminiConversations,
   mergeGeminiConversationMessages,
+  mutateGeminiWebConversationIndex,
+  registerGeminiWebCacheMutationOwner,
   saveGeminiWebConversationSnapshot,
   selectGeminiHydrateCandidates,
   updateGeminiWebConversationMeta,
@@ -64,7 +69,18 @@ import {
   parseGeminiConversationReference,
   streamGeminiHistoryExport,
 } from '../src/services/clients/gemini-web/history-transfer.mjs'
-import { createGeminiHistorySyncController } from '../src/background/gemini-web-history-sync.mjs'
+import {
+  createGeminiHistorySyncController,
+  isGeminiAccountPauseError,
+  isGeminiRateLimitError,
+} from '../src/background/gemini-web-history-sync.mjs'
+import { EngineError } from '../src/engines/contract.mjs'
+import {
+  createGeminiWebService,
+  GEMINI_WEB_RUNTIME_KEY,
+} from '../src/background/gemini-web-service.mjs'
+import { createGeminiPageDriver } from '../src/services/clients/gemini-web/page-driver.mjs'
+import { runGeminiSameOriginBatchexecute } from '../src/services/clients/gemini-web/dom-driver.mjs'
 
 function createMemoryStorage(initial = {}) {
   const data = new Map(Object.entries(structuredClone(initial)))
@@ -1292,5 +1308,700 @@ describe('Multi-volume streaming export & non-destructive idempotent import', ()
     expect(dst.setCalls.some((keys) => keys.length === GEMINI_WEB_HISTORY_STORAGE_CHUNK_SIZE)).toBe(
       true,
     )
+  })
+
+  it('prevents ghost snapshots on partial-volume import, reports missingVolumes, and keeps missing bodies hydratable (P1-4)', async () => {
+    const src = createMemoryStorage()
+    for (let i = 1; i <= 12; i += 1) {
+      const id = `c_part_${String(i).padStart(4, '0')}`
+      await saveGeminiWebConversationSnapshot(
+        {
+          conversationId: id,
+          title: `Partial Vol Chat ${i}`,
+          updatedAt: `2026-12-28T01:${String(i).padStart(2, '0')}:00.000Z`,
+          completeness: 'complete',
+          messages: makeTurnMessages(`r_${i}`, `Prompt ${i}`, 'Z'.repeat(500)),
+        },
+        { storage: src },
+      )
+    }
+
+    const exported = await exportGeminiHistoryData({ storage: src, maxVolumeBytes: 4_000 })
+    expect(exported.volumes.length).toBeGreaterThanOrEqual(2)
+
+    const vol1 = exported.volumes[0]
+    const vol1SnapIds = new Set(Object.keys(vol1.snapshots))
+    const missingFromVol1Ids = Object.keys(vol1.index).filter((id) => !vol1SnapIds.has(id))
+    expect(missingFromVol1Ids.length).toBeGreaterThan(0)
+
+    const dst = createMemoryStorage()
+    // Pre-seed one local verified snapshot whose backup snapshot lives in volume 2:
+    // partial import of volume 1 must preserve this existing local snapshot.
+    const preservedId = missingFromVol1Ids[0]
+    await saveGeminiWebConversationSnapshot(
+      {
+        conversationId: preservedId,
+        title: 'Local Verified Copy',
+        updatedAt: '2026-12-28T00:01:00.000Z',
+        completeness: 'complete',
+        messages: makeTurnMessages('r_local', 'Local Q', 'Local A'),
+      },
+      { storage: dst },
+    )
+
+    const partialImport = await importGeminiHistoryData([vol1], { storage: dst })
+    expect(partialImport.expectedVolumeCount).toBe(exported.volumes.length)
+    expect(partialImport.missingVolumes).toEqual(
+      Array.from({ length: exported.volumes.length - 1 }, (_, i) => i + 2),
+    )
+
+    const index = await getGeminiWebConversationIndex(dst)
+    // Entries whose snapshots were NOT in volume 1 and NOT local must have hasSnapshot:false!
+    for (const missingId of missingFromVol1Ids.slice(1)) {
+      expect(index[missingId]).toMatchObject({
+        id: missingId,
+        hasSnapshot: false,
+        completeness: null,
+        messageCount: 0,
+        turnCount: 0,
+        lastHydratedAt: null,
+        snapshotUpdatedAt: null,
+      })
+    }
+    // Pre-existing local verified snapshot is preserved.
+    expect(index[preservedId].hasSnapshot).toBe(true)
+    expect(index[preservedId].messageCount).toBe(2)
+
+    // Hydrate candidate selection MUST pick up the missing-volume entries!
+    const candidates = selectGeminiHydrateCandidates(index)
+    const candidateIds = new Set(candidates.map((c) => c.id))
+    for (const missingId of missingFromVol1Ids.slice(1)) {
+      expect(candidateIds.has(missingId)).toBe(true)
+    }
+
+    // Importing the remaining volumes later populates those bodies cleanly with missingVolumes: [].
+    const fullImport = await importGeminiHistoryData(exported.volumes, { storage: dst })
+    expect(fullImport.missingVolumes).toEqual([])
+    expect(fullImport.expectedVolumeCount).toBe(exported.volumes.length)
+    expect(fullImport.after.missingBodyCount).toBe(0)
+    expect(fullImport.after.snapshotCount).toBe(12)
+  })
+
+  it('serializes applyGeminiWebCacheMutation mergeImport against concurrent index writes without clobbering (P1-4)', async () => {
+    const storage = createMemoryStorage()
+    await Promise.all([
+      upsertGeminiWebConversationIndex(
+        [{ id: 'c_live_sync', title: 'Live Sync', updatedAt: '2026-12-28T05:00:00.000Z' }],
+        { syncedAt: '2026-12-28T05:00:00.000Z', storage },
+      ),
+      applyGeminiWebCacheMutation(
+        'mergeImport',
+        {
+          entries: {
+            c_imported_only: {
+              id: 'c_imported_only',
+              title: 'Imported Meta Only',
+              updatedAt: '2026-12-28T04:00:00.000Z',
+              hasSnapshot: true,
+              completeness: 'complete',
+              messageCount: 10,
+            },
+          },
+          snapshotsById: {},
+        },
+        { storage },
+      ),
+    ])
+
+    const index = await getGeminiWebConversationIndex(storage)
+    expect(Object.keys(index).sort()).toEqual(['c_imported_only', 'c_live_sync'])
+    // Without snapshotsById, mergeImport must NOT fabricate a ghost snapshot.
+    expect(index.c_imported_only).toMatchObject({
+      hasSnapshot: false,
+      completeness: null,
+      messageCount: 0,
+      turnCount: 0,
+    })
+
+    // Registering local owner keeps mutateGeminiWebConversationIndex local when storage is provided.
+    registerGeminiWebCacheMutationOwner()
+    const res = await mutateGeminiWebConversationIndex(
+      'mergeImport',
+      {
+        entries: {
+          c_imported_2: { id: 'c_imported_2', title: 'Second', updatedAt: '2026-12-28T03:00:00.000Z' },
+        },
+      },
+      { storage },
+    )
+    expect(res.indexWritten).toBe(true)
+    expect((await getGeminiWebConversationIndex(storage)).c_imported_2).toBeTruthy()
+
+    // In a UI document context without local owner or custom storage, delegate via runtime.sendMessage.
+    const sendSpy = vi.spyOn(Browser.runtime, 'sendMessage').mockResolvedValueOnce({
+      entries: {},
+      importedConversations: 1,
+      indexWritten: true,
+    })
+    vi.stubGlobal('document', {})
+    try {
+      const { mutateGeminiWebConversationIndex: uiMutate } = await import(
+        '../src/services/clients/gemini-web/history-cache.mjs?ui-context'
+      )
+      await uiMutate('mergeImport', { entries: { c_ui: { id: 'c_ui', title: 'From UI' } } })
+      expect(sendSpy).toHaveBeenCalledWith({
+        type: RuntimeMessage.GeminiWebCacheMutation,
+        data: {
+          method: 'mergeImport',
+          payload: { entries: { c_ui: { id: 'c_ui', title: 'From UI' } } },
+        },
+      })
+    } finally {
+      vi.unstubAllGlobals()
+      sendSpy.mockRestore()
+    }
+  })
+})
+
+describe('v6.1.0 blind-review fixes (P1-1, P1-2, P1-3, P1-5, P2-2, P2-3)', () => {
+  const enabledConfig = {
+    geminiWebEnabled: true,
+    geminiWebHistorySyncEnabled: true,
+    geminiWebHistorySyncRpm: 12,
+    geminiWebHistorySyncOnlyWhenIdle: true,
+  }
+
+  it('retries EngineError ENGINE_NOT_READY 5xx/unavailable reads, records hydrateFailures, and trips circuit_open after 5 failures (P1-1)', async () => {
+    const storage = createMemoryStorage()
+    const items = Array.from({ length: 6 }, (_, i) => ({
+      id: `c_err_${i + 1}`,
+      title: `Chat ${i + 1}`,
+      pinned: false,
+      updatedAt: `2026-12-28T0${6 - i}:00:00.000Z`,
+    }))
+    await upsertGeminiWebConversationIndex(items, {
+      syncedAt: '2026-12-28T08:00:00.000Z',
+      storage,
+    })
+
+    const makeUnavailableErr = () => {
+      const details = {
+        status: 500,
+        nativeCode: 'GEMINI_HISTORY_UNAVAILABLE',
+        accountBlocked: false,
+      }
+      const err = new EngineError('ENGINE_NOT_READY', 'Gemini history request failed (HTTP 500).', details)
+      err.nativeCode = 'GEMINI_HISTORY_UNAVAILABLE'
+      err.accountBlocked = false
+      err.details = details
+      return err
+    }
+
+    expect(isGeminiAccountPauseError(makeUnavailableErr())).toBe(false)
+    expect(
+      isGeminiAccountPauseError(
+        Object.assign(new EngineError('ENGINE_NOT_READY', 'Auth failed'), {
+          nativeCode: 'GEMINI_SIGN_IN_REQUIRED',
+        }),
+      ),
+    ).toBe(true)
+
+    const readConversation = vi.fn().mockImplementation(async () => {
+      throw makeUnavailableErr()
+    })
+    const controller = createGeminiHistorySyncController({
+      geminiService: { readConversation, hasActiveRuns: () => false },
+      getConfig: async () => enabledConfig,
+      storage,
+      delay: async () => {},
+      random: () => 0,
+    })
+
+    // retryCount: 1 => 2 attempts per conversation * 5 consecutive failures = 10 reads before circuit_open.
+    const meta = await controller.hydrateConversations({ retryCount: 1 })
+    expect(readConversation).toHaveBeenCalledTimes(10)
+    expect(meta.hydrateState.status).toBe('circuit_open')
+    expect(meta.hydrateState.failed).toBe(5)
+    expect(Object.keys(meta.hydrateFailures)).toHaveLength(5)
+    expect(meta.safetyLock).toBeNull()
+  })
+
+  it('latches safetyLock on batchexecute wrb 8/1037 without pausing the Gemini chat account and ignores storage QUOTA_BYTES errors (P1-2)', async () => {
+    const storage = createMemoryStorage()
+    await upsertGeminiWebConversationIndex(
+      [{ id: 'c_wrb_rate_1234', title: 'Rate Test', pinned: false, updatedAt: '2026-12-28T05:00:00.000Z' }],
+      { syncedAt: '2026-12-28T05:00:00.000Z', storage },
+    )
+
+    // Wire real page-driver + real geminiWebService returning wrb error 1037 on hNvQHb.
+    const runtimeStored = {
+      [GEMINI_WEB_RUNTIME_KEY]: {
+        version: 2,
+        tabs: [],
+        holds: {},
+        accountSalt: 'salt',
+        accountFingerprint: 'a'.repeat(64),
+      },
+    }
+    const config = { ...enabledConfig, geminiWebReady: true }
+    const tabs = new Map()
+    let tabSeq = 10
+    const browser = {
+      storage: {
+        local: {
+          async get(key) {
+            return runtimeStored[key] === undefined
+              ? {}
+              : { [key]: structuredClone(runtimeStored[key]) }
+          },
+          async set(patch) {
+            Object.assign(runtimeStored, structuredClone(patch))
+          },
+        },
+      },
+      tabs: {
+        async create({ url, active }) {
+          const tab = { id: ++tabSeq, url, active, status: 'complete' }
+          tabs.set(tab.id, tab)
+          return tab
+        },
+        async get(id) {
+          return tabs.get(id)
+        },
+        async update(id, patch) {
+          Object.assign(tabs.get(id), patch)
+          return tabs.get(id)
+        },
+      },
+      scripting: {
+        async executeScript({ func }) {
+          if (func === runGeminiSameOriginBatchexecute) {
+            const payload = JSON.stringify([['wrb.fr', 'hNvQHb', null, null, null, [1037]]])
+            const raw = `)]}'\n\n${payload.length}\n${payload}\n`
+            return [{ frameId: 0, documentId: 'doc-read-1', result: { ok: true, raw, accountFingerprint: 'a'.repeat(64) } }]
+          }
+          return [{ frameId: 0, documentId: 'doc-read-1', result: { ok: true } }]
+        },
+      },
+    }
+    const driver = createGeminiPageDriver({ browser, now: () => 1000, delay: async () => {} })
+    const geminiService = createGeminiWebService({
+      browser,
+      driver,
+      getConfig: async () => config,
+      setConfig: async (patch) => Object.assign(config, patch),
+      now: () => 1000,
+      delay: async () => {},
+      hydrationTimeoutMs: 500,
+    })
+
+    const controller = createGeminiHistorySyncController({
+      geminiService,
+      getConfig: async () => config,
+      storage,
+      delay: async () => {},
+      random: () => 0,
+    })
+
+    await expect(controller.hydrateConversations({ retryCount: 0 })).rejects.toMatchObject({
+      code: 'GEMINI_HISTORY_RATE_LIMITED',
+      status: 429,
+    })
+    const meta = await getGeminiWebConversationMeta(storage)
+    expect(meta.safetyLock).toMatchObject({ reason: 'rate_limited', status: 429 })
+    // Crucial: normal Gemini chat account MUST remain unblocked!
+    expect(runtimeStored[GEMINI_WEB_RUNTIME_KEY].accountPause).toBeUndefined()
+    expect(config.geminiWebReady).toBe(true)
+    expect(geminiService.isAccountPaused()).toBe(false)
+
+    // Storage QUOTA_BYTES / QuotaExceededError / bare 429 must NOT trigger 429 safetyLock.
+    expect(isGeminiRateLimitError(new Error('QUOTA_BYTES quota exceeded'))).toBe(false)
+    expect(
+      isGeminiRateLimitError(
+        Object.assign(new Error('The quota has been exceeded.'), { name: 'QuotaExceededError' }),
+      ),
+    ).toBe(false)
+    expect(isGeminiRateLimitError(new Error('storage.local set failed: quota exceeded'))).toBe(false)
+    expect(isGeminiRateLimitError(new Error('Conversation 429 not found'))).toBe(false)
+    expect(isGeminiRateLimitError(new Error('Gemini history request failed (HTTP 429).'))).toBe(true)
+
+    const quotaStorage = createMemoryStorage()
+    const origSet = quotaStorage.set.bind(quotaStorage)
+    quotaStorage.set = async (patch) => {
+      if (patch[GEMINI_WEB_CONVERSATION_INDEX_KEY]) {
+        throw new Error('QUOTA_BYTES quota exceeded')
+      }
+      return origSet(patch)
+    }
+    const quotaController = createGeminiHistorySyncController({
+      geminiService: {
+        listConversations: vi.fn().mockResolvedValueOnce({
+          items: [{ id: 'c_q_1', title: 'Q', pinned: false, updatedAt: '2026-12-28T05:00:00.000Z' }],
+          nextCursor: null,
+        }),
+        hasActiveRuns: () => false,
+      },
+      getConfig: async () => enabledConfig,
+      storage: quotaStorage,
+      delay: async () => {},
+      random: () => 0,
+    })
+    await expect(quotaController.syncConversationList({ mode: 'full' })).rejects.toThrow(
+      'QUOTA_BYTES',
+    )
+    const quotaMeta = await getGeminiWebConversationMeta(quotaStorage)
+    expect(quotaMeta.safetyLock).toBeNull()
+    expect(quotaMeta.syncState.status).toBe('failed')
+  })
+
+  it('detects pagination cursor cycles, scans unpinned chats after >50 pinned chats, and pauses full sync on maxPages (P1-3)', async () => {
+    // 1) >50 pinned chats where pinned page 1 & 2 have NO changes still scans unpinned page 1.
+    const pinnedStorage = createMemoryStorage()
+    await upsertGeminiWebConversationIndex(
+      [
+        { id: 'c_pin_1', title: 'Pinned 1', pinned: true, updatedAt: '2026-12-28T05:00:00.000Z' },
+        { id: 'c_pin_2', title: 'Pinned 2', pinned: true, updatedAt: '2026-12-28T04:00:00.000Z' },
+      ],
+      { syncedAt: '2026-12-28T05:00:00.000Z', storage: pinnedStorage },
+    )
+    const listPinned = vi
+      .fn()
+      .mockResolvedValueOnce({
+        items: [{ id: 'c_pin_1', title: 'Pinned 1', pinned: true, updatedAt: '2026-12-28T05:00:00.000Z' }],
+        nextCursor: JSON.stringify({ pinned: true, token: 'pin-page-2' }),
+      })
+      .mockResolvedValueOnce({
+        items: [{ id: 'c_pin_2', title: 'Pinned 2', pinned: true, updatedAt: '2026-12-28T04:00:00.000Z' }],
+        nextCursor: JSON.stringify({ pinned: false, token: '' }),
+      })
+      .mockResolvedValueOnce({
+        items: [{ id: 'c_unpin_new', title: 'New Unpinned', pinned: false, updatedAt: '2026-12-28T06:00:00.000Z' }],
+        nextCursor: JSON.stringify({ pinned: false, token: 'unpin-page-2' }),
+      })
+      .mockResolvedValueOnce({
+        items: [{ id: 'c_pin_2', title: 'Pinned 2', pinned: true, updatedAt: '2026-12-28T04:00:00.000Z' }],
+        nextCursor: JSON.stringify({ pinned: false, token: 'unpin-page-3' }),
+      })
+    const pinnedCtrl = createGeminiHistorySyncController({
+      geminiService: { listConversations: listPinned, hasActiveRuns: () => false },
+      getConfig: async () => enabledConfig,
+      storage: pinnedStorage,
+      delay: async () => {},
+      random: () => 0,
+    })
+    const incRes = await pinnedCtrl.syncConversationList({ mode: 'incremental' })
+    expect(incRes.newIds).toEqual(['c_unpin_new'])
+    expect(listPinned).toHaveBeenCalledTimes(4)
+
+    // 2) Cursor cycle in syncConversationList pauses safely instead of looping forever.
+    const cycleStorage = createMemoryStorage()
+    const listCycle = vi
+      .fn()
+      .mockResolvedValueOnce({
+        items: [{ id: 'c_cy_1', title: 'Cy 1', pinned: false, updatedAt: '2026-12-28T05:00:00.000Z' }],
+        nextCursor: JSON.stringify({ pinned: false, token: 'loop-tok' }),
+      })
+      .mockResolvedValue({
+        items: [{ id: 'c_cy_2', title: 'Cy 2', pinned: false, updatedAt: '2026-12-28T04:00:00.000Z' }],
+        nextCursor: JSON.stringify({ pinned: false, token: 'loop-tok' }),
+      })
+    const cycleCtrl = createGeminiHistorySyncController({
+      geminiService: { listConversations: listCycle, hasActiveRuns: () => false },
+      getConfig: async () => enabledConfig,
+      storage: cycleStorage,
+      delay: async () => {},
+      random: () => 0,
+    })
+    const cycleRes = await cycleCtrl.syncConversationList({ mode: 'full', maxPages: 20 })
+    expect(listCycle).toHaveBeenCalledTimes(2)
+    expect(cycleRes.paused).toBe(true)
+    expect(cycleRes.reason).toBe('cursor_cycle')
+    expect(cycleRes.meta.syncState.status).toBe('paused')
+    expect(cycleRes.meta.syncState.pauseReason).toBe('cursor_cycle')
+    expect(cycleRes.meta.syncState.nextCursor).toBeNull()
+
+    // 3) Cursor cycle in fetchAllConversationPages stops cleanly as partial with truncatedReason:'cursor_cycle'.
+    const readCycle = vi
+      .fn()
+      .mockResolvedValueOnce({
+        conversationId: 'c_read_cy_1234',
+        messages: makeTurnMessages('r_2', 'Q2', 'A2'),
+        serverHead: 'r_2',
+        responseId: 'rc_2',
+        headCompleted: true,
+        nextCursor: 'tok-loop',
+      })
+      .mockResolvedValue({
+        conversationId: 'c_read_cy_1234',
+        messages: makeTurnMessages('r_1', 'Q1', 'A1'),
+        serverHead: 'r_2',
+        responseId: 'rc_2',
+        headCompleted: true,
+        nextCursor: 'tok-loop',
+      })
+    const readCycleCtrl = createGeminiHistorySyncController({
+      geminiService: { readConversation: readCycle, hasActiveRuns: () => false },
+      getConfig: async () => enabledConfig,
+      storage: createMemoryStorage(),
+      delay: async () => {},
+    })
+    const exportCycle = await readCycleCtrl.readConversationForExport('c_read_cy_1234', { maxPages: 20 })
+    expect(readCycle).toHaveBeenCalledTimes(2)
+    expect(exportCycle.completeness).toBe('partial')
+    expect(exportCycle.truncatedReason).toBe('cursor_cycle')
+    expect(exportCycle.pagesLoaded).toBe(2)
+
+    // 4) Full-sync hitting maxPages preserves nextCursor and sets paused / max_pages (resumable!).
+    const maxPagesStorage = createMemoryStorage()
+    const listMaxPages = vi
+      .fn()
+      .mockResolvedValueOnce({
+        items: [{ id: 'c_mp_1', title: 'MP 1', pinned: false, updatedAt: '2026-12-28T05:00:00.000Z' }],
+        nextCursor: JSON.stringify({ pinned: false, token: 'mp-2' }),
+      })
+      .mockResolvedValueOnce({
+        items: [{ id: 'c_mp_2', title: 'MP 2', pinned: false, updatedAt: '2026-12-28T04:00:00.000Z' }],
+        nextCursor: JSON.stringify({ pinned: false, token: 'mp-3' }),
+      })
+      .mockResolvedValueOnce({
+        items: [{ id: 'c_mp_3', title: 'MP 3', pinned: false, updatedAt: '2026-12-28T03:00:00.000Z' }],
+        nextCursor: null,
+      })
+    const mpCtrl = createGeminiHistorySyncController({
+      geminiService: { listConversations: listMaxPages, hasActiveRuns: () => false },
+      getConfig: async () => enabledConfig,
+      storage: maxPagesStorage,
+      delay: async () => {},
+      random: () => 0,
+    })
+    const truncated = await mpCtrl.syncConversationList({ mode: 'full', maxPages: 2 })
+    expect(truncated.paused).toBe(true)
+    expect(truncated.reason).toBe('max_pages')
+    expect(truncated.meta.syncState.status).toBe('paused')
+    expect(truncated.meta.syncState.pauseReason).toBe('max_pages')
+    expect(truncated.meta.syncState.nextCursor).toBe(
+      JSON.stringify({ pinned: false, token: 'mp-3' }),
+    )
+
+    const resumed = await mpCtrl.syncConversationList({ mode: 'full', resume: true, maxPages: 5 })
+    expect(resumed.paused).toBe(false)
+    expect(resumed.meta.syncState.status).toBe('complete')
+    expect(resumed.meta.syncState.nextCursor).toBeNull()
+    expect(Object.keys(resumed.index).sort()).toEqual(['c_mp_1', 'c_mp_2', 'c_mp_3'])
+  })
+
+  it('guards sync vs hydrate concurrency, passes verifyHeadOnPaginated:false on page 2+, and enforces safetyLock in readConversationForExport (P1-5)', async () => {
+    const storage = createMemoryStorage()
+    await upsertGeminiWebConversationIndex(
+      [{ id: 'c_guard_1234', title: 'Guard', pinned: false, updatedAt: '2026-12-28T05:00:00.000Z' }],
+      { syncedAt: '2026-12-28T05:00:00.000Z', storage },
+    )
+
+    let releaseHydrate
+    const hydrateGate = new Promise((resolve) => {
+      releaseHydrate = resolve
+    })
+    let hydrateEntered
+    const hydrateStarted = new Promise((resolve) => {
+      hydrateEntered = resolve
+    })
+    const readArgs = []
+    const readConversation = vi.fn(async (args) => {
+      readArgs.push(args)
+      if (!args.cursor) {
+        hydrateEntered()
+        await hydrateGate
+        return {
+          conversationId: args.conversationId,
+          messages: makeTurnMessages('r_2', 'Q2', 'A2'),
+          serverHead: 'r_2',
+          responseId: 'rc_2',
+          headCompleted: true,
+          nextCursor: 'page-2-cursor',
+        }
+      }
+      return {
+        conversationId: args.conversationId,
+        messages: makeTurnMessages('r_1', 'Q1', 'A1'),
+        serverHead: 'r_2',
+        responseId: 'rc_2',
+        headCompleted: true,
+        nextCursor: null,
+      }
+    })
+    const listConversations = vi.fn()
+    const controller = createGeminiHistorySyncController({
+      geminiService: { listConversations, readConversation, hasActiveRuns: () => false },
+      getConfig: async () => enabledConfig,
+      storage,
+      delay: async () => {},
+      random: () => 0,
+    })
+
+    const hydratePromise = controller.hydrateConversations({ retryCount: 0 })
+    await hydrateStarted
+
+    // Alarm / automatic sync skips cleanly while hydrate runs without calling listConversations.
+    const alarmSkip = await controller.syncConversationList({
+      mode: 'incremental',
+      trigger: 'alarm',
+      onlyWhenIdle: true,
+    })
+    expect(alarmSkip).toMatchObject({ ok: true, skipped: true, reason: 'busy' })
+    expect(listConversations).not.toHaveBeenCalled()
+
+    // Manual list sync rejects with GEMINI_HISTORY_OPERATION_BUSY while hydrate runs.
+    await expect(controller.syncConversationList({ mode: 'full' })).rejects.toMatchObject({
+      code: 'GEMINI_HISTORY_OPERATION_BUSY',
+      message: 'Another Gemini history sync or hydration task is already running.',
+    })
+
+    releaseHydrate()
+    await hydratePromise
+
+    // Page 0 omitted verifyHeadOnPaginated; page 1 passed verifyHeadOnPaginated: false.
+    expect(readArgs).toHaveLength(2)
+    expect(readArgs[0].verifyHeadOnPaginated).toBeUndefined()
+    expect(readArgs[1]).toMatchObject({
+      cursor: 'page-2-cursor',
+      verifyHeadOnPaginated: false,
+    })
+
+    // While list sync runs, manual hydrate rejects with GEMINI_HISTORY_OPERATION_BUSY.
+    let releaseList
+    const listGate = new Promise((resolve) => {
+      releaseList = resolve
+    })
+    let listEntered
+    const listStarted = new Promise((resolve) => {
+      listEntered = resolve
+    })
+    listConversations.mockImplementationOnce(async () => {
+      listEntered()
+      await listGate
+      return { items: [], nextCursor: null }
+    })
+    const listPromise = controller.syncConversationList({ mode: 'full' })
+    await listStarted
+    await expect(controller.hydrateConversations({ retryCount: 0 })).rejects.toMatchObject({
+      code: 'GEMINI_HISTORY_OPERATION_BUSY',
+      message: 'Another Gemini history sync or hydration task is already running.',
+    })
+    releaseList()
+    await listPromise
+
+    // Latch 429 safetyLock and test readConversationForExport guards.
+    await updateGeminiWebConversationMeta(
+      (meta) => ({
+        ...meta,
+        safetyLock: { reason: 'rate_limited', status: 429, triggeredAt: '2026-12-28T06:00:00.000Z' },
+      }),
+      storage,
+    )
+    readConversation.mockClear()
+
+    // Cached complete hit and cachedOnly still succeed under 429 lock with 0 network calls.
+    const cachedHit = await controller.readConversationForExport('c_guard_1234')
+    expect(cachedHit.completeness).toBe('complete')
+    const cachedOnlyHit = await controller.readConversationForExport('c_guard_1234', { cachedOnly: true })
+    expect(cachedOnlyHit.completeness).toBe('complete')
+    expect(readConversation).not.toHaveBeenCalled()
+
+    // Remote refresh OR uncached conversation rejects BEFORE calling network.
+    await expect(
+      controller.readConversationForExport('c_guard_1234', { refresh: true }),
+    ).rejects.toMatchObject({ code: 'GEMINI_HISTORY_RATE_LIMITED', status: 429 })
+    await expect(
+      controller.readConversationForExport('c_uncached_9999'),
+    ).rejects.toMatchObject({ code: 'GEMINI_HISTORY_RATE_LIMITED', status: 429 })
+    expect(readConversation).not.toHaveBeenCalled()
+  })
+
+  it('reconciles stale syncState at syncConversationList start and never calls setBadgeText directly on unlock (P2-2)', async () => {
+    const storage = createMemoryStorage({
+      [GEMINI_WEB_CONVERSATION_META_KEY]: {
+        safetyLock: { reason: 'rate_limited', status: 429, triggeredAt: '2026-12-28T05:00:00.000Z' },
+        syncState: {
+          status: 'running',
+          mode: 'full',
+          nextCursor: JSON.stringify({ pinned: false, token: 'resumed-tok' }),
+          pagesCompleted: 2,
+          itemsFetched: 80,
+        },
+      },
+    })
+    const setBadgeText = vi.fn(async () => {})
+    const listConversations = vi.fn().mockResolvedValueOnce({
+      items: [{ id: 'c_after_reconcile', title: 'After Restart', pinned: false, updatedAt: '2026-12-28T06:00:00.000Z' }],
+      nextCursor: null,
+    })
+
+    const controller = createGeminiHistorySyncController({
+      geminiService: { listConversations, hasActiveRuns: () => false },
+      getConfig: async () => enabledConfig,
+      storage,
+      browser: { action: { setBadgeText } },
+      delay: async () => {},
+      random: () => 0,
+    })
+
+    await controller.unlockConversationSync()
+    expect(setBadgeText).not.toHaveBeenCalled()
+
+    // Stale syncState.status === 'running' is reconciled to 'paused' before canResume is evaluated.
+    const resumed = await controller.syncConversationList({ mode: 'full', resume: true })
+    expect(listConversations).toHaveBeenCalledWith({
+      cursor: JSON.stringify({ pinned: false, token: 'resumed-tok' }),
+      limit: 50,
+    })
+    expect(resumed.pagesCompleted).toBe(3)
+    expect(resumed.meta.syncState.status).toBe('complete')
+  })
+
+  it('supports oldest order in selectGeminiHydrateCandidates and defaults hydrateConversations order from config (P2-3)', async () => {
+    const storage = createMemoryStorage()
+    await upsertGeminiWebConversationIndex(
+      [
+        { id: 'c_newest', title: 'Newest', pinned: false, updatedAt: '2026-12-28T05:00:00.000Z' },
+        { id: 'c_middle', title: 'Middle', pinned: false, updatedAt: '2026-12-28T03:00:00.000Z' },
+        { id: 'c_oldest', title: 'Oldest', pinned: false, updatedAt: '2026-12-28T01:00:00.000Z' },
+      ],
+      { syncedAt: '2026-12-28T05:00:00.000Z', storage },
+    )
+    const index = await getGeminiWebConversationIndex(storage)
+    expect(selectGeminiHydrateCandidates(index, { order: 'oldest' }).map((c) => c.id)).toEqual([
+      'c_oldest',
+      'c_middle',
+      'c_newest',
+    ])
+    expect(selectGeminiHydrateCandidates(index, { order: 'updated_asc' }).map((c) => c.id)).toEqual([
+      'c_oldest',
+      'c_middle',
+      'c_newest',
+    ])
+
+    const hydratedOrder = []
+    const readConversation = vi.fn(async ({ conversationId }) => {
+      hydratedOrder.push(conversationId)
+      return {
+        conversationId,
+        messages: makeTurnMessages(`r_${conversationId}`, 'Q', 'A'),
+        serverHead: `r_${conversationId}`,
+        responseId: `rc_${conversationId}`,
+        headCompleted: true,
+        nextCursor: null,
+      }
+    })
+    const controller = createGeminiHistorySyncController({
+      geminiService: { readConversation, hasActiveRuns: () => false },
+      getConfig: async () => ({ ...enabledConfig, geminiWebHistoryHydrateOrder: 'oldest' }),
+      storage,
+      delay: async () => {},
+      random: () => 0,
+    })
+
+    const meta = await controller.hydrateConversations({ retryCount: 0 })
+    expect(meta.hydrateState.order).toBe('oldest')
+    expect(hydratedOrder).toEqual(['c_oldest', 'c_middle', 'c_newest'])
   })
 })

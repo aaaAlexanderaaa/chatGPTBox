@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_ACTION_TITLE,
   HISTORY_SYNC_RATE_LIMIT_TITLE,
+  RATE_LIMIT_BADGE_COLOR,
   applyActionBadge,
   resetActionBadgeState,
   resolveActionBadge,
@@ -14,10 +15,11 @@ afterEach(() => {
 })
 
 describe('resolveActionBadge', () => {
-  it('lets a history-sync 429 lock win over unread assistant task counts with a clear history-sync title', () => {
+  it('lets a history-sync 429 lock win over unread assistant task counts with an amber badge and clear history-sync title', () => {
+    expect(RATE_LIMIT_BADGE_COLOR).toBe('#b45309')
     expect(resolveActionBadge({ rateLimited: true, unreadTasks: 5 })).toEqual({
       text: '429',
-      color: '#b91c1c',
+      color: '#b45309',
       title: HISTORY_SYNC_RATE_LIMIT_TITLE,
     })
   })

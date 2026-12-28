@@ -2,7 +2,7 @@
 // (ChatGPT Web and/or Gemini Web) take priority over unread background assistant
 // task counts, and keep the 429 badge active until every locked source is unlocked.
 
-export const RATE_LIMIT_BADGE_COLOR = '#b91c1c'
+export const RATE_LIMIT_BADGE_COLOR = '#b45309'
 export const TASK_DONE_BADGE_COLOR = '#0071e3'
 export const DEFAULT_ACTION_TITLE = 'ChatGPTBox'
 export const HISTORY_SYNC_RATE_LIMIT_TITLE =

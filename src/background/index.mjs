@@ -176,16 +176,20 @@ async function ensureChatgptWebFirstRun() {
 // --- conversation sync alarm lifecycle ------------------------------------
 
 async function ensureChatgptWebConversationSyncAlarm({ replaceExisting = false } = {}) {
-  if (!Browser.alarms?.create || !Browser.alarms?.clear) return
   const [config, meta] = await Promise.all([
     getUserConfig().catch(() => defaultConfig),
     getChatgptWebConversationMeta().catch(() => ({})),
   ])
   const badgeApi = Browser.action || Browser.browserAction
+  const chatgptEnabled = config.chatgptWebEnabled !== false
   applyActionBadge(
     badgeApi,
-    setRateLimitedFlag(meta?.safetyLock?.reason === 'rate_limited', 'chatgpt'),
+    setRateLimitedFlag(
+      chatgptEnabled && meta?.safetyLock?.reason === 'rate_limited',
+      'chatgpt',
+    ),
   )
+  if (!Browser.alarms?.create || !Browser.alarms?.clear) return
   const existingAlarm =
     (await Browser.alarms.get?.(CHATGPT_WEB_HISTORY_SYNC_ALARM).catch(() => null)) || null
   const decision = resolveChatgptWebHistorySyncAlarmAction({
@@ -213,17 +217,21 @@ async function isGeminiAccountPaused() {
 }
 
 async function ensureGeminiWebConversationSyncAlarm({ replaceExisting = false } = {}) {
-  if (!Browser.alarms?.create || !Browser.alarms?.clear) return
   const [config, meta, accountPaused] = await Promise.all([
     getUserConfig().catch(() => defaultConfig),
     getGeminiWebConversationMeta().catch(() => ({})),
     isGeminiAccountPaused(),
   ])
   const badgeApi = Browser.action || Browser.browserAction
+  const geminiEnabled = config.geminiWebEnabled === true
   applyActionBadge(
     badgeApi,
-    setRateLimitedFlag(meta?.safetyLock?.reason === 'rate_limited', 'gemini'),
+    setRateLimitedFlag(
+      geminiEnabled && meta?.safetyLock?.reason === 'rate_limited',
+      'gemini',
+    ),
   )
+  if (!Browser.alarms?.create || !Browser.alarms?.clear) return
   const existingAlarm =
     (await Browser.alarms.get?.(GEMINI_WEB_HISTORY_SYNC_ALARM).catch(() => null)) || null
   const decision = resolveGeminiWebHistorySyncAlarmAction({
@@ -342,10 +350,8 @@ storageChanges?.addListener((changes) => {
       changes.chatgptWebHistorySyncEnabled?.newValue === false
     ) {
       void stopChatgptWebConversationCacheSyncWithFallback()
-      void Browser.alarms?.clear?.(CHATGPT_WEB_HISTORY_SYNC_ALARM)
-    } else {
-      void ensureChatgptWebConversationSyncAlarm({ replaceExisting: true })
     }
+    void ensureChatgptWebConversationSyncAlarm({ replaceExisting: true })
   }
 
   const geminiSchedulingKeys = [
@@ -373,16 +379,15 @@ storageChanges?.addListener((changes) => {
     ) {
       void geminiHistorySyncController.stopConversationSync().catch(() => {})
       void geminiHistorySyncController.stopConversationHydrate().catch(() => {})
-      void Browser.alarms?.clear?.(GEMINI_WEB_HISTORY_SYNC_ALARM)
-    } else {
-      void ensureGeminiWebConversationSyncAlarm({ replaceExisting: true })
     }
+    void ensureGeminiWebConversationSyncAlarm({ replaceExisting: true })
   }
 })
 
 void ensureChatgptWebConversationSyncAlarm()
 void ensureGeminiWebConversationSyncAlarm()
 void assistantTaskService.reconcileOrphaned().catch(() => {})
+void geminiHistorySyncController.reconcileHydrateState().catch(() => {})
 void syncSidePanelActionBehavior()
 
 // --- message router -------------------------------------------------------
@@ -437,19 +442,49 @@ async function fetchGrokProbeOnTab(tabId) {
       const getJson = async (url) => {
         try {
           const resp = await fetch(url, { credentials: 'include', method: 'GET' })
-          if (!resp.ok) return null
-          return await resp.json().catch(() => null)
+          if (resp.status === 401 || resp.status === 403) {
+            return { ok: false, authFailed: true, status: resp.status, json: null }
+          }
+          if (!resp.ok) {
+            return { ok: false, transient: true, status: resp.status, json: null }
+          }
+          const json = await resp.json().catch(() => null)
+          if (json === null) {
+            return { ok: false, transient: true, status: resp.status, json: null }
+          }
+          return { ok: true, status: resp.status, json }
         } catch {
-          return null
+          return { ok: false, transient: true, status: 0, json: null }
         }
       }
+      const sessionRes = await getJson('https://grok.com/api/auth/session')
+      if (!sessionRes.ok) {
+        return {
+          ok: false,
+          ...(sessionRes.authFailed ? { authFailed: true } : { transient: true }),
+          status: sessionRes.status,
+          sessionJson: null,
+          rateLimitJson: null,
+        }
+      }
+      const rateLimitRes = await getJson('https://grok.com/rest/rate-limits')
       return {
-        sessionJson: await getJson('https://grok.com/api/auth/session'),
-        rateLimitJson: await getJson('https://grok.com/rest/rate-limits'),
+        ok: true,
+        status: sessionRes.status,
+        sessionJson: sessionRes.json,
+        rateLimitJson: rateLimitRes.ok ? rateLimitRes.json : null,
       }
     },
   })
-  return results?.[0]?.result ?? { sessionJson: null, rateLimitJson: null }
+  return (
+    results?.[0]?.result ?? {
+      ok: false,
+      transient: true,
+      status: 0,
+      sessionJson: null,
+      rateLimitJson: null,
+    }
+  )
 }
 
 registerGrokProbe({
