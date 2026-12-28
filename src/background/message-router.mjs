@@ -50,6 +50,7 @@ import {
 } from './chatgpt-proxy-service.mjs'
 import { sidePanelPaths, whitelistSidePanelPath } from './sidepanel-path.mjs'
 import { geminiWebService } from './gemini-web-service.mjs'
+import { triggerManualGrokProbe } from './grok-probe-service.mjs'
 import { runProtocolProbeOnOpenTabs } from './protocol-probe-service.mjs'
 import { getChatgptWebPageIntegrityForSender } from './chatgpt-page-integrity.mjs'
 import {
@@ -585,6 +586,10 @@ export function createMessageRouter({
     [RuntimeMessage.ProtocolProbeRun]: (_message, sender) => {
       requireExtensionPageSender(sender, 'Protocol checks require an extension page')
       return runProtocolProbeOnOpenTabs({ trigger: 'manual' })
+    },
+    [RuntimeMessage.GrokWebProbe]: (_message, sender) => {
+      requireExtensionPageSender(sender, 'Grok account refresh requires an extension page')
+      return triggerManualGrokProbe()
     },
   }
 

@@ -4,6 +4,12 @@ import {
   isLegacyChatgptNotDispatchedOperation,
   makeChatgptNotDispatchedError,
 } from './chatgpt-write-operations.mjs'
+import {
+  grokPrePostRetryable,
+  grokPrePostStatus,
+  isGrokWebPrePostControlError,
+  isGrokWebRateLimitError,
+} from '../../src/services/clients/grok-web/pre-post-errors.mjs'
 import { makeStreamChunk, sendJson } from './gateway-http-utils.mjs'
 
 export function getIdempotencyKey(req, body = {}) {
@@ -86,6 +92,49 @@ export function createGatewayWriteOperations({ operationLedger, log, logError })
     } catch (ledgerError) {
       logError(ledgerError.message)
     }
+  }
+
+  function respondGrokNotDispatched(res, operation, result) {
+    operationLedger.abort(operation)
+    const message = result?.error || 'Grok Web write was not dispatched'
+    res.writeHead(grokPrePostStatus(message), { 'Content-Type': 'application/json' })
+    res.end(
+      JSON.stringify({
+        error: {
+          message,
+          type: 'invalid_request_error',
+          retryable: grokPrePostRetryable(message),
+        },
+      }),
+    )
+  }
+
+  function respondGrokWriteFailure(res, operation, error) {
+    if (isGrokWebPrePostControlError(error)) {
+      respondGrokNotDispatched(res, operation, { error: error.message })
+      return
+    }
+    if (isGrokWebRateLimitError(error)) {
+      // POST already left the browser; do not replay. Surface 429 so clients
+      // back off instead of treating this as an ambiguous 409.
+      markOperationAmbiguous(operation, error)
+      const message = error?.message || String(error || '')
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(
+        JSON.stringify({
+          error: {
+            message,
+            type: 'invalid_request_error',
+            retryable: false,
+            operation_id: operation?.operationId || null,
+          },
+        }),
+      )
+      return
+    }
+    markOperationAmbiguous(operation, error)
+    res.writeHead(409, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify(makeAmbiguousDispatchError(operation, error.message, 'Grok Web')))
   }
 
   function finishCompletionFailure(record, error) {
@@ -200,6 +249,8 @@ export function createGatewayWriteOperations({ operationLedger, log, logError })
   return {
     beginWriteOperation,
     makeAmbiguousDispatchError,
+    respondGrokNotDispatched,
+    respondGrokWriteFailure,
     markOperationAmbiguous,
     finishCompletionFailure,
     respondForExistingOperation,

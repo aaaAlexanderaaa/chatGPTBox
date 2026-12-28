@@ -168,11 +168,15 @@ export const defaultConfig = {
   geminiWebAccountModels: [],
   geminiWebThinkingLevel: '',
   chatgptWebEnabledModels: [CHATGPT_WEB_DEFAULT_MODEL_SLUG],
+  grokWebEnabledModels: [],
   showLegacyProviderNotice: false,
   // Account-available ChatGPT Web slugs (D-15): written by the background
   // whenever the model catalog refreshes; empty = unknown, pickers filter
   // nothing.
   chatgptWebAccountModels: [],
+  grokWebSignedIn: false,
+  grokWebAccountTier: '',
+  grokWebAccountModels: [],
   // Per-site engine assignment (D-14): site key -> { modelName, apiMode }.
   // An absent/empty entry means "follow the global default engine".
   siteEngineOverrides: {},
@@ -335,14 +339,18 @@ export async function getUserConfig() {
       config.providerSchemaVersion = PROVIDER_SCHEMA_VERSION
       config.l1Providers = createDefaultL1Providers()
       config.chatgptWebEnabled = true
+      config.grokWebEnabled = false
       config.chatgptWebEnabledModels = [CHATGPT_WEB_DEFAULT_MODEL_SLUG]
+      config.grokWebEnabledModels = []
       config.apiMode = null
       config.siteEngineOverrides = sanitizeSiteEngineOverrides(config.siteEngineOverrides, config)
       Object.assign(migrationPatch, {
         providerSchemaVersion: PROVIDER_SCHEMA_VERSION,
         l1Providers: config.l1Providers,
         chatgptWebEnabled: true,
+        grokWebEnabled: false,
         chatgptWebEnabledModels: config.chatgptWebEnabledModels,
+        grokWebEnabledModels: [],
         apiMode: null,
         siteEngineOverrides: config.siteEngineOverrides,
       })
@@ -361,8 +369,12 @@ export async function getUserConfig() {
       config.siteEngineOverrides = sanitizedSiteOverrides
     }
     config.chatgptWebEnabled = config.chatgptWebEnabled !== false
+    config.grokWebEnabled = config.grokWebEnabled === true
     if (!Array.isArray(config.chatgptWebEnabledModels)) {
       config.chatgptWebEnabledModels = [CHATGPT_WEB_DEFAULT_MODEL_SLUG]
+    }
+    if (!Array.isArray(config.grokWebEnabledModels)) {
+      config.grokWebEnabledModels = []
     }
 
     // Guard against invalid numeric values (e.g. NaN) persisted by user input/imports.

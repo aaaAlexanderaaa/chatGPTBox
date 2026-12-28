@@ -312,4 +312,16 @@ describe('sender trust boundary', () => {
       else globalThis.chrome = prevChrome
     }
   })
+
+  it('requires an extension page for GrokWebProbe', () => {
+    const router = createMessageRouter()
+    const contentSender = {
+      id: Browser.runtime.id,
+      url: 'https://grok.com/',
+      tab: { id: 18, url: 'https://grok.com/' },
+    }
+    expect(() => router({ type: RuntimeMessage.GrokWebProbe }, contentSender)).toThrow(
+      /extension page/i,
+    )
+  })
 })

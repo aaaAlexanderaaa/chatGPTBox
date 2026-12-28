@@ -5,7 +5,12 @@
 // or content-script.js — to keep re2js isolated.
 
 import { normalizeDomainHost, normalizeOutboundRedactionMode } from '../config/native-chatgpt.mjs'
-import { L2_CHATGPT_WEB, L2_GEMINI_WEB, parseEngineSelection } from '../config/engine-selection.mjs'
+import {
+  L2_CHATGPT_WEB,
+  L2_GEMINI_WEB,
+  L2_GROK_WEB,
+  parseEngineSelection,
+} from '../config/engine-selection.mjs'
 import {
   isLocalEndpointUrl,
   isLocalEngineSelection,
@@ -23,7 +28,7 @@ export {
   resolveProviderEndpointUrl,
 }
 
-const NON_HISTORY_REPLAY_PROVIDERS = new Set([L2_CHATGPT_WEB, L2_GEMINI_WEB])
+const NON_HISTORY_REPLAY_PROVIDERS = new Set([L2_CHATGPT_WEB, L2_GROK_WEB, L2_GEMINI_WEB])
 
 export function engineReplaysConversationHistory(selection, config = {}) {
   const parsed = parseEngineSelection(selection)

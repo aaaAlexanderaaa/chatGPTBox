@@ -66,11 +66,15 @@ async function runWebpack(callback) {
         import: './src/content-script/index.jsx',
         dependOn: 'shared',
       },
-      // Self-contained origin-scoped proxy (no dependOn: 'shared',
-      // chunkLoading: false) so chatgpt.com neither double-loads shared.js
-      // nor collides with content-script.js on self.webpackChunkchatgptbox.
+      // Self-contained origin-scoped proxies (no dependOn: 'shared',
+      // chunkLoading: false) so chatgpt.com and grok.com neither double-load
+      // shared.js nor collide with content-script.js on self.webpackChunkchatgptbox.
       'chatgpt-proxy': {
         import: './src/content-script/chatgpt-proxy-entry.mjs',
+        chunkLoading: false,
+      },
+      'grok-proxy': {
+        import: './src/content-script/grok-proxy-entry.mjs',
         chunkLoading: false,
       },
       background: {
@@ -327,6 +331,7 @@ async function finishOutput() {
     { src: 'build/content-script.js', dst: 'content-script.js' },
     { src: 'build/content-script-ui.js', dst: 'content-script-ui.js' },
     { src: 'build/chatgpt-proxy.js', dst: 'chatgpt-proxy.js' },
+    { src: 'build/grok-proxy.js', dst: 'grok-proxy.js' },
 
     { src: 'build/background.js', dst: 'background.js' },
 

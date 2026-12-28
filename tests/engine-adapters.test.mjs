@@ -371,6 +371,7 @@ describe('adapter resolveModel user default resolution', () => {
   it('honors configured config.modelName and account defaults before hardcoded fallbacks', () => {
     const adapters = createNativeEngineAdapters()
     const chatgpt = adapters.find((a) => a.describe().id === 'chatgptweb')
+    const grok = adapters.find((a) => a.describe().id === 'grokweb')
     const gemini = adapters.find((a) => a.describe().id === 'geminiweb')
 
     expect(
@@ -387,6 +388,23 @@ describe('adapter resolveModel user default resolution', () => {
       ),
     ).toBe('gpt-5-6-instant')
     expect(chatgpt.resolveModel({ operation: Op.Generate }, {})).toBe('gpt-6-thinking')
+
+    expect(
+      grok.resolveModel({ operation: Op.Generate }, { modelName: 'grokweb/grok-chat-expert' }),
+    ).toBe('grok-chat-expert')
+    expect(
+      grok.resolveModel(
+        { operation: Op.Generate },
+        {
+          modelName: 'chatgptweb/gpt-6-thinking',
+          grokWebEnabledModels: ['grok-chat-expert'],
+          grokWebAccountModels: ['grok-chat-fast', 'grok-chat-expert'],
+        },
+      ),
+    ).toBe('grok-chat-expert')
+    expect(grok.resolveModel({ operation: Op.Generate }, { grokWebAccountTier: 'basic' })).toBe(
+      'grok-chat-fast',
+    )
 
     expect(
       gemini.resolveModel(

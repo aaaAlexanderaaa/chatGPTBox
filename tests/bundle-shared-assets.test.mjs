@@ -100,12 +100,15 @@ describe('production bundle sharing invariants', () => {
     expect(read('build.mjs')).not.toContain('native-chatgpt-model-early')
   })
 
-  it('does not statically inject chatgpt-proxy.js into ordinary chatgpt.com tabs', () => {
+  it('does not statically inject chatgpt-proxy.js into ordinary chatgpt.com tabs and scopes grok-proxy to grok.com', () => {
     const manifest = JSON.parse(read('src/manifest.json'))
     const chatgptEntry = manifest.content_scripts.find((entry) =>
       entry.js.includes('chatgpt-proxy.js'),
     )
+    const grokEntry = manifest.content_scripts.find((entry) => entry.js.includes('grok-proxy.js'))
     expect(chatgptEntry).toBeUndefined()
+    expect(grokEntry?.matches).toEqual(['https://grok.com/*'])
+    expect(grokEntry?.js).toEqual(['grok-proxy.js'])
     expect(read('src/background/chatgpt-proxy-service.mjs')).toContain(
       'registerChatgptProxyTabWatcher',
     )
@@ -116,8 +119,12 @@ describe('production bundle sharing invariants', () => {
     expect(read('src/background/chatgpt-proxy-service.mjs')).toMatch(
       /files:\s*\[['"]chatgpt-proxy\.js['"]\]/,
     )
+    expect(read('src/background/grok-proxy-service.mjs')).toMatch(
+      /files:\s*\[['"]grok-proxy\.js['"]\]/,
+    )
     const buildSrc = read('build.mjs')
     expect(buildSrc).toMatch(/'chatgpt-proxy':\s*\{[^}]*chunkLoading:\s*false/s)
+    expect(buildSrc).toMatch(/'grok-proxy':\s*\{[^}]*chunkLoading:\s*false/s)
     expect(buildSrc).toContain('protocol-probe\\/collect\\.mjs')
   })
 

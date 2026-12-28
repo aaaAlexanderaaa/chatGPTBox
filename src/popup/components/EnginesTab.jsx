@@ -773,6 +773,13 @@ export function EnginesTab({
             onOpen={() => onOpenEngineTab?.('geminiweb')}
             t={t}
           />
+          <WebEngineRow
+            title={t('Grok Web')}
+            enabled={config.grokWebEnabled === true}
+            onToggle={(value) => toggleWebEngine('grokWebEnabled', value)}
+            onOpen={() => onOpenEngineTab?.('grokweb')}
+            t={t}
+          />
         </div>
       </SettingSection>
 

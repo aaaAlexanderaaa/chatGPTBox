@@ -147,18 +147,12 @@ const RETIRED_IMPORT_PATTERNS = [
   /DshDecisionCard/,
   /dsh-decision-state/,
   /DshEngineTab/,
-  /grok-web/,
-  /grok-proxy/,
-  /grok-probe/,
-  /GrokWebTab/,
-  /gateway-grok-routes/,
-  /grok-conversation-routes/,
   /^countries-list(?:\/|$)/,
   /^react-toastify(?:\/|$)/,
 ]
 
 describe('AST-enforced bundle isolation & architecture boundaries', () => {
-  it('enforces that shared, background, and content-script never statically import re2js, pdfjs-dist, or echarts', () => {
+  it('enforces that shared, background, content-script, and grok-proxy never statically import re2js, pdfjs-dist, or echarts', () => {
     const bundles = {
       shared: [
         path.join(srcRoot, 'utils/index.mjs'),
@@ -167,6 +161,7 @@ describe('AST-enforced bundle isolation & architecture boundaries', () => {
       ],
       background: [path.join(srcRoot, 'background/index.mjs')],
       'content-script': [path.join(srcRoot, 'content-script/shell.mjs')],
+      'grok-proxy': [path.join(srcRoot, 'content-script/grok-proxy-entry.mjs')],
     }
     const forbiddenPackages = ['re2js', 'pdfjs-dist', 'echarts', 'countries-list', 'react-toastify']
 
@@ -183,9 +178,9 @@ describe('AST-enforced bundle isolation & architecture boundaries', () => {
     }
   })
 
-  it('has zero leftover imports to retired DSH, src/modules, Grok Web, or removed dependencies', () => {
+  it('has zero leftover imports to retired DSH, src/modules, or removed dependencies while keeping restored Grok Web', () => {
     expect(existsSync(path.join(srcRoot, 'modules'))).toBe(false)
-    expect(existsSync(path.join(srcRoot, 'services/clients/grok-web'))).toBe(false)
+    expect(existsSync(path.join(srcRoot, 'services/clients/grok-web'))).toBe(true)
     expect(existsSync(path.join(srcRoot, 'manifest.v2.json'))).toBe(false)
     expect(existsSync(path.join(srcRoot, 'rules.json'))).toBe(false)
 
@@ -203,15 +198,15 @@ describe('AST-enforced bundle isolation & architecture boundaries', () => {
     expect(violations).toEqual([])
   })
 
-  it('hardens Chromium MV3 manifest web_accessible_resources with use_dynamic_url and removes retired assets', () => {
+  it('hardens Chromium MV3 manifest web_accessible_resources with use_dynamic_url and scopes grok-proxy to grok.com', () => {
     const manifest = JSON.parse(readFileSync(path.join(srcRoot, 'manifest.json'), 'utf8'))
     expect(manifest.manifest_version).toBe(3)
     expect(manifest.declarative_net_request).toBeUndefined()
-    expect(
-      manifest.content_scripts.some((entry) =>
-        (entry.js || []).some((file) => file.includes('grok-proxy')),
-      ),
-    ).toBe(false)
+    const grokEntry = manifest.content_scripts.find((entry) =>
+      (entry.js || []).includes('grok-proxy.js'),
+    )
+    expect(grokEntry?.matches).toEqual(['https://grok.com/*'])
+    expect(grokEntry?.js).toEqual(['grok-proxy.js'])
     expect(Array.isArray(manifest.web_accessible_resources)).toBe(true)
     expect(manifest.web_accessible_resources.length).toBeGreaterThan(0)
     for (const entry of manifest.web_accessible_resources) {
