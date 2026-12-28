@@ -12,9 +12,13 @@ export function createLegacyEngineControls({ service, adapters, getConfig }) {
       if (!payload.conversationId)
         throw new EngineError('INVALID_REQUEST', 'conversationId is required.')
       const candidates = await service.privateBindings(control.engineId, caller)
-      let binding = candidates.find(
-        (item) => item.nativeRef.session?.conversationId === payload.conversationId,
-      )
+      const matching = candidates
+        .filter((item) => item.nativeRef.session?.conversationId === payload.conversationId)
+        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0) || (b.revision || 0) - (a.revision || 0))
+      const previousBinding = matching[0] || null
+      let binding = payload.previousResponseID
+        ? matching.find((item) => item.nativeRef?.head === payload.previousResponseID) || null
+        : previousBinding
       if (!binding) {
         const detail = await service.history(
           control.engineId,
@@ -23,6 +27,12 @@ export function createLegacyEngineControls({ service, adapters, getConfig }) {
           caller,
         )
         const reference = adapter.referenceFromHistory(detail, payload.model || payload.modelSlug)
+        if (payload.previousResponseID && reference?.head !== payload.previousResponseID) {
+          throw new EngineError(
+            'BINDING_CHANGED',
+            'The explicit Grok response ID no longer matches the verified native head.',
+          )
+        }
         const imported = await service.importBinding(control.engineId, reference, caller)
         binding = await service.binding(imported.ref)
       }
@@ -31,7 +41,8 @@ export function createLegacyEngineControls({ service, adapters, getConfig }) {
           'BINDING_CHANGED',
           'The explicit Grok response ID no longer matches the verified native head.',
         )
-      if (!payload.model && !payload.modelSlug && binding.modelId) request.modelId = binding.modelId
+      const fallbackModelId = binding.modelId || previousBinding?.modelId
+      if (!payload.model && !payload.modelSlug && fallbackModelId) request.modelId = fallbackModelId
       request.operation = Op.Append
       request.conversation = { ref: binding.ref, expectedRevision: binding.revision }
     }
@@ -49,6 +60,7 @@ export function createLegacyEngineControls({ service, adapters, getConfig }) {
         dispatched: false,
         error: accepted.error?.message || 'The provider did not accept this request.',
         code: accepted.error?.code,
+        ...(accepted.error?.status ? { status: accepted.error.status } : {}),
       }
     const record = await service.privateRecord(receipt.runId, caller)
     const native = record.nativeRef?.session
@@ -122,6 +134,16 @@ export function createLegacyEngineControls({ service, adapters, getConfig }) {
     const control = legacyControlForMessage(message.type)
     if (!control)
       throw new EngineError('OPERATION_NOT_IMPLEMENTED', 'Unknown legacy engine interface.')
+    if (
+      caller?.kind === 'extension' &&
+      caller.admin !== true &&
+      !['compat.delete', 'compat.feedback'].includes(control.action)
+    ) {
+      throw new EngineError(
+        'OPERATION_NOT_EXPOSED',
+        `${control.action} requires an extension page.`,
+      )
+    }
     const payload = message.data || {}
     if (control.mode === 'create' || control.mode === 'append')
       return invoke(control, payload, caller, options)

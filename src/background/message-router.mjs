@@ -241,8 +241,10 @@ export function createMessageRouter({
   }
 
   const routedHandlers = {
-    [RuntimeMessage.EngineRequest]: (message, sender) =>
-      engineRequestReply(message.data || {}, sender),
+    [RuntimeMessage.EngineRequest]: (message, sender) => {
+      requireExtensionPageSender(sender, 'Engine requests require an extension page')
+      return engineRequestReply(message.data || {}, sender)
+    },
     [RuntimeMessage.EngineBridgeRequest]: (message, sender) =>
       engineRequestReply(message.data || {}, sender, { bridge: true }),
     [RuntimeMessage.GeminiWebInspect]: (_message, sender) => geminiSettingsCall('inspect', sender),
@@ -672,8 +674,18 @@ export function createMessageRouter({
     },
   }
 
+  const contentScriptLegacyControls = new Set([
+    RuntimeMessage.DeleteConversation,
+    RuntimeMessage.Feedback,
+  ])
+
   return (message, sender) => {
-    if (legacyControlForMessage(message?.type)) return executeLegacyEngineControl(message, sender)
+    if (legacyControlForMessage(message?.type)) {
+      if (!contentScriptLegacyControls.has(message.type)) {
+        requireExtensionPageSender(sender, 'Engine control requests require an extension page')
+      }
+      return executeLegacyEngineControl(message, sender)
+    }
     const handler = routedHandlers[message?.type]
     if (!handler) return undefined
     return handler(message, sender)

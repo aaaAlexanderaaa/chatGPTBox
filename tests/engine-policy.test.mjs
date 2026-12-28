@@ -4,6 +4,7 @@ import {
   ENGINE_EXPOSURE_VERSION,
   assertEngineAdmission,
   assertRunAccess,
+  effectiveEngineOperations,
   migrateEngineExposure,
 } from '../src/engines/policy.mjs'
 import { EngineOperation as Op } from '../src/engines/contract.mjs'
@@ -165,5 +166,64 @@ describe('engine external policy', () => {
     expect(() =>
       assertRunAccess({ principal: 'gateway-api' }, { kind: 'mcp', principal: 'gateway-api' }),
     ).not.toThrow()
+  })
+
+  it('denies privileged history and extension operations to non-admin content callers while keeping admin extension pages and page-card ops working', () => {
+    const config = {
+      chatgptWebEnabled: true,
+      grokWebEnabled: true,
+      geminiWebEnabled: true,
+    }
+    const contentCaller = { kind: 'extension', principal: 'content:12:0', admin: false }
+    const adminCaller = { kind: 'extension', principal: 'extension', admin: true }
+
+    for (const def of [chatgptDef, grokDef, geminiDef]) {
+      for (const privilegedOp of [Op.ListConversations, Op.ReadConversation]) {
+        expect(() => assertEngineAdmission(config, def, privilegedOp, contentCaller)).toThrow(
+          /extension page/i,
+        )
+        expect(() => assertEngineAdmission(config, def, privilegedOp, adminCaller)).not.toThrow()
+      }
+      // Page chat over CONVERSATION_CHAT_PORT remains allowed for enabled engines
+      expect(() => assertEngineAdmission(config, def, Op.Generate, contentCaller)).not.toThrow()
+      expect(() => assertEngineAdmission(config, def, Op.Append, contentCaller)).not.toThrow()
+    }
+
+    for (const privilegedChatgptOp of [
+      'chatgptweb.history.sync',
+      'chatgptweb.projects.list',
+      'chatgptweb.attachments.upload',
+    ]) {
+      expect(() =>
+        assertEngineAdmission(config, chatgptDef, privilegedChatgptOp, contentCaller),
+      ).toThrow(/extension page/i)
+      expect(() =>
+        assertEngineAdmission(config, chatgptDef, privilegedChatgptOp, adminCaller),
+      ).not.toThrow()
+    }
+
+    // Low-privilege page-card ops stay allowed on ChatGPT Web, denied on unimplemented Grok Web
+    expect(() =>
+      assertEngineAdmission(config, chatgptDef, 'chatgptweb.conversation.delete', contentCaller),
+    ).not.toThrow()
+    expect(() =>
+      assertEngineAdmission(config, chatgptDef, 'chatgptweb.message.feedback', contentCaller),
+    ).not.toThrow()
+    expect(() =>
+      assertEngineAdmission(config, grokDef, 'chatgptweb.conversation.delete', contentCaller),
+    ).toThrow(/extension page/i)
+
+    expect(effectiveEngineOperations(config, grokDef, contentCaller)).toEqual([
+      Op.Generate,
+      Op.Append,
+    ])
+    expect(effectiveEngineOperations(config, grokDef, adminCaller)).toEqual(
+      expect.arrayContaining([
+        Op.Generate,
+        Op.Append,
+        Op.ReadConversation,
+        Op.ListConversations,
+      ]),
+    )
   })
 })

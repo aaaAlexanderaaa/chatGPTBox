@@ -38,23 +38,105 @@ async function findExistingGrokTab(tabsApi) {
   }
 }
 
+function preservedGrokAccountState(previousConfig) {
+  const tier =
+    typeof previousConfig?.grokWebAccountTier === 'string'
+      ? previousConfig.grokWebAccountTier
+      : ''
+  const models = Array.isArray(previousConfig?.grokWebAccountModels)
+    ? previousConfig.grokWebAccountModels.filter((item) => typeof item === 'string' && item)
+    : []
+  return {
+    grokWebAccountTier: tier,
+    grokWebAccountModels: models,
+  }
+}
+
+/**
+ * Page-context GET probe for an existing grok.com tab.
+ * Distinguishes verified session JSON, explicit HTTP 401/403 auth failure,
+ * and transient network/Cloudflare/parse errors without ever opening a tab.
+ */
+export async function fetchGrokProbeOnTab(tabId, { scriptingApi } = {}) {
+  if (!scriptingApi?.executeScript) {
+    return { ok: false, transient: true, status: 0, sessionJson: null, rateLimitJson: null }
+  }
+  const results = await scriptingApi.executeScript({
+    target: { tabId },
+    func: async () => {
+      const fetchJson = async (url) => {
+        try {
+          const resp = await fetch(url, { credentials: 'include', method: 'GET' })
+          if (resp.status === 401 || resp.status === 403) {
+            return { ok: false, authFailed: true, status: resp.status, json: null }
+          }
+          if (!resp.ok) {
+            return { ok: false, transient: true, status: resp.status, json: null }
+          }
+          const json = await resp.json().catch(() => null)
+          if (json === null) {
+            return { ok: false, transient: true, status: resp.status, json: null }
+          }
+          return { ok: true, status: resp.status, json }
+        } catch {
+          return { ok: false, transient: true, status: 0, json: null }
+        }
+      }
+      const sessionRes = await fetchJson('https://grok.com/api/auth/session')
+      if (!sessionRes.ok) {
+        return {
+          ok: false,
+          ...(sessionRes.authFailed ? { authFailed: true } : { transient: true }),
+          status: sessionRes.status,
+          sessionJson: null,
+          rateLimitJson: null,
+        }
+      }
+      const rateRes = await fetchJson('https://grok.com/rest/rate-limits')
+      return {
+        ok: true,
+        status: sessionRes.status,
+        sessionJson: sessionRes.json,
+        rateLimitJson: rateRes.ok ? rateRes.json : null,
+      }
+    },
+  })
+  return (
+    results?.[0]?.result ?? {
+      ok: false,
+      transient: true,
+      status: 0,
+      sessionJson: null,
+      rateLimitJson: null,
+    }
+  )
+}
+
 /**
  * Pure probe reducer. Uses Task 3 parsers — do not re-parse session/tier here.
  *
- * - no cookies → signed-out config
+ * - no cookies or explicit authFailed (HTTP 401/403) → signed-out config
  * - cookies + session/rate-limit JSON → hard-confirm via parsers
- * - cookies but no session JSON → optimistic signed-in without inventing tier/models
+ * - cookies but no session JSON (no open tab or transient error) → optimistic signed-in
+ *   preserving previously discovered tier/models
  */
-export function applyGrokProbeFromParts({ cookies, sessionJson, rateLimitJson } = {}) {
-  if (!hasCookies(cookies)) {
+export function applyGrokProbeFromParts({
+  cookies,
+  sessionJson,
+  rateLimitJson,
+  authFailed = false,
+  previousConfig = null,
+} = {}) {
+  if (!hasCookies(cookies) || authFailed === true) {
     return buildGrokProbeConfig({ session: { signedIn: false }, tier: '' })
   }
 
-  if (sessionJson === undefined) {
+  const preserved = preservedGrokAccountState(previousConfig)
+  if (sessionJson === undefined || sessionJson === null) {
     return {
       grokWebSignedIn: true,
-      grokWebAccountTier: '',
-      grokWebAccountModels: [],
+      grokWebAccountTier: preserved.grokWebAccountTier,
+      grokWebAccountModels: preserved.grokWebAccountModels,
     }
   }
 
@@ -63,9 +145,12 @@ export function applyGrokProbeFromParts({ cookies, sessionJson, rateLimitJson } 
     return buildGrokProbeConfig({ session, tier: '' })
   }
 
+  const fallbackTier = ['basic', 'super', 'heavy'].includes(preserved.grokWebAccountTier)
+    ? preserved.grokWebAccountTier
+    : 'basic'
   const tier =
     rateLimitJson === undefined || rateLimitJson === null
-      ? 'basic'
+      ? fallbackTier
       : parseGrokRateLimits(rateLimitJson)
 
   return buildGrokProbeConfig({ session, tier })
@@ -75,7 +160,7 @@ export function applyGrokProbeFromParts({ cookies, sessionJson, rateLimitJson } 
  * Register cookie/tab listeners and run an initial probe when Grok Web is enabled.
  * Hard-confirm GETs go only through `fetchOnTab(tabId)` — never open a tab.
  *
- * Accepts `{ cookiesApi, tabsApi, fetchImpl, fetchOnTab, setUserConfig, getUserConfig }`.
+ * Accepts `{ cookiesApi, tabsApi, scriptingApi, fetchImpl, fetchOnTab, setUserConfig, getUserConfig }`.
  */
 let activeManualProbe = null
 
@@ -87,16 +172,29 @@ export async function triggerManualGrokProbe() {
 }
 
 export function registerGrokProbe(deps = {}) {
-  const { cookiesApi, tabsApi, storageApi, fetchOnTab, setUserConfig, getUserConfig } = deps
+  const {
+    cookiesApi,
+    tabsApi,
+    storageApi,
+    scriptingApi,
+    fetchOnTab: suppliedFetchOnTab,
+    setUserConfig,
+    getUserConfig,
+  } = deps
+  const fetchOnTab =
+    typeof suppliedFetchOnTab === 'function'
+      ? suppliedFetchOnTab
+      : scriptingApi?.executeScript
+      ? (tabId) => fetchGrokProbeOnTab(tabId, { scriptingApi })
+      : null
   if (!cookiesApi || !setUserConfig || typeof fetchOnTab !== 'function') return
 
   let probing = false
   let rerunRequested = false
 
-  async function isEnabled() {
-    if (typeof getUserConfig !== 'function') return true
-    const config = await getUserConfig().catch(() => null)
-    return config?.grokWebEnabled === true
+  async function readConfig() {
+    if (typeof getUserConfig !== 'function') return { grokWebEnabled: true }
+    return getUserConfig().catch(() => null)
   }
 
   async function runProbe({ returnResult = false } = {}) {
@@ -106,7 +204,8 @@ export function registerGrokProbe(deps = {}) {
     }
     probing = true
     try {
-      if (!(await isEnabled())) {
+      const currentConfig = await readConfig()
+      if (currentConfig?.grokWebEnabled !== true) {
         return returnResult ? { ok: false, reason: 'disabled' } : undefined
       }
       const cookies = await cookiesApi.getAll({ url: GROK_COOKIE_URL }).catch(() => [])
@@ -118,29 +217,49 @@ export function registerGrokProbe(deps = {}) {
       }
 
       if (!tab?.id) {
-        const patch = applyGrokProbeFromParts({ cookies })
+        const patch = applyGrokProbeFromParts({ cookies, previousConfig: currentConfig })
         await setUserConfig(patch)
         return returnResult ? { ok: true, hasOpenTab: false, ...patch } : undefined
       }
 
-      let sessionJson
-      let rateLimitJson
+      let probeResult = null
       try {
-        const result = await fetchOnTab(tab.id)
-        sessionJson = result?.sessionJson
-        rateLimitJson = result?.rateLimitJson
+        probeResult = await fetchOnTab(tab.id)
       } catch {
         // Tab was not ready / inject failed. Cookies still exist — stay
         // optimistic instead of treating a missed GET as a confirmed logout.
+        probeResult = { ok: false, transient: true }
       }
 
+      const authFailed =
+        probeResult?.authFailed === true ||
+        (probeResult?.ok === false &&
+          (probeResult?.status === 401 || probeResult?.status === 403))
+
+      if (authFailed) {
+        const patch = applyGrokProbeFromParts({ cookies, authFailed: true })
+        await setUserConfig(patch)
+        return returnResult ? { ok: true, hasOpenTab: true, probedTab: true, ...patch } : undefined
+      }
+
+      const sessionJson =
+        probeResult?.ok === false || probeResult?.transient === true
+          ? null
+          : probeResult?.sessionJson
+      const rateLimitJson = probeResult?.rateLimitJson
+
       if (sessionJson == null) {
-        const patch = applyGrokProbeFromParts({ cookies })
+        const patch = applyGrokProbeFromParts({ cookies, previousConfig: currentConfig })
         await setUserConfig(patch)
         return returnResult ? { ok: true, hasOpenTab: true, probedTab: false, ...patch } : undefined
       }
 
-      const patch = applyGrokProbeFromParts({ cookies, sessionJson, rateLimitJson })
+      const patch = applyGrokProbeFromParts({
+        cookies,
+        sessionJson,
+        rateLimitJson,
+        previousConfig: currentConfig,
+      })
       await setUserConfig(patch)
       return returnResult ? { ok: true, hasOpenTab: true, probedTab: true, ...patch } : undefined
     } finally {

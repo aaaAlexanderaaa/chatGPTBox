@@ -3,6 +3,13 @@ import { EngineError, EngineOperation as Op } from './contract.mjs'
 
 export const ENGINE_EXPOSURE_VERSION = 2
 
+const NON_ADMIN_EXTENSION_OPERATIONS = new Set([
+  Op.Generate,
+  Op.Append,
+  'chatgptweb.conversation.delete',
+  'chatgptweb.message.feedback',
+])
+
 function fullExternalOperations(definition) {
   return [
     ...Object.entries(definition.operations || {})
@@ -71,7 +78,15 @@ export function assertEngineAdmission(config, definition, operation, caller) {
       'ENGINE_DISABLED',
       `${definition.label} is disabled. Enable it in Settings → Engines & API.`,
     )
-  if (caller.kind === 'extension') return
+  if (caller.kind === 'extension') {
+    if (caller.admin === true) return
+    if (
+      NON_ADMIN_EXTENSION_OPERATIONS.has(operation) &&
+      operationIsImplemented(definition, operation)
+    )
+      return
+    throw new EngineError('OPERATION_NOT_EXPOSED', `${operation} requires an extension page.`)
+  }
   if (
     definition.extensionOperations?.includes(operation) &&
     !definition.externalExtensionOperations?.includes(operation)

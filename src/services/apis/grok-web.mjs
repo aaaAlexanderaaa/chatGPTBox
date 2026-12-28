@@ -28,9 +28,19 @@ export async function generateAnswersWithGrokWebApi({ channel, port, session, co
   const send = deps.sendGrokProxyRequest || sendGrokProxyRequest
   const reload = deps.reloadDedicatedGrokProxyTab || reloadDedicatedGrokProxyTab
   try {
-    const tab = await ensureGrokProxyTab({ ...deps, ownWriteLocked: true })
+    let tab
+    try {
+      tab = await ensureGrokProxyTab({ ...deps, ownWriteLocked: true })
+    } catch (error) {
+      if (error && typeof error === 'object' && error.dispatched === undefined) {
+        error.dispatched = false
+      }
+      throw error
+    }
     if (!tab?.id) {
-      throw new Error('Unable to open a dedicated Grok proxy tab')
+      throw Object.assign(new Error('Unable to open a dedicated Grok proxy tab'), {
+        dispatched: false,
+      })
     }
     const realSink = normalizeExecutionSink(sink)
     let interceptedAuthError = null
