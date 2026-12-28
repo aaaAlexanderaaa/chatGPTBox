@@ -1,6 +1,8 @@
 // Isolated local storage cache, index, snapshot normalization, and multi-page
 // turn merger for Gemini Web history.
 
+import { RuntimeMessage } from '../../../protocol/messages.mjs'
+
 export const GEMINI_WEB_CONVERSATION_INDEX_KEY = 'geminiWebConversationIndex'
 export const GEMINI_WEB_CONVERSATION_META_KEY = 'geminiWebConversationMeta'
 export const GEMINI_WEB_CONVERSATION_SNAPSHOT_KEY_PREFIX = 'geminiWebConversationSnapshot:'
@@ -113,6 +115,10 @@ function runSerialized(queueMap, storage, task) {
   return run
 }
 
+function enqueueGeminiIndexWrite(storage, task) {
+  return runSerialized(indexWriteQueues, storage, task)
+}
+
 export function createDefaultGeminiConversationMeta() {
   return {
     lastSyncAt: null,
@@ -189,7 +195,7 @@ export function normalizeGeminiConversationIndexEntry(entry = {}, existing = nul
       existingValid?.lastSeenAt ??
       null,
     hasSnapshot,
-    completeness: hasSnapshot ? completeness || 'complete' : completeness,
+    completeness: hasSnapshot ? completeness || 'complete' : null,
     messageCount:
       entry?.messageCount !== undefined
         ? normalizeNonNegativeInt(entry.messageCount, 0)
@@ -220,6 +226,102 @@ export function normalizeGeminiConversationIndexEntry(entry = {}, existing = nul
         ? normalizeOptionalString(entry.nextCursor)
         : normalizeOptionalString(existingValid?.nextCursor),
   }
+}
+
+export function mergeGeminiIndexEntries(existing, incoming, winningSnapshot = null) {
+  const cleanExisting = existing ? normalizeGeminiConversationIndexEntry(existing) : null
+  const cleanIncoming = incoming ? normalizeGeminiConversationIndexEntry(incoming) : null
+  const cleanSnapshot = isPlainObject(winningSnapshot) ? winningSnapshot : null
+  if (!cleanExisting && !cleanIncoming && !cleanSnapshot) return null
+
+  const existingTs = toGeminiSortableTimestamp(cleanExisting?.updatedAt)
+  const incomingTs = toGeminiSortableTimestamp(cleanIncoming?.updatedAt)
+  const incomingNewer = !cleanExisting || incomingTs > existingTs
+  const preferred = incomingNewer ? cleanIncoming || cleanExisting : cleanExisting
+  const fallback = incomingNewer ? cleanExisting : cleanIncoming
+
+  const snapshotTs = toGeminiSortableTimestamp(cleanSnapshot?.updatedAt)
+  const latestTs = Math.max(existingTs, incomingTs, snapshotTs)
+  const latestUpdatedAt =
+    latestTs === 0
+      ? cleanExisting?.updatedAt ?? cleanIncoming?.updatedAt ?? cleanSnapshot?.updatedAt ?? null
+      : snapshotTs === latestTs && snapshotTs > Math.max(existingTs, incomingTs)
+      ? cleanSnapshot?.updatedAt
+      : incomingTs === latestTs && incomingTs > existingTs
+      ? cleanIncoming?.updatedAt
+      : cleanExisting?.updatedAt ?? cleanIncoming?.updatedAt ?? cleanSnapshot?.updatedAt ?? null
+
+  const existingHasSnapshot = cleanExisting?.hasSnapshot === true
+  const hasSnapshot = Boolean(cleanSnapshot || existingHasSnapshot)
+  const completeness = cleanSnapshot
+    ? normalizeCompleteness(cleanSnapshot.completeness, 'complete')
+    : existingHasSnapshot
+    ? normalizeCompleteness(cleanExisting.completeness, 'complete')
+    : null
+  const messageCount = cleanSnapshot
+    ? normalizeNonNegativeInt(cleanSnapshot.messageCount, 0)
+    : existingHasSnapshot
+    ? normalizeNonNegativeInt(cleanExisting.messageCount, 0)
+    : 0
+  const turnCount = cleanSnapshot
+    ? normalizeNonNegativeInt(cleanSnapshot.turnCount, 0)
+    : existingHasSnapshot
+    ? normalizeNonNegativeInt(cleanExisting.turnCount, 0)
+    : 0
+  const lastHydratedAt = cleanSnapshot
+    ? cleanSnapshot.lastHydratedAt || null
+    : existingHasSnapshot
+    ? cleanExisting.lastHydratedAt || null
+    : null
+  const snapshotUpdatedAt = cleanSnapshot
+    ? cleanSnapshot.updatedAt || null
+    : existingHasSnapshot
+    ? cleanExisting.snapshotUpdatedAt || null
+    : null
+  const serverHead = cleanSnapshot
+    ? normalizeOptionalString(cleanSnapshot.serverHead)
+    : existingHasSnapshot
+    ? normalizeOptionalString(cleanExisting.serverHead)
+    : null
+  const responseId = cleanSnapshot
+    ? normalizeOptionalString(cleanSnapshot.responseId)
+    : existingHasSnapshot
+    ? normalizeOptionalString(cleanExisting.responseId)
+    : null
+  const nextCursor = cleanSnapshot
+    ? normalizeOptionalString(cleanSnapshot.nextCursor)
+    : existingHasSnapshot
+    ? normalizeOptionalString(cleanExisting.nextCursor)
+    : null
+
+  return normalizeGeminiConversationIndexEntry({
+    id: preferred?.id || fallback?.id || cleanSnapshot?.conversationId || cleanSnapshot?.id,
+    title: preferred?.title || fallback?.title || cleanSnapshot?.title || '',
+    pinned:
+      preferred && typeof preferred.pinned === 'boolean'
+        ? preferred.pinned
+        : fallback?.pinned === true,
+    updatedAt: latestUpdatedAt,
+    firstSeenAt:
+      pickMinTimestamp(cleanExisting?.firstSeenAt, cleanIncoming?.firstSeenAt) ??
+      cleanExisting?.firstSeenAt ??
+      cleanIncoming?.firstSeenAt ??
+      null,
+    lastSeenAt:
+      pickMaxTimestamp(cleanExisting?.lastSeenAt, cleanIncoming?.lastSeenAt) ??
+      cleanExisting?.lastSeenAt ??
+      cleanIncoming?.lastSeenAt ??
+      null,
+    hasSnapshot,
+    completeness,
+    messageCount,
+    turnCount,
+    lastHydratedAt,
+    snapshotUpdatedAt,
+    serverHead,
+    responseId,
+    nextCursor,
+  })
 }
 
 function normalizeGeminiMessage(raw = {}, fallbackIndex = 0) {
@@ -440,7 +542,7 @@ export async function upsertGeminiWebConversationIndex(
   { syncedAt = new Date().toISOString(), storage } = {},
 ) {
   const resolved = await resolveStorage(storage)
-  return runSerialized(indexWriteQueues, resolved, async () => {
+  return enqueueGeminiIndexWrite(resolved, async () => {
     const entries = await getGeminiWebConversationIndex(resolved)
     const newIds = []
     const updatedIds = []
@@ -498,7 +600,7 @@ export async function saveGeminiWebConversationSnapshot(record, { storage, hydra
   const key = geminiSnapshotStorageKey(normalized.conversationId)
   await resolved.set({ [key]: normalized })
 
-  await runSerialized(indexWriteQueues, resolved, async () => {
+  await enqueueGeminiIndexWrite(resolved, async () => {
     const entries = await getGeminiWebConversationIndex(resolved)
     const existing = isPlainObject(entries[normalized.conversationId])
       ? entries[normalized.conversationId]
@@ -536,6 +638,68 @@ export async function saveGeminiWebConversationSnapshot(record, { storage, hydra
   })
 
   return normalized
+}
+
+let localIndexMutationOwner = false
+
+export function registerGeminiWebCacheMutationOwner() {
+  localIndexMutationOwner = true
+}
+
+export async function mutateGeminiWebConversationIndex(method, payload, { storage } = {}) {
+  if (!localIndexMutationOwner && typeof document !== 'undefined' && !storage) {
+    const { default: Browser } = await import(/* webpackMode: "eager" */ 'webextension-polyfill')
+    return Browser.runtime.sendMessage({
+      type: RuntimeMessage.GeminiWebCacheMutation,
+      data: { method, payload },
+    })
+  }
+  return applyGeminiWebCacheMutation(method, payload, { storage })
+}
+
+// Called locally by the background router; never accepts arbitrary keys/updaters.
+export async function applyGeminiWebCacheMutation(method, payload = {}, { storage } = {}) {
+  if (method === 'mergeImport') {
+    const incomingEntries = payload?.entries
+    const snapshotsById = isPlainObject(payload?.snapshotsById) ? payload.snapshotsById : {}
+    if (!isPlainObject(incomingEntries)) {
+      throw new Error('Invalid imported Gemini conversation index')
+    }
+    const resolved = await resolveStorage(storage)
+    return enqueueGeminiIndexWrite(resolved, async () => {
+      const existingIndex = await getGeminiWebConversationIndex(resolved)
+      const mergedIndex = { ...existingIndex }
+      const incomingIds = new Set([
+        ...Object.keys(incomingEntries),
+        ...Object.keys(snapshotsById),
+      ])
+      let importedConversations = 0
+
+      for (const id of incomingIds) {
+        const incomingEntry = isPlainObject(incomingEntries[id]) ? incomingEntries[id] : null
+        const winningSnapshot = isPlainObject(snapshotsById[id]) ? snapshotsById[id] : null
+        const mergedEntry = mergeGeminiIndexEntries(
+          mergedIndex[id] || null,
+          incomingEntry,
+          winningSnapshot,
+        )
+        if (!mergedEntry) continue
+        mergedIndex[id] = mergedEntry
+        const beforeJson = existingIndex[id] ? JSON.stringify(existingIndex[id]) : null
+        const afterJson = JSON.stringify(mergedEntry)
+        if (beforeJson !== afterJson) {
+          importedConversations += 1
+        }
+      }
+
+      const indexWritten = JSON.stringify(existingIndex) !== JSON.stringify(mergedIndex)
+      if (indexWritten) {
+        await resolved.set({ [GEMINI_WEB_CONVERSATION_INDEX_KEY]: mergedIndex })
+      }
+      return { entries: mergedIndex, importedConversations, indexWritten }
+    })
+  }
+  throw new Error('Unsupported Gemini conversation index mutation')
 }
 
 async function discoverSnapshotIds(storage, index) {
@@ -689,7 +853,7 @@ export function selectGeminiHydrateCandidates(
 ) {
   const skippedIds = normalizeFailedIdSet(failedIds)
   const entries = isPlainObject(indexMap) ? Object.values(indexMap) : []
-  const ascending = order === 'updated_asc'
+  const ascending = order === 'updated_asc' || order === 'oldest'
   const pinnedFirst = order === 'pinned'
 
   const filtered = entries

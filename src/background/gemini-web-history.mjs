@@ -129,16 +129,37 @@ export function createGeminiHistoryReader({
         loadingTimeoutMessage: 'Gemini history page did not finish loading.',
       })
     }
-    if (result.accountBlocked) await journal.pauseAccount(nativeError(result))
-    if (!result.ok)
-      throw new EngineError(
+    const isRateLimited = result.code === 'GEMINI_RATE_LIMITED' || result.status === 429
+    if (result.accountBlocked && !isRateLimited) await journal.pauseAccount(nativeError(result))
+    if (!result.ok) {
+      const engineCode =
         result.code === 'GEMINI_HISTORY_INVALID'
           ? 'INVALID_REQUEST'
           : /UNSUPPORTED/.test(result.code || '')
           ? 'OPERATION_NOT_IMPLEMENTED'
-          : 'ENGINE_NOT_READY',
-        result.message,
-      )
+          : 'ENGINE_NOT_READY'
+      const status = isRateLimited
+        ? 429
+        : Number.isInteger(result.status) && result.status > 0
+        ? result.status
+        : undefined
+      const nativeCode = isRateLimited
+        ? 'GEMINI_RATE_LIMITED'
+        : typeof result.code === 'string' && result.code
+        ? result.code
+        : null
+      const accountBlocked = !isRateLimited && result.accountBlocked === true
+      const details = {
+        ...(status !== undefined ? { status } : {}),
+        ...(nativeCode ? { nativeCode } : {}),
+        accountBlocked,
+      }
+      const error = new EngineError(engineCode, result.message, details)
+      error.nativeCode = nativeCode
+      error.accountBlocked = accountBlocked
+      error.details = details
+      throw error
+    }
     await journal.mutate((value) => {
       if (value.readTab?.ownerId === entry.ownerId && value.readTab.tabId === entry.tabId)
         value.readTab.documentId = entry.documentId
@@ -202,7 +223,13 @@ export function createGeminiHistoryReader({
     })
   }
 
-  const readConversation = (query) => exclusiveRead(() => readImpl('history.read', query))
+  const readConversation = (query = {}) =>
+    exclusiveRead(() =>
+      readImpl('history.read', {
+        ...query,
+        ...(query?.verifyHeadOnPaginated === false ? { verifyHeadOnPaginated: false } : {}),
+      }),
+    )
 
   async function recover(reference, context = {}) {
     return exclusiveRead(async () => {

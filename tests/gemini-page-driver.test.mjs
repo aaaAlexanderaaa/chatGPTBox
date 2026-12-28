@@ -1464,4 +1464,113 @@ describe('Gemini zero-CDP page driver', () => {
     expect(openCalls).toBe(1)
     expect(wakeEndedAt - wakeStartedAt).toBeLessThanOrEqual(450)
   })
+
+  it('skips the extra paginated head check when verifyHeadOnPaginated is false while preserving it by default (P1-5)', async () => {
+    const rpcPayloads = []
+    const h = makeHarness({
+      batchexecuteHandler: async ({ rpcId, payloadJson }) => {
+        rpcPayloads.push({ rpcId, payload: JSON.parse(payloadJson) })
+        const turns = [
+          [['c_pag_12345678', 'r_turn_old'], null, [['Old Q']], [[['rc_old', ['Old A']]]]],
+        ]
+        return {
+          ok: true,
+          raw: wrapChunked([[['wrb.fr', 'hNvQHb', JSON.stringify([turns, null])]]]),
+          accountFingerprint: 'a'.repeat(64),
+        }
+      },
+    })
+
+    // Default behavior (verifyHeadOnPaginated omitted): fetches paginated page + head page (2 RPCs).
+    const defaultRes = await h.driver.execute(h.entry, 'history.read', {
+      conversationId: 'c_pag_12345678',
+      limit: 100,
+      cursor: 'cursor-page-2',
+    })
+    expect(defaultRes.ok).toBe(true)
+    expect(rpcPayloads).toHaveLength(2)
+    expect(rpcPayloads[0].payload[2]).toBe('cursor-page-2')
+    expect(rpcPayloads[1].payload[1]).toBe(1)
+    expect(rpcPayloads[1].payload[2]).toBeNull()
+
+    // verifyHeadOnPaginated: false -> single RPC only.
+    rpcPayloads.length = 0
+    const fastRes = await h.driver.execute(h.entry, 'history.read', {
+      conversationId: 'c_pag_12345678',
+      limit: 100,
+      cursor: 'cursor-page-2',
+      verifyHeadOnPaginated: false,
+    })
+    expect(fastRes.ok).toBe(true)
+    expect(rpcPayloads).toHaveLength(1)
+    expect(rpcPayloads[0].payload[2]).toBe('cursor-page-2')
+  })
+
+  it('preserves HTTP status on batchexecute failures and tags 429 as GEMINI_RATE_LIMITED without accountBlocked (P1-1)', async () => {
+    const dom = new JSDOM(
+      `<!doctype html><html><body><a href="https://accounts.google.com/SignOutOptions" aria-label="Google Account: Test (test@example.com)"></a></body></html>`,
+      { url: 'https://gemini.google.com/app' },
+    )
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const prev = {
+      window: globalThis.window,
+      document: globalThis.document,
+      location: globalThis.location,
+      fetch: globalThis.fetch,
+      getComputedStyle: globalThis.getComputedStyle,
+    }
+    dom.window.WIZ_global_data = { SNlM0e: 'at-token', cfb2h: 'bl-build', FdrFJe: '12345' }
+    globalThis.window = dom.window
+    globalThis.document = dom.window.document
+    globalThis.location = dom.window.location
+    globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window)
+
+    try {
+      globalThis.fetch = async () => ({ ok: false, status: 429, text: async () => '' })
+      const rateLimited = await runGeminiSameOriginBatchexecute({
+        rpcId: 'MaZiqc',
+        payloadJson: '[]',
+        accountSalt: 'salt',
+      })
+      expect(rateLimited).toMatchObject({
+        ok: false,
+        code: 'GEMINI_RATE_LIMITED',
+        status: 429,
+      })
+      expect(rateLimited.accountBlocked).not.toBe(true)
+
+      globalThis.fetch = async () => ({ ok: false, status: 503, text: async () => '' })
+      const serverErr = await runGeminiSameOriginBatchexecute({
+        rpcId: 'hNvQHb',
+        payloadJson: '[]',
+        accountSalt: 'salt',
+      })
+      expect(serverErr).toMatchObject({
+        ok: false,
+        code: 'GEMINI_HISTORY_UNAVAILABLE',
+        status: 503,
+      })
+      expect(serverErr.accountBlocked).not.toBe(true)
+
+      globalThis.fetch = async () => ({ ok: false, status: 401, text: async () => '' })
+      const authErr = await runGeminiSameOriginBatchexecute({
+        rpcId: 'MaZiqc',
+        payloadJson: '[]',
+        accountSalt: 'salt',
+      })
+      expect(authErr).toMatchObject({
+        ok: false,
+        code: 'GEMINI_SIGN_IN_REQUIRED',
+        status: 401,
+        accountBlocked: true,
+      })
+    } finally {
+      globalThis.window = prev.window
+      globalThis.document = prev.document
+      globalThis.location = prev.location
+      globalThis.fetch = prev.fetch
+      globalThis.getComputedStyle = prev.getComputedStyle
+      dom.window.close()
+    }
+  })
 })

@@ -64,14 +64,30 @@ function isGeminiServiceBusy(geminiService) {
   return false
 }
 
+const STORAGE_QUOTA_ERROR_RE = /QUOTA_BYTES|QuotaExceededError|storage\.local/i
+const RATE_LIMIT_CODES = new Set(['GEMINI_RATE_LIMITED', 'GEMINI_HISTORY_RATE_LIMITED'])
+const RATE_LIMIT_TEXT_RE = /\bHTTP\s*429\b|too many requests|rate[- ]?limit(?:ed)?/i
+const GEMINI_ACCOUNT_PAUSE_CODES = new Set([
+  'GEMINI_SIGN_IN_REQUIRED',
+  'GEMINI_ACCOUNT_CHANGED',
+  'GEMINI_ACCOUNT_PAUSED',
+  'GEMINI_CHECK_REQUIRED',
+  'GEMINI_PAGE_REQUIRED',
+])
+
 export function isGeminiRateLimitError(error) {
   if (!error) return false
-  if (error.status === 429) return true
-  if (error.code === 'GEMINI_RATE_LIMITED' || error.code === 'GEMINI_HISTORY_RATE_LIMITED') {
+  const name = String(error.name || '')
+  const message = String(error.message || '')
+  if (STORAGE_QUOTA_ERROR_RE.test(name) || STORAGE_QUOTA_ERROR_RE.test(message)) {
+    return false
+  }
+  if (error.status === 429 || error.details?.status === 429) return true
+  const codes = [error.code, error.nativeCode, error.details?.nativeCode]
+  if (codes.some((code) => typeof code === 'string' && RATE_LIMIT_CODES.has(code))) {
     return true
   }
-  const message = String(error.message || '')
-  return /\bHTTP\s*429\b|\b429\b|too many requests|rate.?limit|quota/i.test(message)
+  return RATE_LIMIT_TEXT_RE.test(message)
 }
 
 export function isGeminiBusyError(error) {
@@ -81,17 +97,15 @@ export function isGeminiBusyError(error) {
 
 export function isGeminiAccountPauseError(error) {
   if (!error || isGeminiRateLimitError(error)) return false
-  if (error.accountBlocked === true || error.accountPaused === true) return true
   if (
-    [
-      'GEMINI_SIGN_IN_REQUIRED',
-      'GEMINI_ACCOUNT_CHANGED',
-      'GEMINI_ACCOUNT_PAUSED',
-      'GEMINI_CHECK_REQUIRED',
-      'GEMINI_PAGE_REQUIRED',
-      'ENGINE_NOT_READY',
-    ].includes(error.code)
+    error.accountBlocked === true ||
+    error.accountPaused === true ||
+    error.details?.accountBlocked === true
   ) {
+    return true
+  }
+  const codes = [error.code, error.nativeCode, error.details?.nativeCode]
+  if (codes.some((code) => typeof code === 'string' && GEMINI_ACCOUNT_PAUSE_CODES.has(code))) {
     return true
   }
   const message = String(error.message || '')
@@ -100,14 +114,30 @@ export function isGeminiAccountPauseError(error) {
   )
 }
 
-function isPinnedToUnpinnedTransition(cursor) {
-  if (typeof cursor !== 'string' || !cursor) return false
+function parseGeminiListCursor(cursor) {
+  if (typeof cursor !== 'string' || !cursor) return null
   try {
     const parsed = JSON.parse(cursor)
-    return parsed?.pinned === false && parsed?.token === ''
+    if (parsed && typeof parsed.pinned === 'boolean') return parsed
   } catch {
-    return false
+    // Non-JSON / opaque cursor token
   }
+  return null
+}
+
+function isPinnedToUnpinnedTransition(cursor) {
+  const parsed = parseGeminiListCursor(cursor)
+  return parsed?.pinned === false && parsed?.token === ''
+}
+
+function isUnpinnedListPage(requestCursor, nextCursor) {
+  const reqParsed = parseGeminiListCursor(requestCursor)
+  if (reqParsed) return reqParsed.pinned === false
+  if (typeof requestCursor === 'string' && requestCursor.length > 0) return true
+  const nextParsed = parseGeminiListCursor(nextCursor)
+  if (nextParsed?.pinned === true) return false
+  if (isPinnedToUnpinnedTransition(nextCursor)) return false
+  return true
 }
 
 export function createGeminiHistorySyncController({
@@ -312,14 +342,42 @@ export function createGeminiHistorySyncController({
     return meta?.hydrateState?.status === 'pause_requested'
   }
 
-  async function syncConversationList({
-    mode = 'full',
-    resume = false,
-    automatic = false,
-    reason = 'manual',
-    maxPages = DEFAULT_MAX_SYNC_PAGES,
-    maxIncrementalItems = DEFAULT_MAX_INCREMENTAL_ITEMS,
-  } = {}) {
+  async function runConversationListSync(
+    {
+      mode = 'full',
+      resume = false,
+      automatic = false,
+      trigger = '',
+      onlyWhenIdle = false,
+      reason = 'manual',
+      maxPages = DEFAULT_MAX_SYNC_PAGES,
+      maxIncrementalItems = DEFAULT_MAX_INCREMENTAL_ITEMS,
+    } = {},
+    { allowDuringHydrate = false } = {},
+  ) {
+    const isAutomaticOrIdleOnly =
+      automatic === true || trigger === 'alarm' || reason === 'scheduled' || onlyWhenIdle === true
+
+    const checkHydrateConflict = async () => {
+      if (allowDuringHydrate || (!activeHydrateJob && !activeHydrateRetry)) return null
+      if (isAutomaticOrIdleOnly) {
+        const meta = await getGeminiWebConversationMeta(storage)
+        return { ok: true, skipped: true, reason: 'busy', meta }
+      }
+      throw createCodedError(
+        'GEMINI_HISTORY_OPERATION_BUSY',
+        'Another Gemini history sync or hydration task is already running.',
+      )
+    }
+
+    const earlyConflict = await checkHydrateConflict()
+    if (earlyConflict) return earlyConflict
+    if (activeListSync) return activeListSync
+
+    await reconcileHydrateState()
+
+    const postReconcileConflict = await checkHydrateConflict()
+    if (postReconcileConflict) return postReconcileConflict
     if (activeListSync) return activeListSync
 
     const normalizedMode = mode === 'incremental' ? 'incremental' : 'full'
@@ -336,7 +394,7 @@ export function createGeminiHistorySyncController({
         config.geminiWebHistorySyncOnlyWhenIdle !== false &&
         isGeminiServiceBusy(geminiService)
       ) {
-        return { skipped: true, reason: 'busy', meta: previousMeta }
+        return { ok: true, skipped: true, reason: 'busy', meta: previousMeta }
       }
 
       if (resume === true && previousMeta?.syncState?.status === 'pause_requested') {
@@ -364,6 +422,7 @@ export function createGeminiHistorySyncController({
       const startedAt = canResume && prevSync.startedAt ? prevSync.startedAt : isoNow()
       const newIds = new Set()
       const updatedIds = new Set()
+      const seenCursors = new Set()
       let entries = await getGeminiWebConversationIndex(storage)
       let unpinnedPagesScanned = 0
 
@@ -455,8 +514,11 @@ export function createGeminiHistorySyncController({
 
           await waitForRequestSlot(rpm, { shouldAbort: isSyncCancelled })
 
+          const requestCursor = cursor
+          if (requestCursor) seenCursors.add(requestCursor)
+
           const page = await geminiService.listConversations({
-            ...(cursor ? { cursor } : {}),
+            ...(requestCursor ? { cursor: requestCursor } : {}),
             limit: DEFAULT_LIST_PAGE_LIMIT,
           })
           await recordRequest({
@@ -475,11 +537,47 @@ export function createGeminiHistorySyncController({
 
           const pageChanged = merged.newIds.length > 0 || merged.updatedIds.length > 0
           const nextCursor = typeof page?.nextCursor === 'string' && page.nextCursor ? page.nextCursor : null
-          const transitioningFromPinned = isPinnedToUnpinnedTransition(nextCursor)
+          const wasUnpinnedPage = isUnpinnedListPage(requestCursor, nextCursor)
 
           pagesCompleted += 1
           itemsFetched += pageItems.length
-          if (!transitioningFromPinned) unpinnedPagesScanned += 1
+          if (wasUnpinnedPage) unpinnedPagesScanned += 1
+
+          if (nextCursor && (nextCursor === requestCursor || seenCursors.has(nextCursor))) {
+            const pausedAt = isoNow()
+            const cycleMessage = 'Gemini history pagination returned a repeated cursor.'
+            const cycleMeta = await updateGeminiWebConversationMeta(
+              (meta) => ({
+                ...meta,
+                lastSyncError: cycleMessage,
+                syncState: {
+                  ...(meta.syncState || {}),
+                  status: 'paused',
+                  nextCursor: null,
+                  pagesCompleted,
+                  itemsFetched,
+                  pauseReason: 'cursor_cycle',
+                  lastError: cycleMessage,
+                  lastSuccessfulPageAt: syncedAt,
+                  pausedAt,
+                  updatedAt: pausedAt,
+                },
+              }),
+              storage,
+            )
+            return {
+              skipped: false,
+              paused: true,
+              reason: 'cursor_cycle',
+              index: entries,
+              meta: cycleMeta,
+              newIds: [...newIds],
+              updatedIds: [...updatedIds],
+              pagesCompleted,
+              itemsFetched,
+            }
+          }
+
           cursor = nextCursor
 
           await updateGeminiWebConversationMeta(
@@ -529,8 +627,42 @@ export function createGeminiHistorySyncController({
 
           if (!cursor) break
           if (normalizedMode === 'incremental') {
-            if (!transitioningFromPinned && unpinnedPagesScanned >= 1 && !pageChanged) break
-            if (itemsFetched >= safeMaxIncremental) break
+            if (wasUnpinnedPage && unpinnedPagesScanned >= 1 && !pageChanged) break
+            if (unpinnedPagesScanned >= 1 && itemsFetched >= safeMaxIncremental) break
+          }
+        }
+
+        if (normalizedMode === 'full' && cursor !== null) {
+          const pausedAt = isoNow()
+          const maxPagesMeta = await updateGeminiWebConversationMeta(
+            (meta) => ({
+              ...meta,
+              lastSyncItemCount: Object.keys(entries).length,
+              lastSyncError: null,
+              syncState: {
+                ...(meta.syncState || {}),
+                status: 'paused',
+                nextCursor: cursor,
+                pagesCompleted,
+                itemsFetched,
+                pauseReason: 'max_pages',
+                pausedAt,
+                updatedAt: pausedAt,
+                lastError: null,
+              },
+            }),
+            storage,
+          )
+          return {
+            skipped: false,
+            paused: true,
+            reason: 'max_pages',
+            index: entries,
+            meta: maxPagesMeta,
+            newIds: [...newIds],
+            updatedIds: [...updatedIds],
+            pagesCompleted,
+            itemsFetched,
           }
         }
 
@@ -693,6 +825,10 @@ export function createGeminiHistorySyncController({
     }
   }
 
+  function syncConversationList(options = {}) {
+    return runConversationListSync(options, { allowDuringHydrate: false })
+  }
+
   async function stopConversationSync() {
     if (!activeListSync) {
       syncCancelRequested = false
@@ -749,8 +885,6 @@ export function createGeminiHistorySyncController({
       }),
       storage,
     )
-    const badgeApi = browser?.action || browser?.browserAction
-    await Promise.resolve(badgeApi?.setBadgeText?.({ text: '' })).catch(() => {})
     return nextMeta
   }
 
@@ -760,7 +894,9 @@ export function createGeminiHistorySyncController({
   ) {
     const safeMaxPages = clampInt(maxPages, DEFAULT_MAX_PAGES_PER_CONVERSATION, 1, 500)
     const pages = []
+    const seenCursors = new Set()
     let cursor = null
+    let truncatedReason = null
     let serverHead = null
     let responseId = null
     let headCompleted = false
@@ -772,10 +908,13 @@ export function createGeminiHistorySyncController({
         throw createAbortError()
       }
 
+      const requestCursor = cursor
+      if (requestCursor) seenCursors.add(requestCursor)
+
       const detail = await geminiService.readConversation({
         conversationId,
         limit: DEFAULT_HYDRATE_PAGE_LIMIT,
-        ...(cursor ? { cursor } : {}),
+        ...(requestCursor ? { cursor: requestCursor, verifyHeadOnPaginated: false } : {}),
       })
       if (pace) {
         await recordRequest({ kind: 'detail', automatic: false, reason: reason || 'hydrate', status: 200 })
@@ -788,16 +927,30 @@ export function createGeminiHistorySyncController({
         headCompleted = detail?.headCompleted === true
       }
 
-      cursor = typeof detail?.nextCursor === 'string' && detail.nextCursor ? detail.nextCursor : null
-      if (!cursor) break
+      const nextCursor =
+        typeof detail?.nextCursor === 'string' && detail.nextCursor ? detail.nextCursor : null
+      if (!nextCursor) {
+        cursor = null
+        break
+      }
+      if (nextCursor === requestCursor || seenCursors.has(nextCursor)) {
+        cursor = nextCursor
+        truncatedReason = 'cursor_cycle'
+        break
+      }
+      cursor = nextCursor
     }
 
+    if (!truncatedReason && cursor) {
+      truncatedReason = 'max_pages'
+    }
     const messages = mergeGeminiConversationMessages(pages)
-    const completeness = cursor ? 'partial' : 'complete'
+    const completeness = cursor || truncatedReason ? 'partial' : 'complete'
     return {
       conversationId,
       messages,
       completeness,
+      ...(truncatedReason ? { truncatedReason } : {}),
       nextCursor: cursor,
       serverHead,
       responseId,
@@ -878,7 +1031,7 @@ export function createGeminiHistorySyncController({
 
   async function hydrateConversations({
     limit = 0,
-    order = 'updated',
+    order,
     retryCount = 1,
     refreshListFirst = false,
     resume = false,
@@ -886,6 +1039,12 @@ export function createGeminiHistorySyncController({
     includePartial = true,
   } = {}) {
     if (activeHydrateJob) return activeHydrateJob
+    if (activeListSync) {
+      throw createCodedError(
+        'GEMINI_HISTORY_OPERATION_BUSY',
+        'Another Gemini history sync or hydration task is already running.',
+      )
+    }
     if (activeHydrateRetry) {
       throw createCodedError(
         'GEMINI_HISTORY_HYDRATE_BUSY',
@@ -894,6 +1053,19 @@ export function createGeminiHistorySyncController({
     }
 
     await reconcileHydrateState()
+    if (activeHydrateJob) return activeHydrateJob
+    if (activeListSync) {
+      throw createCodedError(
+        'GEMINI_HISTORY_OPERATION_BUSY',
+        'Another Gemini history sync or hydration task is already running.',
+      )
+    }
+    if (activeHydrateRetry) {
+      throw createCodedError(
+        'GEMINI_HISTORY_HYDRATE_BUSY',
+        'A Gemini conversation hydration job is already running.',
+      )
+    }
     hydrateCancelRequested = false
 
     activeHydrateJob = (async () => {
@@ -908,6 +1080,7 @@ export function createGeminiHistorySyncController({
         )
       }
 
+      const resolvedOrder = order || config.geminiWebHistoryHydrateOrder || 'updated'
       const rpm = normalizeGeminiHistorySyncRpm(config.geminiWebHistorySyncRpm)
       const safeLimit = clampInt(limit, 0, 0, 100_000)
       const safeRetryCount = clampInt(retryCount, 1, 0, 5)
@@ -923,11 +1096,14 @@ export function createGeminiHistorySyncController({
           await persistHydrateState({ status: 'running', phase: 'list_refresh', lastError: null })
           const existingIndex = await getGeminiWebConversationIndex(storage)
           const refreshMode = Object.keys(existingIndex).length === 0 ? 'full' : 'incremental'
-          const refreshResult = await syncConversationList({
-            mode: refreshMode,
-            automatic: false,
-            reason: 'hydrate_refresh_list',
-          })
+          const refreshResult = await runConversationListSync(
+            {
+              mode: refreshMode,
+              automatic: false,
+              reason: 'hydrate_refresh_list',
+            },
+            { allowDuringHydrate: true },
+          )
           if (refreshResult?.paused || (await isHydrateCancelled())) {
             throw createAbortError()
           }
@@ -960,7 +1136,7 @@ export function createGeminiHistorySyncController({
             }
           : {
               candidateIds: selectGeminiHydrateCandidates(index, {
-                order,
+                order: resolvedOrder,
                 limit: safeLimit,
                 failedIds: failures,
                 includePartial,
@@ -977,7 +1153,7 @@ export function createGeminiHistorySyncController({
           {
             status: 'running',
             phase: 'hydrate',
-            order,
+            order: resolvedOrder,
             limit: safeLimit,
             candidateIds: progress.candidateIds,
             nextIndex: progress.nextIndex,
@@ -1196,6 +1372,12 @@ export function createGeminiHistorySyncController({
   async function retryHydrateFailure(conversationId) {
     const id = typeof conversationId === 'string' ? conversationId.trim() : ''
     if (!id) throw new Error('conversationId is required')
+    if (activeListSync) {
+      throw createCodedError(
+        'GEMINI_HISTORY_OPERATION_BUSY',
+        'Another Gemini history sync or hydration task is already running.',
+      )
+    }
     if (activeHydrateJob || activeHydrateRetry) {
       throw createCodedError(
         'GEMINI_HISTORY_HYDRATE_BUSY',
@@ -1384,6 +1566,8 @@ export function createGeminiHistorySyncController({
       return enrichWithIndex(cached)
     }
 
+    await assertSafetyLockClear()
+
     try {
       const loaded = await fetchAllConversationPages(conversationId, {
         maxPages,
@@ -1406,7 +1590,10 @@ export function createGeminiHistorySyncController({
         },
         { storage, hydratedAt },
       )
-      return enrichWithIndex(saved)
+      return {
+        ...enrichWithIndex(saved),
+        ...(loaded.truncatedReason ? { truncatedReason: loaded.truncatedReason } : {}),
+      }
     } catch (error) {
       if (isGeminiRateLimitError(error)) {
         await latchRateLimitSafetyLock(error, { target: 'hydrate', reason: 'export_read' })

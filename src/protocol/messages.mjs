@@ -132,6 +132,7 @@ export const RuntimeMessage = {
   GeminiWebRebindAccount: 'GEMINI_WEB_REBIND_ACCOUNT',
   GeminiWebCloseIdleTabs: 'GEMINI_WEB_CLOSE_IDLE_TABS',
   GeminiWebListModels: 'GEMINI_WEB_LIST_MODELS',
+  GeminiWebCacheMutation: 'GEMINI_WEB_CACHE_MUTATION',
   GeminiWebSyncConversations: 'GEMINI_WEB_SYNC_CONVERSATIONS',
   GeminiWebStopConversationSync: 'GEMINI_WEB_STOP_CONVERSATION_SYNC',
   GeminiWebUnlockConversationSync: 'GEMINI_WEB_UNLOCK_CONVERSATION_SYNC',

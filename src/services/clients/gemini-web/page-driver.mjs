@@ -1080,7 +1080,13 @@ export function createGeminiPageDriver({ browser, now = Date.now, delay }) {
     if (!res?.ok) return res
     const envelopes = parseBatchexecuteResponse(res.raw, 'MaZiqc')
     const errEnv = envelopes.find((item) => item.error)
-    if (errEnv) return failResult(errEnv.error.code, errEnv.error.message, errEnv.error)
+    if (errEnv) {
+      const extra =
+        errEnv.error.code === 'GEMINI_RATE_LIMITED'
+          ? { ...errEnv.error, status: errEnv.error.status || 429, accountBlocked: false }
+          : errEnv.error
+      return failResult(errEnv.error.code, errEnv.error.message, extra)
+    }
     const first = envelopes.find((item) => item.payload)
     if (!first) {
       return failResult('GEMINI_HISTORY_UNAVAILABLE', 'Gemini history list returned no data.', {
@@ -1119,7 +1125,13 @@ export function createGeminiPageDriver({ browser, now = Date.now, delay }) {
     if (!res?.ok) return res
     const envelopes = parseBatchexecuteResponse(res.raw, 'hNvQHb')
     const errEnv = envelopes.find((item) => item.error)
-    if (errEnv) return failResult(errEnv.error.code, errEnv.error.message, errEnv.error)
+    if (errEnv) {
+      const extra =
+        errEnv.error.code === 'GEMINI_RATE_LIMITED'
+          ? { ...errEnv.error, status: errEnv.error.status || 429, accountBlocked: false }
+          : errEnv.error
+      return failResult(errEnv.error.code, errEnv.error.message, extra)
+    }
     const first = envelopes.find((item) => item.payload)
     if (!first) {
       return failResult('GEMINI_HISTORY_UNAVAILABLE', 'Gemini history read returned no data.', {
@@ -1149,7 +1161,7 @@ export function createGeminiPageDriver({ browser, now = Date.now, delay }) {
     const pageRes = await readHistoryPage(entry, conversationId, data.limit, data.cursor || null)
     if (!pageRes?.ok) return pageRes
     let head = pageRes.parsed
-    if (data.cursor) {
+    if (data.cursor && data.verifyHeadOnPaginated !== false) {
       const latestRes = await readHistoryPage(entry, conversationId, 1, null)
       if (!latestRes?.ok) return latestRes
       head = latestRes.parsed
