@@ -5,12 +5,26 @@ import { useTranslation } from 'react-i18next'
 import { RuntimeMessage } from '../../protocol/messages.mjs'
 import { SettingSection, Divider } from './SettingComponents.jsx'
 
+const GROK_TIER_LABELS = Object.freeze({
+  basic: 'Grok Basic',
+  super: 'SuperGrok',
+  heavy: 'SuperGrok Heavy',
+})
+
+function formatGrokTierLabel(tier, t) {
+  const key = typeof tier === 'string' ? tier.trim().toLowerCase() : ''
+  if (!key) return ''
+  return GROK_TIER_LABELS[key] ? t(GROK_TIER_LABELS[key]) : tier
+}
+
 export function GrokWebTab({ config, updateConfig }) {
   const { t } = useTranslation()
   const [probing, setProbing] = useState(false)
   const [probeNotice, setProbeNotice] = useState('')
+  const [probeError, setProbeError] = useState('')
   const signedIn = config.grokWebSignedIn === true
   const tier = config.grokWebAccountTier || ''
+  const tierLabel = formatGrokTierLabel(tier, t)
   const catalog = Array.isArray(config.grokWebAccountModels)
     ? config.grokWebAccountModels.filter(Boolean)
     : []
@@ -26,22 +40,29 @@ export function GrokWebTab({ config, updateConfig }) {
   const refreshProbe = async () => {
     setProbing(true)
     setProbeNotice('')
+    setProbeError('')
     try {
       const result = await Browser.runtime.sendMessage({ type: RuntimeMessage.GrokWebProbe })
       if (!result) {
-        setProbeNotice(t('Could not reach the background probe. Reload the extension and try again.'))
+        setProbeError(t('Could not reach the background probe. Reload the extension and try again.'))
       } else if (result.ok === false) {
         if (result.reason === 'disabled') {
-          setProbeNotice(t('Enable Grok Web first, then try again.'))
+          setProbeError(t('Enable Grok Web first, then try again.'))
         } else if (result.reason === 'busy') {
           setProbeNotice(t('A check is already running. Try again in a moment.'))
         } else {
-          setProbeNotice(
+          setProbeError(
             t('Could not reach the background probe. Reload the extension and try again.'),
           )
         }
       } else if (result.hasOpenTab === false) {
         setProbeNotice(t('Open grok.com in a browser tab first, then click Refresh again.'))
+      } else if (result.probedTab === false) {
+        setProbeNotice(
+          t(
+            'grok.com is open, but the page did not respond to the account check. Refresh the grok.com tab and wait for it to finish loading, then click Refresh again.',
+          ),
+        )
       } else if (result.grokWebSignedIn) {
         setProbeNotice(
           t('Detected {{count}} models from your open grok.com tab.', {
@@ -54,7 +75,7 @@ export function GrokWebTab({ config, updateConfig }) {
         setProbeNotice(t('grok.com is open, but no signed-in session was detected.'))
       }
     } catch (error) {
-      setProbeNotice(error?.message || t('Probe failed.'))
+      setProbeError(t(error?.message || 'Probe failed.'))
     } finally {
       setProbing(false)
     }
@@ -72,9 +93,9 @@ export function GrokWebTab({ config, updateConfig }) {
               <p className="font-medium text-sm text-foreground">
                 {signedIn ? t('Signed in to grok.com') : t('Not signed in')}
               </p>
-              {tier && (
+              {tierLabel && (
                 <p className="text-xs text-muted-foreground">
-                  {t('Grok plan')}: {tier}
+                  {t('Grok plan')}: {tierLabel}
                 </p>
               )}
             </div>
@@ -99,6 +120,11 @@ export function GrokWebTab({ config, updateConfig }) {
           {probeNotice && (
             <p role="status" className="text-xs text-muted-foreground">
               {probeNotice}
+            </p>
+          )}
+          {probeError && (
+            <p role="alert" className="text-xs text-destructive">
+              {probeError}
             </p>
           )}
         </div>

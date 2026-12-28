@@ -141,6 +141,7 @@ export function computePopupHealthLights({
       deepSelection,
       action: 'settings',
       targetPage: 'geminiweb',
+      targetSection: 'gemini-maintenance',
     }
   } else if (activeSelections.length === 0) {
     engines = {

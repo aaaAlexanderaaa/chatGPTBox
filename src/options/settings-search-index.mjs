@@ -108,7 +108,8 @@ export const SETTINGS_NAV_GROUPS = [
         id: 'data',
         label: 'Data, History & Diagnostics',
         icon: Database,
-        description: 'Config backup, local chat export, ChatGPT history sync, debug logs, and reset',
+        description:
+          'Config backup, local chat export, ChatGPT & Gemini history sync, debug logs, and reset',
       },
     ],
   },

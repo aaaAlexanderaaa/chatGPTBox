@@ -468,6 +468,7 @@ describe('ChatGPT Web silent degradation telemetry', () => {
       status: 'danger',
       badge: 'Gemini paused',
       targetPage: 'geminiweb',
+      targetSection: 'gemini-maintenance',
     })
   })
 

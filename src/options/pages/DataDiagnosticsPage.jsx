@@ -270,6 +270,50 @@ export function DataDiagnosticsPage({
   const [sourceInboxDraft, setSourceInboxDraft] = useState(config.sourceInboxWebhookUrl || '')
   const [endpointNotice, setEndpointNotice] = useState('')
   const [endpointError, setEndpointError] = useState('')
+  const [historyRateLimited, setHistoryRateLimited] = useState({
+    chatgpt: false,
+    gemini: false,
+  })
+
+  useEffect(() => {
+    let active = true
+    if (typeof Browser.storage?.local?.get === 'function') {
+      void Browser.storage.local
+        .get([CHATGPT_WEB_CONVERSATION_META_KEY, GEMINI_WEB_CONVERSATION_META_KEY])
+        .then((data) => {
+          if (!active) return
+          setHistoryRateLimited({
+            chatgpt:
+              data?.[CHATGPT_WEB_CONVERSATION_META_KEY]?.safetyLock?.reason === 'rate_limited',
+            gemini: data?.[GEMINI_WEB_CONVERSATION_META_KEY]?.safetyLock?.reason === 'rate_limited',
+          })
+        })
+        .catch(() => {})
+    }
+    const listener = (changes) => {
+      if (
+        changes?.[CHATGPT_WEB_CONVERSATION_META_KEY] ||
+        changes?.[GEMINI_WEB_CONVERSATION_META_KEY]
+      ) {
+        setHistoryRateLimited((prev) => ({
+          chatgpt: changes?.[CHATGPT_WEB_CONVERSATION_META_KEY]
+            ? changes[CHATGPT_WEB_CONVERSATION_META_KEY].newValue?.safetyLock?.reason ===
+              'rate_limited'
+            : prev.chatgpt,
+          gemini: changes?.[GEMINI_WEB_CONVERSATION_META_KEY]
+            ? changes[GEMINI_WEB_CONVERSATION_META_KEY].newValue?.safetyLock?.reason ===
+              'rate_limited'
+            : prev.gemini,
+        }))
+      }
+    }
+    const storageChanges = Browser.storage?.onChanged || Browser.storage?.local?.onChanged
+    storageChanges?.addListener?.(listener)
+    return () => {
+      active = false
+      storageChanges?.removeListener?.(listener)
+    }
+  }, [])
 
   useEffect(() => {
     setOutboundWebhookDraft(config.outboundWebhookUrl || '')
@@ -709,9 +753,13 @@ export function DataDiagnosticsPage({
       <DisclosureSection
         id="chatgpt-history-library"
         title={t('ChatGPT Web History Library & Sync')}
-        summary={
-          config.chatgptWebHistorySyncEnabled ? t('Sync enabled') : t('Sync off')
-        }
+        summary={[
+          config.chatgptWebHistorySyncEnabled ? t('Sync enabled') : t('Sync off'),
+          historyRateLimited.chatgpt ? t('Rate-limited (429)') : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+        className={historyRateLimited.chatgpt ? 'border-amber-500/60' : undefined}
         forceOpen={expandedSection === 'chatgpt-history-library'}
         openNonce={openNonce}
       >
@@ -722,9 +770,13 @@ export function DataDiagnosticsPage({
       <DisclosureSection
         id="gemini-history-library"
         title={t('Gemini Web History Library & Sync')}
-        summary={
-          config.geminiWebHistorySyncEnabled ? t('Sync enabled') : t('Sync off')
-        }
+        summary={[
+          config.geminiWebHistorySyncEnabled ? t('Sync enabled') : t('Sync off'),
+          historyRateLimited.gemini ? t('Rate-limited (429)') : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+        className={historyRateLimited.gemini ? 'border-amber-500/60' : undefined}
         forceOpen={expandedSection === 'gemini-history-library'}
         openNonce={openNonce}
       >

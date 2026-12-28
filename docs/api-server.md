@@ -968,7 +968,7 @@ Starts a brand-new Grok Web conversation from a user prompt. The write is at-mos
 JSON body:
 
 - `query` or `message`
-- `model` (optional Grok slug such as `grok-chat-expert`; when omitted, the bridge uses `pickDefaultGrokWebKey` for the signed-in account tier)
+- `model` (optional Grok slug such as `grok-chat-expert`; when omitted, the bridge selects the default Grok model for the signed-in account tier)
 
 Optional header: `Idempotency-Key` (or `X-Idempotency-Key`). Ledger keys are scoped under `/grok/conversations` and cannot collide with `/chatgpt/` writes.
 

@@ -17,13 +17,32 @@ vi.mock('react-i18next', () => ({
   }),
 }))
 
+vi.mock('../src/services/clients/gemini-web/history-transfer.mjs', async (importOriginal) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    importGeminiHistoryData: vi.fn((...args) => actual.importGeminiHistoryData(...args)),
+  }
+})
+
+vi.mock('../src/popup/file-transfer.mjs', async (importOriginal) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    pickJsonFiles: vi.fn((...args) => actual.pickJsonFiles(...args)),
+  }
+})
+
 import { RuntimeMessage } from '../src/protocol/messages.mjs'
+import { CHATGPT_WEB_CONVERSATION_META_KEY } from '../src/services/clients/chatgpt-web/conversation-cache.mjs'
 import {
   GEMINI_WEB_CONVERSATION_INDEX_KEY,
   GEMINI_WEB_CONVERSATION_META_KEY,
   geminiSnapshotStorageKey,
 } from '../src/services/clients/gemini-web/history-cache.mjs'
+import { importGeminiHistoryData } from '../src/services/clients/gemini-web/history-transfer.mjs'
 import GeminiHistoryBrowser from '../src/components/GeminiHistoryBrowser/index.jsx'
+import { HistorySyncSection as ChatgptHistorySyncSection } from '../src/popup/components/chatgpt-web/HistorySyncSection.jsx'
 import { HistorySyncSection } from '../src/popup/components/gemini-web/HistorySyncSection.jsx'
 import { HistoryHydrateSection } from '../src/popup/components/gemini-web/HistoryHydrateSection.jsx'
 import { HistoryBackupSection } from '../src/popup/components/gemini-web/HistoryBackupSection.jsx'
@@ -34,9 +53,19 @@ import {
   buildChatgptHistoryVolumeFilename,
   buildGeminiHistoryVolumeFilename,
   downloadGeminiHistoryVolumes,
+  pickJsonFiles,
 } from '../src/popup/file-transfer.mjs'
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+function readBlobText(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result || ''))
+    reader.onerror = () => reject(reader.error || new Error('Failed to read blob'))
+    reader.readAsText(blob)
+  })
+}
 
 function createMemoryStorageMock(initial = {}) {
   const store = new Map(Object.entries(structuredClone(initial)))
@@ -253,9 +282,14 @@ describe('GeminiHistoryBrowser', () => {
     })
 
     const downloaded = []
+    const capturedBlobs = []
+    URL.createObjectURL = vi.fn((blob) => {
+      capturedBlobs.push(blob)
+      return `blob:mock-url-${capturedBlobs.length}`
+    })
     const origClick = HTMLAnchorElement.prototype.click
     HTMLAnchorElement.prototype.click = function () {
-      downloaded.push(this.download)
+      downloaded.push({ name: this.download, blob: capturedBlobs[capturedBlobs.length - 1] })
     }
 
     try {
@@ -298,11 +332,25 @@ describe('GeminiHistoryBrowser', () => {
       const alphaBtn = [...root.querySelectorAll('button.history-browser-title')].find((b) =>
         b.textContent.includes('Alpha Pinned Research'),
       )
+      expect(
+        root.querySelector('.history-browser-list[role="region"][aria-label="Gemini conversation list"]'),
+      ).not.toBeNull()
+      expect(
+        root.querySelector(
+          '.history-browser-preview[role="region"][aria-label="Gemini conversation preview"]',
+        ),
+      ).not.toBeNull()
       await act(async () => {
         alphaBtn.click()
       })
       await act(tick)
       await act(tick)
+
+      expect(alphaBtn.getAttribute('aria-current')).toBe('true')
+      const betaBtn = [...root.querySelectorAll('button.history-browser-title')].find((b) =>
+        b.textContent.includes('Beta Missing Body'),
+      )
+      expect(betaBtn.getAttribute('aria-current')).toBeNull()
 
       expect(sendSpy).toHaveBeenCalledWith({
         type: RuntimeMessage.GeminiWebReadConversationForExport,
@@ -359,12 +407,24 @@ describe('GeminiHistoryBrowser', () => {
         dlJsonBtn.click()
       })
       await act(tick)
-      expect(downloaded.some((name) => name.startsWith('gemini-') && name.endsWith('.md'))).toBe(
-        true,
+      const mdEntry = downloaded.find(
+        (item) => item.name.startsWith('gemini-') && item.name.endsWith('.md'),
       )
-      expect(downloaded.some((name) => name.startsWith('gemini-') && name.endsWith('.json'))).toBe(
-        true,
+      const jsonEntry = downloaded.find(
+        (item) => item.name.startsWith('gemini-') && item.name.endsWith('.json'),
       )
+      expect(mdEntry).toBeTruthy()
+      expect(jsonEntry).toBeTruthy()
+      const exportedJson = JSON.parse(await readBlobText(jsonEntry.blob))
+      expect(exportedJson).toMatchObject({
+        format: 'chatgptbox.gemini-web-conversation',
+        scope: 'gemini-web-history',
+        schemaVersion: 1,
+        conversation: expect.objectContaining({
+          conversationId: 'c_alpha1234',
+          url: 'https://gemini.google.com/app/alpha1234',
+        }),
+      })
     } finally {
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: origClipboard })
       HTMLAnchorElement.prototype.click = origClick
@@ -465,6 +525,188 @@ describe('Gemini HistorySyncSection, HistoryHydrateSection, and HistoryBackupSec
     })
   })
 
+  it('always shows HTTP 429 unlock banner even when history sync toggle is OFF for both Gemini and ChatGPT, and handles pause_requested cleanly', async () => {
+    const sendSpy = vi.spyOn(Browser.runtime, 'sendMessage').mockResolvedValue({})
+    const onMetaChanged = vi.fn()
+
+    // 1. Gemini sync OFF + 429 locked -> unlock banner STILL visible with role="alert"
+    await act(async () => {
+      render(
+        <HistorySyncSection
+          config={{
+            geminiWebEnabled: true,
+            geminiWebHistorySyncEnabled: false,
+          }}
+          updateConfig={vi.fn()}
+          historySyncMeta={{
+            safetyLock: { reason: 'rate_limited', status: 429 },
+            syncState: { status: 'rate_limited' },
+            lastSyncError: 'HTTP 429: Gemini history synchronization was stopped',
+          }}
+          historyLibraryStats={null}
+          onMetaChanged={onMetaChanged}
+        />,
+        root,
+      )
+    })
+    const gemAlert = root.querySelector('[data-gemini-history-rate-limited="true"]')
+    expect(gemAlert).not.toBeNull()
+    expect(gemAlert.getAttribute('role')).toBe('alert')
+    const gemUnlockBtn = [...gemAlert.querySelectorAll('button')].find((b) =>
+      b.textContent.includes('Unlock after reviewing settings'),
+    )
+    expect(gemUnlockBtn).toBeTruthy()
+    await act(async () => {
+      gemUnlockBtn.click()
+    })
+    await act(tick)
+    expect(sendSpy).toHaveBeenCalledWith({
+      type: RuntimeMessage.GeminiWebUnlockConversationSync,
+    })
+
+    // 2. ChatGPT sync OFF + 429 locked -> unlock banner STILL visible with role="alert"
+    act(() => render(null, root))
+    sendSpy.mockClear()
+    await act(async () => {
+      render(
+        <ChatgptHistorySyncSection
+          config={{
+            chatgptWebHistorySyncEnabled: false,
+          }}
+          updateConfig={vi.fn()}
+          historySyncMeta={{
+            safetyLock: { reason: 'rate_limited', status: 429 },
+            syncState: { status: 'rate_limited' },
+            lastSyncError: 'HTTP 429: ChatGPT history synchronization was stopped',
+          }}
+          historyLibraryStats={null}
+          onMetaChanged={onMetaChanged}
+        />,
+        root,
+      )
+    })
+    const chatgptAlert = root.querySelector('[data-chatgpt-history-rate-limited="true"]')
+    expect(chatgptAlert).not.toBeNull()
+    expect(chatgptAlert.getAttribute('role')).toBe('alert')
+    const chatgptUnlockBtn = [...chatgptAlert.querySelectorAll('button')].find((b) =>
+      b.textContent.includes('Unlock after reviewing settings'),
+    )
+    expect(chatgptUnlockBtn).toBeTruthy()
+    await act(async () => {
+      chatgptUnlockBtn.click()
+    })
+    await act(tick)
+    expect(sendSpy).toHaveBeenCalledWith({
+      type: RuntimeMessage.ChatgptWebUnlockConversationSync,
+    })
+
+    // 3. Gemini pause_requested: Start disabled, Resume hidden, Stop disabled, error alert styled
+    act(() => render(null, root))
+    await act(async () => {
+      render(
+        <HistorySyncSection
+          config={{
+            geminiWebEnabled: true,
+            geminiWebHistorySyncEnabled: true,
+          }}
+          updateConfig={vi.fn()}
+          historySyncMeta={{
+            safetyLock: null,
+            syncState: { status: 'pause_requested' },
+            lastSyncError: 'Another Gemini history sync or hydration task is already running.',
+          }}
+          historyLibraryStats={null}
+          onMetaChanged={onMetaChanged}
+        />,
+        root,
+      )
+    })
+    const startBtn = [...root.querySelectorAll('button')].find((b) =>
+      b.textContent.includes('Start full list sync'),
+    )
+    const resumeBtn = [...root.querySelectorAll('button')].find(
+      (b) => b.textContent.trim() === 'Resume',
+    )
+    const stoppingBtn = [...root.querySelectorAll('button')].find(
+      (b) => b.textContent.trim() === 'pause_requested',
+    )
+    expect(startBtn.disabled).toBe(true)
+    expect(resumeBtn).toBeUndefined()
+    expect(stoppingBtn).toBeTruthy()
+    expect(stoppingBtn.disabled).toBe(true)
+    const errEl = root.querySelector('[role="alert"].text-destructive')
+    expect(errEl?.textContent).toContain(
+      'Another Gemini history sync or hydration task is already running.',
+    )
+  })
+
+  it('disables Retry failed when rate-limited and hides Resume during pause_requested in HistoryHydrateSection', async () => {
+    await act(async () => {
+      render(
+        <HistoryHydrateSection
+          config={{ geminiWebEnabled: true }}
+          updateConfig={vi.fn()}
+          historySyncMeta={{
+            safetyLock: { reason: 'rate_limited', status: 429 },
+            hydrateState: { status: 'pause_requested' },
+            lastHydrateError: 'HTTP 429: Gemini history hydration was stopped',
+            hydrateFailures: {
+              c_fail0002: {
+                conversationId: 'c_fail0002',
+                title: 'Locked Failure',
+                error: 'timeout',
+              },
+            },
+          }}
+          onMetaChanged={vi.fn()}
+        />,
+        root,
+      )
+    })
+    const startBtn = [...root.querySelectorAll('button')].find((b) =>
+      b.textContent.includes('Start body backup'),
+    )
+    const resumeBtn = [...root.querySelectorAll('button')].find(
+      (b) => b.textContent.trim() === 'Resume',
+    )
+    const retryBtn = [...root.querySelectorAll('button')].find(
+      (b) => b.textContent.trim() === 'Retry failed',
+    )
+    expect(startBtn.disabled).toBe(true)
+    expect(resumeBtn).toBeUndefined()
+    expect(retryBtn.disabled).toBe(true)
+    expect(root.querySelector('[role="alert"].text-destructive')?.textContent).toContain(
+      'HTTP 429: Gemini history hydration was stopped',
+    )
+
+    // Even when hydrateState is idle, isRateLimited alone must disable Retry failed
+    await act(async () => {
+      render(
+        <HistoryHydrateSection
+          config={{ geminiWebEnabled: true }}
+          updateConfig={vi.fn()}
+          historySyncMeta={{
+            safetyLock: { reason: 'rate_limited', status: 429 },
+            hydrateState: { status: 'idle' },
+            hydrateFailures: {
+              c_fail0002: {
+                conversationId: 'c_fail0002',
+                title: 'Locked Failure',
+                error: 'timeout',
+              },
+            },
+          }}
+          onMetaChanged={vi.fn()}
+        />,
+        root,
+      )
+    })
+    const retryBtnWhenIdleLocked = [...root.querySelectorAll('button')].find(
+      (b) => b.textContent.trim() === 'Retry failed',
+    )
+    expect(retryBtnWhenIdleLocked.disabled).toBe(true)
+  })
+
   it('dispatches hydrate start, reset circuit, retry failed, and clear failed messages', async () => {
     const sendSpy = vi.spyOn(Browser.runtime, 'sendMessage').mockResolvedValue({})
     const onMetaChanged = vi.fn()
@@ -561,9 +803,14 @@ describe('Gemini HistorySyncSection, HistoryHydrateSection, and HistoryBackupSec
     Browser.storage.local.getKeys = mem.getKeys
 
     const downloaded = []
+    const capturedBlobs = []
+    URL.createObjectURL = vi.fn((blob) => {
+      capturedBlobs.push(blob)
+      return `blob:mock-url-${capturedBlobs.length}`
+    })
     const origClick = HTMLAnchorElement.prototype.click
     HTMLAnchorElement.prototype.click = function () {
-      downloaded.push(this.download)
+      downloaded.push({ name: this.download, blob: capturedBlobs[capturedBlobs.length - 1] })
     }
 
     const onStatsChanged = vi.fn()
@@ -583,12 +830,62 @@ describe('Gemini HistorySyncSection, HistoryHydrateSection, and HistoryBackupSec
       })
       await act(tick)
       await act(tick)
-      expect(downloaded.some((n) => n.startsWith('chatgptbox-gemini-history-'))).toBe(true)
+      const volumeEntry = downloaded.find((n) => n.name.startsWith('chatgptbox-gemini-history-'))
+      expect(volumeEntry).toBeTruthy()
+      const exportedVolume = JSON.parse(await readBlobText(volumeEntry.blob))
+      expect(exportedVolume.format).toBe('chatgptbox.gemini-web-history')
       expect(root.textContent).toContain('Exported Gemini history: 1 conversations, 1 snapshots')
       expect(onStatsChanged).toHaveBeenCalled()
     } finally {
       HTMLAnchorElement.prototype.click = origClick
     }
+  })
+
+  it('shows amber missing-volume warning banner on partial-volume import in HistoryBackupSection', async () => {
+    pickJsonFiles.mockResolvedValueOnce([
+      {
+        text: async () =>
+          JSON.stringify({
+            format: 'chatgptbox.gemini-web-history',
+            schemaVersion: 1,
+            exportId: 'exp-partial',
+            volume: { index: 1, count: 3 },
+            index: { c_part01: { id: 'c_part01', title: 'Part 1' } },
+            snapshots: {},
+          }),
+      },
+    ])
+    importGeminiHistoryData.mockResolvedValueOnce({
+      keysWritten: 1,
+      importedConversations: 1,
+      importedSnapshots: 0,
+      missingVolumes: [2, 3],
+      expectedVolumeCount: 3,
+      after: { conversationCount: 1, snapshotCount: 0 },
+    })
+
+    const onMetaChanged = vi.fn()
+    await act(async () => {
+      render(
+        <HistoryBackupSection onStatsChanged={vi.fn()} onMetaChanged={onMetaChanged} />,
+        root,
+      )
+    })
+    await act(tick)
+    const importBtn = [...root.querySelectorAll('button')].find((b) =>
+      b.textContent.includes('Import Gemini History'),
+    )
+    expect(importBtn.parentElement.className).toContain('flex-wrap')
+    await act(async () => {
+      importBtn.click()
+    })
+    await act(tick)
+    await act(tick)
+
+    const alertBanner = root.querySelector('[role="alert"]')
+    expect(alertBanner).not.toBeNull()
+    expect(alertBanner.textContent).toContain('Some backup volumes were missing (2, 3 of 3)')
+    expect(onMetaChanged).toHaveBeenCalled()
   })
 })
 
@@ -635,6 +932,61 @@ describe('DataDiagnosticsPage and GeminiWebTab integration', () => {
       expect(root.textContent).toContain('Gemini Web History Library & Sync')
       expect(sendSpy).toHaveBeenCalledWith({ type: RuntimeMessage.GeminiWebReconcileHydrate })
       expect(root.querySelector('[data-gemini-history-browser="true"]')).not.toBeNull()
+    } finally {
+      Browser.runtime.getManifest = prevManifest
+    }
+  })
+
+  it('surfaces HTTP 429 rate-limit status inside collapsed Disclosure summaries for both ChatGPT and Gemini history libraries', async () => {
+    const prevManifest = Browser.runtime.getManifest
+    Browser.runtime.getManifest = () => ({ version: '6.1.0', manifest_version: 3 })
+    const mem = createMemoryStorageMock({
+      sessions: [],
+      [CHATGPT_WEB_CONVERSATION_META_KEY]: {
+        safetyLock: { reason: 'rate_limited', status: 429 },
+      },
+      [GEMINI_WEB_CONVERSATION_META_KEY]: {
+        safetyLock: { reason: 'rate_limited', status: 429 },
+      },
+    })
+    Browser.storage.local.get = mem.get
+    Browser.storage.local.set = mem.set
+    Browser.storage.local.getKeys = mem.getKeys
+    Browser.storage.onChanged = mem.onChanged
+    Browser.storage.local.onChanged = mem.onChanged
+
+    try {
+      await act(async () => {
+        render(
+          <DataDiagnosticsPage
+            config={{
+              chatgptWebHistorySyncEnabled: false,
+              geminiWebHistorySyncEnabled: false,
+            }}
+            updateConfig={vi.fn()}
+          />,
+          root,
+        )
+      })
+      await act(tick)
+      await act(tick)
+
+      const chatgptSection = root.querySelector('#chatgpt-history-library')
+      const geminiSection = root.querySelector('#gemini-history-library')
+      expect(chatgptSection.querySelector('button').getAttribute('aria-expanded')).toBe('false')
+      expect(geminiSection.querySelector('button').getAttribute('aria-expanded')).toBe('false')
+      expect(chatgptSection.textContent).toContain('Rate-limited (429)')
+      expect(geminiSection.textContent).toContain('Rate-limited (429)')
+
+      // Clearing Gemini safetyLock via storage.onChanged clears the summary badge live
+      await act(async () => {
+        mem.emitChange({
+          [GEMINI_WEB_CONVERSATION_META_KEY]: { newValue: { safetyLock: null } },
+        })
+      })
+      await act(tick)
+      expect(chatgptSection.textContent).toContain('Rate-limited (429)')
+      expect(geminiSection.textContent).not.toContain('Rate-limited (429)')
     } finally {
       Browser.runtime.getManifest = prevManifest
     }

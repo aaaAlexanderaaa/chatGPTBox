@@ -15,7 +15,7 @@ import {
 } from '../../../config/limits.mjs'
 
 const TEXT_INPUT_CLASS =
-  'w-56 h-9 px-3 text-sm bg-input border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary text-foreground'
+  'w-full sm:w-56 max-w-full h-9 px-3 text-sm bg-input border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary text-foreground'
 
 const NUMBER_INPUT_CLASS =
   'w-28 h-9 px-3 text-sm bg-input border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary text-right text-foreground'
@@ -243,8 +243,16 @@ export function HistoryHydrateSection({ config, updateConfig, historySyncMeta, o
           {t('failed')}
           {hydrateState.currentConversationId ? ` · ${hydrateState.currentConversationId}` : ''}
         </div>
-        {historySyncMeta?.lastHydrateError && <div>{historySyncMeta.lastHydrateError}</div>}
-        {hydrateError && <div>{hydrateError}</div>}
+        {historySyncMeta?.lastHydrateError && (
+          <div role="alert" className="text-destructive">
+            {t(historySyncMeta.lastHydrateError)}
+          </div>
+        )}
+        {hydrateError && (
+          <div role="alert" className="text-destructive">
+            {t(hydrateError)}
+          </div>
+        )}
         {hydrateState.status === 'circuit_open' && (
           <div>
             {t(
@@ -267,12 +275,10 @@ export function HistoryHydrateSection({ config, updateConfig, historySyncMeta, o
           >
             {t('Start body backup')}
           </button>
-          {['paused', 'failed', 'pause_requested', 'circuit_open'].includes(
-            hydrateState.status,
-          ) && (
+          {['paused', 'failed', 'circuit_open'].includes(hydrateState.status) && (
             <button
               type="button"
-              disabled={!geminiEnabled || hydrateBusy || isRateLimited}
+              disabled={!geminiEnabled || hydrateBusy || hydrateRunning || isRateLimited}
               className="px-3 py-1.5 rounded-md border border-border disabled:opacity-50"
               onClick={() => void runHydrate(true)}
             >
@@ -292,10 +298,11 @@ export function HistoryHydrateSection({ config, updateConfig, historySyncMeta, o
           {hydrateRunning && (
             <button
               type="button"
-              className="px-3 py-1.5 rounded-md border border-border"
+              disabled={hydrateState.status === 'pause_requested'}
+              className="px-3 py-1.5 rounded-md border border-border disabled:opacity-50"
               onClick={() => void pauseHydrate()}
             >
-              {t('Pause')}
+              {hydrateState.status === 'pause_requested' ? t('pause_requested') : t('Pause')}
             </button>
           )}
         </div>
@@ -335,11 +342,11 @@ export function HistoryHydrateSection({ config, updateConfig, historySyncMeta, o
                     {copiedId === entry.conversationId ? t('Copied') : t('Copy conversation ID')}
                   </button>
                 </div>
-                <div className="text-destructive">{entry.error}</div>
+                <div className="text-destructive">{t(entry.error)}</div>
                 {entry.failedAt && <div className="text-muted-foreground">{entry.failedAt}</div>}
                 <button
                   type="button"
-                  disabled={!geminiEnabled || hydrateBusy || hydrateRunning}
+                  disabled={!geminiEnabled || hydrateBusy || hydrateRunning || isRateLimited}
                   className="px-2 py-1 rounded-md border border-border disabled:opacity-50"
                   onClick={() => void retryFailure(entry.conversationId)}
                 >

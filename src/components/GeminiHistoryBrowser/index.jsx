@@ -6,7 +6,6 @@ import { RuntimeMessage } from '../../protocol/messages.mjs'
 import { listCachedGeminiConversations } from '../../services/clients/gemini-web/history-cache.mjs'
 import {
   buildGeminiConversationExportFilename,
-  exportGeminiHistoryData,
   geminiConversationToJson,
   geminiConversationToMarkdown,
   parseGeminiConversationReference,
@@ -94,11 +93,7 @@ export default function GeminiHistoryBrowser({ refreshKey = 0, onCacheChanged })
         if (!result) throw new Error('Conversation could not be loaded')
         showPreview(result)
         if (action === 'json') {
-          const backup = await exportGeminiHistoryData({
-            conversationIds: [id],
-            maxVolumeBytes: Infinity,
-          }).catch(() => null)
-          const payload = backup?.volumes?.[0] || geminiConversationToJson(result)
+          const payload = geminiConversationToJson(result)
           downloadJsonFile(payload, buildGeminiConversationExportFilename(result, 'json'), {
             pretty: false,
           })
@@ -222,7 +217,11 @@ export default function GeminiHistoryBrowser({ refreshKey = 0, onCacheChanged })
       {notice && <div role="status">{notice}</div>}
       <div className="history-browser-grid">
         <div>
-          <div className="history-browser-list" aria-label={t('Gemini conversation list')}>
+          <div
+            className="history-browser-list"
+            role="region"
+            aria-label={t('Gemini conversation list')}
+          >
             {!list.items.length && (
               <p className="history-browser-empty">
                 {listBusy
@@ -232,51 +231,55 @@ export default function GeminiHistoryBrowser({ refreshKey = 0, onCacheChanged })
                     )}
               </p>
             )}
-            {list.items.map((item) => (
-              <div
-                key={item.id}
-                className={`history-browser-row ${item.id === selectedId ? 'is-selected' : ''}`}
-              >
-                <button
-                  type="button"
-                  className="history-browser-title"
-                  disabled={busy}
-                  onClick={() => void runAction(item.id, 'preview')}
+            {list.items.map((item) => {
+              const isSelected = item.id === selectedId
+              return (
+                <div
+                  key={item.id}
+                  className={`history-browser-row ${isSelected ? 'is-selected' : ''}`}
                 >
-                  <strong>{item.title || t('Untitled')}</strong>
-                  <small>{displayTime(item.updatedAt)}</small>
-                  <small>{item.id}</small>
-                </button>
-                <div className="history-browser-row-actions">
-                  <span>
-                    {t(
-                      !item.hasSnapshot
-                        ? 'Missing body'
-                        : item.completeness === 'partial'
-                        ? 'Partial'
-                        : 'Hydrated',
-                    )}
-                    {item.pinned ? ` · ${t('Pinned')}` : ''}
-                  </span>
                   <button
                     type="button"
-                    aria-label={`${t('Download JSON')}: ${item.title || item.id}`}
+                    className="history-browser-title"
+                    aria-current={isSelected ? 'true' : undefined}
                     disabled={busy}
-                    onClick={() => void runAction(item.id, 'json')}
+                    onClick={() => void runAction(item.id, 'preview')}
                   >
-                    JSON
+                    <strong>{item.title || t('Untitled')}</strong>
+                    <small>{displayTime(item.updatedAt)}</small>
+                    <small>{item.id}</small>
                   </button>
-                  <button
-                    type="button"
-                    aria-label={`${t('Download Markdown')}: ${item.title || item.id}`}
-                    disabled={busy}
-                    onClick={() => void runAction(item.id, 'markdown')}
-                  >
-                    MD
-                  </button>
+                  <div className="history-browser-row-actions">
+                    <span>
+                      {t(
+                        !item.hasSnapshot
+                          ? 'Missing body'
+                          : item.completeness === 'partial'
+                          ? 'Partial'
+                          : 'Hydrated',
+                      )}
+                      {item.pinned ? ` · ${t('Pinned')}` : ''}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`${t('Download JSON')}: ${item.title || item.id}`}
+                      disabled={busy}
+                      onClick={() => void runAction(item.id, 'json')}
+                    >
+                      JSON
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`${t('Download Markdown')}: ${item.title || item.id}`}
+                      disabled={busy}
+                      onClick={() => void runAction(item.id, 'markdown')}
+                    >
+                      MD
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
           <div className="history-browser-pagination">
             <button
@@ -300,7 +303,11 @@ export default function GeminiHistoryBrowser({ refreshKey = 0, onCacheChanged })
             </button>
           </div>
         </div>
-        <div className="history-browser-preview" aria-label={t('Gemini conversation preview')}>
+        <div
+          className="history-browser-preview"
+          role="region"
+          aria-label={t('Gemini conversation preview')}
+        >
           {!conversation ? (
             <p className="history-browser-empty">
               {t('Select a conversation to preview its messages')}

@@ -273,9 +273,12 @@ Web`).
   v1, 16 MiB volume target, 40-key chunked reads, strictly stripping
   `accountSalt`, `accountFingerprint`, tokens, cookies, and tab/document IDs)
   and performs idempotent, non-destructive merge imports (rejecting mixed
-  `exportId` volumes, preferring newer `updatedAt`, `complete` over `partial`,
-  and higher `messageCount`, never deleting existing local conversations absent
-  from the file, and preserving local `safetyLock` and sync metadata). The
+  `exportId` volumes, warning when backup volumes are missing while keeping
+  missing bodies unhydrated for later hydration, serializing extension-page
+  index merges through `GEMINI_WEB_CACHE_MUTATION`, preferring newer
+  `updatedAt`, `complete` over `partial`, and higher `messageCount`, never
+  deleting existing local conversations absent from the file, and preserving
+  local `safetyLock` and sync metadata). The
   embedded `GeminiHistoryBrowser` (`src/components/GeminiHistoryBrowser/index.jsx`)
   and settings panels (`src/popup/components/gemini-web/*`) provide search,
   status filters (`Pinned`, `Hydrated`, `Missing body`, `Partial`), preview,

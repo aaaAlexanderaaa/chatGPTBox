@@ -46,8 +46,8 @@ The background owns the single serialized read/merge/write queue for the
 conversation index. Proxy list pages, snapshots and extension-page imports send
 restricted mutations through `CHATGPT_WEB_CACHE_MUTATION`; acknowledged creates
 and turn-status changes use the same owner locally. The router explicitly
-registers the local writer in both MV3 workers and MV2
-background pages; DOM availability does not determine ownership. Snapshot index
+registers the local writer in the Chromium MV3 background service worker;
+DOM availability does not determine ownership. Snapshot index
 messages contain metadata, not duplicated conversation bodies. Callers await
 persistence before clearing their acknowledgement or reporting a page saved. A failed write
 does not poison subsequent queue entries. Delayed list/snapshot metadata cannot
@@ -153,7 +153,11 @@ library:
   `exportId` volume sets, merges by `conversationId` preferring higher
   `updatedAt`, `complete` over `partial`, and higher `messageCount`, never
   deletes existing local conversations absent from the import file, and
-  preserves the local browser's `safetyLock` and sync metadata. Single
+  preserves the local browser's `safetyLock` and sync metadata. Extension-page
+  index merges serialize through the background owner
+  (`GEMINI_WEB_CACHE_MUTATION`), and partial-volume imports report missing
+  volumes while leaving missing conversation bodies unhydrated
+  (`hasSnapshot: false`) so they can be hydrated later. Single
   conversations export via `GeminiHistoryBrowser`
   (`src/components/GeminiHistoryBrowser/index.jsx`) as Markdown with YAML
   frontmatter (`source: gemini-web`, `conversation_id`, `url`, `title`,
