@@ -3,12 +3,17 @@ import {
   engineSelectionLabel,
   getSelectionString,
   isUsingChatgptWebEngine as isUsingChatgptWebModel,
+  isUsingGrokWebEngine as isUsingGrokWebModel,
 } from '../../config/engine-selection.mjs'
 import { switchSessionEngine } from '../../services/session-binding.mjs'
 import {
   restoreChatgptWebSessionSnapshot,
   saveChatgptWebSessionSnapshot,
 } from '../../services/clients/chatgpt-web/thread-state.mjs'
+import {
+  restoreGrokWebSessionOnto,
+  saveGrokWebSessionSnapshot,
+} from '../../services/clients/grok-web/thread-state.mjs'
 
 /**
  * Smart auto-scroll & "Jump to bottom" affordance for streaming conversation timelines.
@@ -92,19 +97,26 @@ export function useChatgptWebSnapshotSync({ session, setSession, draggable, page
   useEffect(() => {
     let cancelled = false
 
-    if (!session?.sessionId || !isUsingChatgptWebModel(session)) return () => {}
-    if (session.conversationId || session.parentMessageId || session.wsRequestId) {
+    if (!session?.sessionId || (!isUsingGrokWebModel(session) && !isUsingChatgptWebModel(session)))
+      return () => {}
+    if (isUsingGrokWebModel(session)) {
+      if (session.conversationId && session.previousResponseID) return () => {}
+    } else if (session.conversationId || session.parentMessageId || session.wsRequestId) {
       return () => {}
     }
 
-    void restoreChatgptWebSessionSnapshot(session)
+    const restore = isUsingGrokWebModel(session)
+      ? restoreGrokWebSessionOnto(session)
+      : restoreChatgptWebSessionSnapshot(session)
+    void restore
       .then((restoredSession) => {
         if (cancelled || !restoredSession || restoredSession === session) return
         if (
           restoredSession.conversationId === session.conversationId &&
           restoredSession.parentMessageId === session.parentMessageId &&
           restoredSession.messageId === session.messageId &&
-          restoredSession.wsRequestId === session.wsRequestId
+          restoredSession.wsRequestId === session.wsRequestId &&
+          restoredSession.previousResponseID === session.previousResponseID
         ) {
           return
         }
@@ -128,6 +140,11 @@ export function useChatgptWebSnapshotSync({ session, setSession, draggable, page
 
   useEffect(() => {
     if (!session?.sessionId) return
+    if (isUsingGrokWebModel(session)) {
+      if (!session.conversationId || !session.previousResponseID) return
+      void saveGrokWebSessionSnapshot(session).catch(() => {})
+      return
+    }
     if (
       !isUsingChatgptWebModel(session) ||
       (!session.conversationId && !session.parentMessageId && !session.wsRequestId)
@@ -148,6 +165,7 @@ export function useChatgptWebSnapshotSync({ session, setSession, draggable, page
     session?.parentMessageId,
     session?.messageId,
     session?.wsRequestId,
+    session?.previousResponseID,
     session?.modelName,
     session?.question,
   ])

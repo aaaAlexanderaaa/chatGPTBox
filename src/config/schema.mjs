@@ -46,6 +46,9 @@ export const RUNTIME_STATE_KEYS = Object.freeze(
     'chatgptWebAccountModels',
     'geminiWebReady',
     'geminiWebAccountModels',
+    'grokWebSignedIn',
+    'grokWebAccountTier',
+    'grokWebAccountModels',
     'chatgptNativePasteActivationError',
     'showLegacyProviderNotice',
     'independentPanelSidebarCollapsed',
@@ -137,6 +140,8 @@ export const DOMAIN_CONFIG_KEYS = Object.freeze({
     'customChatGptWebApiPath',
     'geminiWebEnabled',
     'geminiWebThinkingLevel',
+    'grokWebEnabled',
+    'grokWebEnabledModels',
   ],
   privacy: [
     'chatgptNativePasteTerms',

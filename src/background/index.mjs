@@ -35,6 +35,8 @@ import {
   handleProxyResponsePort,
   registerChatgptProxyTabWatcher,
 } from './chatgpt-proxy-service.mjs'
+import { handleGrokProxyResponsePort } from './grok-proxy-service.mjs'
+import { registerGrokProbe } from './grok-probe-service.mjs'
 import { registerProtocolProbe } from './protocol-probe-service.mjs'
 import { getChatgptWebConversationMeta } from '../services/clients/chatgpt-web/conversation-cache.mjs'
 import {
@@ -267,6 +269,7 @@ Browser.runtime.onMessage.addListener(createMessageRouter({ assistantTaskService
 Browser.runtime.onConnect.addListener((port) => {
   if (assistantTaskService.handleTaskPort(port)) return
   if (handleProxyResponsePort(port)) return
+  if (handleGrokProxyResponsePort(port)) return
   if (handleApiBridgeProxyPort(port)) return
 })
 
@@ -293,6 +296,42 @@ try {
 } catch (error) {
   console.log(error)
 }
+
+// --- Grok Web login probe (GET-only; never opens a tab) -------------------
+
+async function fetchGrokProbeOnTab(tabId) {
+  // Page-context GETs so cookies travel with the existing grok.com document.
+  // No new protocol types; no tabs.create.
+  const results = await Browser.scripting.executeScript({
+    target: { tabId },
+    func: async () => {
+      const getJson = async (url) => {
+        try {
+          const resp = await fetch(url, { credentials: 'include', method: 'GET' })
+          if (!resp.ok) return null
+          return await resp.json().catch(() => null)
+        } catch {
+          return null
+        }
+      }
+      return {
+        sessionJson: await getJson('https://grok.com/api/auth/session'),
+        rateLimitJson: await getJson('https://grok.com/rest/rate-limits'),
+      }
+    },
+  })
+  return results?.[0]?.result ?? { sessionJson: null, rateLimitJson: null }
+}
+
+registerGrokProbe({
+  cookiesApi: Browser.cookies,
+  tabsApi: Browser.tabs,
+  storageApi: Browser.storage,
+  fetchImpl: typeof fetch === 'function' ? fetch.bind(globalThis) : undefined,
+  fetchOnTab: fetchGrokProbeOnTab,
+  setUserConfig,
+  getUserConfig,
+})
 
 // Conversation-protocol fingerprint: compare official page JS to the
 // checked-in reference. Never opens a tab.

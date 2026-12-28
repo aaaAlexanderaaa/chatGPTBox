@@ -8,7 +8,9 @@ import {
   CHATGPT_PROXY_CONTROL_ACTIONS,
   CONVERSATION_CHAT_PORT,
   ChatgptProxyControlAction,
+  GROK_PROXY_CONTROL_ACTIONS,
   GeminiProxyControlAction,
+  GrokProxyControlAction,
   RUNTIME_MESSAGE_TYPES,
   RuntimeMessage,
 } from '../src/protocol/messages.mjs'
@@ -94,10 +96,12 @@ describe('cross-boundary contract 1: RuntimeMessage & Port parity', () => {
 
     const controlValues = [
       ...Object.values(ChatgptProxyControlAction),
+      ...Object.values(GrokProxyControlAction),
       ...Object.values(GeminiProxyControlAction),
     ]
     expect(new Set(controlValues).size, 'duplicate proxy control action').toBe(controlValues.length)
     expect(CHATGPT_PROXY_CONTROL_ACTIONS.size).toBe(Object.values(ChatgptProxyControlAction).length)
+    expect(GROK_PROXY_CONTROL_ACTIONS.size).toBe(Object.values(GrokProxyControlAction).length)
 
     // Port names must be distinct non-empty strings referenced by both sides
     expect(CONVERSATION_CHAT_PORT).not.toBe(ASSISTANT_TASK_PORT)
@@ -302,7 +306,7 @@ describe('cross-boundary contract 3: engine catalog, contract, bridge, runtime, 
   it('shares identical engine IDs, enabled config keys, and legacy control mappings across catalog & protocol', () => {
     const catalogIds = WEB_ENGINE_DEFINITIONS.map((def) => def.id)
     expect(new Set(catalogIds).size).toBe(catalogIds.length)
-    expect(catalogIds).toEqual(expect.arrayContaining(['chatgptweb', 'geminiweb']))
+    expect(catalogIds).toEqual(expect.arrayContaining(['chatgptweb', 'grokweb', 'geminiweb']))
 
     const engineDefaults = engineConfigDefaults()
     const engineDomainKeys = new Set(DOMAIN_CONFIG_KEYS.engines)

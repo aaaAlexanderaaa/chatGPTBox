@@ -140,6 +140,14 @@ export function sanitizeImportedConfig(imported, existingConfig = null) {
       ? filtered.geminiWebThinkingLevel
       : ''
   }
+  if ('grokWebEnabled' in filtered) {
+    filtered.grokWebEnabled = filtered.grokWebEnabled === true
+  }
+  if ('grokWebEnabledModels' in filtered) {
+    filtered.grokWebEnabledModels = Array.isArray(filtered.grokWebEnabledModels)
+      ? filtered.grokWebEnabledModels.filter((slug) => typeof slug === 'string' && slug.trim())
+      : []
+  }
   if ('themeMode' in filtered && !['auto', 'light', 'dark'].includes(filtered.themeMode)) {
     filtered.themeMode = defaultConfig.themeMode
   }

@@ -26,6 +26,11 @@ export function createLegacyEngineControls({ service, adapters, getConfig }) {
         const imported = await service.importBinding(control.engineId, reference, caller)
         binding = await service.binding(imported.ref)
       }
+      if (payload.previousResponseID && binding.nativeRef.head !== payload.previousResponseID)
+        throw new EngineError(
+          'BINDING_CHANGED',
+          'The explicit Grok response ID no longer matches the verified native head.',
+        )
       if (!payload.model && !payload.modelSlug && binding.modelId) request.modelId = binding.modelId
       request.operation = Op.Append
       request.conversation = { ref: binding.ref, expectedRevision: binding.revision }

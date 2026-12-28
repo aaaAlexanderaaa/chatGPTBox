@@ -30,6 +30,10 @@ const SESSION_BY_ROUTE = {
     session: { modelName: 'chatgptweb/gpt-5-6-thinking' },
     config: {},
   },
+  'grok-web': {
+    session: { modelName: 'grokweb/grok-chat-fast' },
+    config: { grokWebEnabled: true },
+  },
   'gemini-web': {
     session: { modelName: 'geminiweb/gemini-4-neon-high' },
     config: { geminiWebEnabled: true },
@@ -53,8 +57,8 @@ const SESSION_BY_ROUTE = {
 }
 
 describe('provider registry', () => {
-  it('has exactly 7 providers', () => {
-    expect(PROVIDERS.length).toBe(7)
+  it('has exactly 8 providers', () => {
+    expect(PROVIDERS.length).toBe(8)
   })
 
   it('each provider exposes { route, match, run }', () => {
@@ -73,6 +77,7 @@ describe('provider registry', () => {
   const EXPECTED_ORDER = [
     'custom-api',
     'chatgpt-web',
+    'grok-web',
     'gemini-web',
     'claude-api',
     'ollama-api',
@@ -102,9 +107,8 @@ describe('provider registry', () => {
     expect(detectExecutionRoute(session, { chatgptWebEnabled: false })).toBe('unknown')
   })
 
-  it('does not keep retired DSH, Grok, moonshot, or vendor API routes', () => {
+  it('does not keep retired DSH, moonshot, or vendor API routes', () => {
     expect(PROVIDERS.map((p) => p.route)).not.toContain('dsh-bridge')
-    expect(PROVIDERS.map((p) => p.route)).not.toContain('grok-web')
     expect(PROVIDERS.map((p) => p.route)).not.toContain('moonshot-web')
     expect(PROVIDERS.map((p) => p.route)).not.toContain('chatgpt-api')
     expect(PROVIDERS.map((p) => p.route)).not.toContain('openrouter-api')
@@ -129,6 +133,21 @@ describe('provider registry', () => {
       dispatched: false,
     })
     expect(posts[0].error).toMatch(/ChatGPT Web is disabled/)
+    expect(posts[1]).toEqual({ done: true, outcome: 'failed' })
+  })
+
+  it('tells the user when Grok Web is selected but disabled', async () => {
+    const posts = []
+    await executeApi(
+      { modelName: 'grokweb/grok-chat-fast', question: 'Explain the supplied proposal' },
+      { postMessage: (msg) => posts.push(msg) },
+      { grokWebEnabled: false },
+    )
+    expect(posts[0]).toMatchObject({
+      errorCode: 'ENGINE_DISABLED',
+      dispatched: false,
+    })
+    expect(posts[0].error).toMatch(/Grok Web is disabled/)
     expect(posts[1]).toEqual({ done: true, outcome: 'failed' })
   })
 })
