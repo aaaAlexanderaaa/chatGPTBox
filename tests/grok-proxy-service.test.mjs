@@ -46,7 +46,12 @@ describe('acquireGrokWebSessionLock', () => {
     expect(typeof release).toBe('function')
     const second = acquireGrokWebSessionLock({ sessionId: 's1' }, port)
     expect(second).toBeNull()
-    expect(posts.some((p) => /already in progress/i.test(p.error || ''))).toBe(true)
+    expect(posts).toContainEqual(
+      expect.objectContaining({
+        error: 'Grok Web request already in progress',
+        dispatched: false,
+      }),
+    )
     release()
   })
 
@@ -1031,5 +1036,69 @@ describe('Grok proxy startup, discard wake, and idle 401 reload (P1-6)', () => {
     expect(bindingCalls).toBe(1)
     expect(reloads).toEqual([])
     expect(blocked).toMatchObject({ dispatched: false, errorCode: 'BINDING_CHANGED' })
+  })
+
+  it('tags un-dispatched content-script injection failures with dispatched: false', async () => {
+    await expect(
+      sendGrokProxyControlRequest(55, GrokProxyControlAction.CreateConversation, {}, {
+        retryDelayMs: 0,
+        sendMessage: async () => undefined,
+        injectContentScript: async () => {
+          throw new Error('scripting permission denied')
+        },
+      }),
+    ).rejects.toMatchObject({
+      message: expect.stringMatching(/Content script could not be loaded/),
+      dispatched: false,
+    })
+
+    await expect(
+      sendGrokProxyControlRequest(56, GrokProxyControlAction.CreateConversation, {}, {
+        retryDelayMs: 0,
+        sendMessage: async () => undefined,
+        injectContentScript: async () => {},
+      }),
+    ).rejects.toMatchObject({
+      message: expect.stringMatching(/Content script could not be loaded/),
+      dispatched: false,
+    })
+
+    await expect(
+      sendGrokProxyRequest(
+        57,
+        { sessionId: 'missing-script' },
+        { postMessage() {} },
+        {
+          requireAck: true,
+          retryDelayMs: 0,
+          connectTimeoutMs: 5_000,
+          sendMessage: async () => undefined,
+          injectContentScript: async () => {
+            throw new Error('inject failed')
+          },
+        },
+      ),
+    ).rejects.toMatchObject({
+      message: expect.stringMatching(/Content script could not be loaded/),
+      dispatched: false,
+    })
+
+    await expect(
+      sendGrokProxyRequest(
+        58,
+        { sessionId: 'missing-ack' },
+        { postMessage() {} },
+        {
+          requireAck: true,
+          retryDelayMs: 0,
+          connectTimeoutMs: 5_000,
+          sendMessage: async () => undefined,
+          injectContentScript: async () => {},
+        },
+      ),
+    ).rejects.toMatchObject({
+      message: expect.stringMatching(/Content script could not be loaded/),
+      dispatched: false,
+    })
   })
 })

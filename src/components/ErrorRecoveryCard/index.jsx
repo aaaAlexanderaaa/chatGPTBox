@@ -28,24 +28,12 @@ export function classifyErrorRecovery(rawError) {
   }
 
   if (
-    lower.includes('cloudflare') ||
-    lower.includes('chatgpt_web_token_expired') ||
-    lower.includes('please login') ||
-    lower.includes('not logged in') ||
-    (lower.includes('chatgpt.com') && (lower.includes('401') || lower.includes('403')))
-  ) {
-    return {
-      kind: 'web-auth',
-      canAutoRetry: true,
-      loginUrl: 'https://chatgpt.com',
-      loginLabel: 'Open ChatGPT login',
-      summary: 'Your ChatGPT Web session needs a fresh login or security check.',
-    }
-  }
-
-  if (
-    lower.includes('grok.com') &&
-    (lower.includes('login') || lower.includes('401') || lower.includes('403'))
+    (lower.includes('grok.com') || lower.includes('grok web')) &&
+    (lower.includes('login') ||
+      lower.includes('not logged in') ||
+      lower.includes('401') ||
+      lower.includes('403') ||
+      lower.includes('cloudflare'))
   ) {
     return {
       kind: 'web-auth',
@@ -56,7 +44,13 @@ export function classifyErrorRecovery(rawError) {
     }
   }
 
-  if (lower.includes('gemini') && (lower.includes('login') || lower.includes('page-check') || lower.includes('rebind'))) {
+  if (
+    lower.includes('gemini') &&
+    (lower.includes('login') ||
+      lower.includes('not logged in') ||
+      lower.includes('page-check') ||
+      lower.includes('rebind'))
+  ) {
     return {
       kind: 'web-auth',
       canAutoRetry: false,
@@ -64,6 +58,25 @@ export function classifyErrorRecovery(rawError) {
       loginLabel: 'Open Gemini',
       settingsTab: 'geminiweb',
       summary: 'Gemini Web needs a live account check in Settings before sending.',
+    }
+  }
+
+  if (
+    !lower.includes('grok.com') &&
+    !lower.includes('grok web') &&
+    !lower.includes('gemini') &&
+    (lower.includes('cloudflare') ||
+      lower.includes('chatgpt_web_token_expired') ||
+      lower.includes('please login') ||
+      lower.includes('not logged in') ||
+      (lower.includes('chatgpt.com') && (lower.includes('401') || lower.includes('403'))))
+  ) {
+    return {
+      kind: 'web-auth',
+      canAutoRetry: true,
+      loginUrl: 'https://chatgpt.com',
+      loginLabel: 'Open ChatGPT login',
+      summary: 'Your ChatGPT Web session needs a fresh login or security check.',
     }
   }
 

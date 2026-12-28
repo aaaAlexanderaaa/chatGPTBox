@@ -42,7 +42,11 @@ export function acquireGrokWebSessionLock(session, port) {
 
   if (activeGrokWebWrite) {
     try {
-      sink.emit({ error: 'Grok Web request already in progress' })
+      sink.emit({
+        error: 'Grok Web request already in progress',
+        errorCode: 'ENGINE_BUSY',
+        dispatched: false,
+      })
     } catch {
       /* ignore */
     }
@@ -362,12 +366,14 @@ async function injectContentScript(tabId) {
   }
 }
 
-function buildMissingGrokProxyScriptError() {
-  return new Error(
+function buildMissingGrokProxyScriptError({ dispatched } = {}) {
+  const error = new Error(
     'Content script could not be loaded in the Grok tab. ' +
       'Please make sure ChatGPTBox has permission to access grok.com, ' +
       'then reload the tab and retry.',
   )
+  if (dispatched === false) error.dispatched = false
+  return error
 }
 
 function clearPendingGrokProxyRequest(requestId) {
@@ -479,11 +485,15 @@ export async function sendGrokProxyRequest(tabId, session, uiPort, deps = {}) {
           (!deps.sendMessage || deps.requireAck === true) &&
           retryResp?.accepted !== true
         ) {
-          settleReject(buildMissingGrokProxyScriptError())
+          settleReject(buildMissingGrokProxyScriptError({ dispatched: false }))
         }
-      } catch {
+      } catch (retryErr) {
         if (entry.cancelled || entry.settled || entry.connected) return
-        settleReject(buildMissingGrokProxyScriptError())
+        const notDispatched =
+          !entry.sent || /receiving end does not exist/i.test(retryErr?.message)
+        settleReject(
+          buildMissingGrokProxyScriptError({ dispatched: notDispatched ? false : undefined }),
+        )
       }
     }
 
@@ -564,7 +574,7 @@ export async function sendGrokProxyControlRequest(
           await new Promise((r) => setTimeout(r, retryDelayMs))
         }
       } catch {
-        throw buildMissingGrokProxyScriptError()
+        throw buildMissingGrokProxyScriptError({ dispatched: false })
       }
       try {
         return await doSend()
@@ -573,7 +583,7 @@ export async function sendGrokProxyControlRequest(
           retryErr?.grokProxyMissingListener === true ||
           /receiving end does not exist/i.test(retryErr?.message)
         ) {
-          throw buildMissingGrokProxyScriptError()
+          throw buildMissingGrokProxyScriptError({ dispatched: false })
         }
         throw retryErr
       }

@@ -94,15 +94,49 @@ export function createGatewayWriteOperations({ operationLedger, log, logError })
     }
   }
 
+  function grokNotDispatchedStatus(result) {
+    const message = result?.error || ''
+    const code = String(result?.code || '').trim()
+    if (grokPrePostStatus(message) === 401) return 401
+    if (grokPrePostStatus(message) === 429) return 429
+    const codeStatus = {
+      ENGINE_DISABLED: 403,
+      EXTERNAL_ACCESS_DISABLED: 403,
+      OPERATION_NOT_EXPOSED: 403,
+      ENGINE_NOT_FOUND: 404,
+      INPUT_UNSUPPORTED: 400,
+      PARAMETER_UNSUPPORTED: 400,
+      INVALID_REQUEST: 400,
+      MODEL_UNAVAILABLE: 422,
+      OPERATION_NOT_IMPLEMENTED: 422,
+      ENGINE_NOT_READY: 409,
+      ENGINE_BUSY: 409,
+      CONTEXT_UNAVAILABLE: 409,
+      BINDING_CHANGED: 409,
+      RUN_CONFLICT: 409,
+      STORAGE_UNAVAILABLE: 503,
+      BRIDGE_UNAVAILABLE: 503,
+    }[code]
+    if (codeStatus) return codeStatus
+    if (Number.isInteger(result?.status) && result.status >= 400 && result.status < 600) {
+      return result.status
+    }
+    return grokPrePostStatus(message)
+  }
+
   function respondGrokNotDispatched(res, operation, result) {
     operationLedger.abort(operation)
     const message = result?.error || 'Grok Web write was not dispatched'
-    res.writeHead(grokPrePostStatus(message), { 'Content-Type': 'application/json' })
+    const status = grokNotDispatchedStatus(result)
+    const code = result?.code ? String(result.code) : undefined
+    res.writeHead(status, { 'Content-Type': 'application/json', 'x-should-retry': 'false' })
     res.end(
       JSON.stringify({
         error: {
           message,
-          type: 'invalid_request_error',
+          ...(code ? { code } : {}),
+          type: status >= 500 ? 'server_error' : 'invalid_request_error',
+          dispatched: false,
           retryable: grokPrePostRetryable(message),
         },
       }),
@@ -110,8 +144,16 @@ export function createGatewayWriteOperations({ operationLedger, log, logError })
   }
 
   function respondGrokWriteFailure(res, operation, error) {
-    if (isGrokWebPrePostControlError(error)) {
-      respondGrokNotDispatched(res, operation, { error: error.message })
+    if (
+      isGrokWebPrePostControlError(error) ||
+      error?.dispatched === false ||
+      error?.submission === 'not_attempted'
+    ) {
+      respondGrokNotDispatched(res, operation, {
+        error: error?.message || String(error || ''),
+        code: error?.code,
+        status: error?.status,
+      })
       return
     }
     if (isGrokWebRateLimitError(error)) {

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import {
   applyGrokProbeFromParts,
+  fetchGrokProbeOnTab,
   registerGrokProbe,
   triggerManualGrokProbe,
 } from '../src/background/grok-probe-service.mjs'
@@ -265,6 +266,175 @@ describe('registerGrokProbe', () => {
       hasOpenTab: true,
       grokWebSignedIn: false,
       grokWebAccountModels: [],
+    })
+  })
+
+  it('preserves cached tier and models when no grok.com tab is open or on transient probe failure', async () => {
+    const cachedConfig = {
+      grokWebEnabled: true,
+      grokWebSignedIn: true,
+      grokWebAccountTier: 'super',
+      grokWebAccountModels: ['grok-chat-fast', 'grok-chat-expert'],
+    }
+    const setUserConfig = vi.fn(async () => {})
+    registerGrokProbe({
+      cookiesApi: {
+        getAll: vi.fn(async () => [{ name: 'sso', value: 'x' }]),
+        onChanged: { addListener: vi.fn() },
+      },
+      tabsApi: {
+        query: vi.fn(async () => []),
+        onUpdated: { addListener: vi.fn() },
+      },
+      fetchOnTab: vi.fn(),
+      setUserConfig,
+      getUserConfig: async () => cachedConfig,
+    })
+    await vi.waitFor(() => expect(setUserConfig).toHaveBeenCalledTimes(1))
+    expect(setUserConfig).toHaveBeenLastCalledWith({
+      grokWebSignedIn: true,
+      grokWebAccountTier: 'super',
+      grokWebAccountModels: ['grok-chat-fast', 'grok-chat-expert'],
+    })
+
+    // Transient failure on an open tab preserves cached tier/models and reports probedTab: false
+    const setOnTransient = vi.fn(async () => {})
+    registerGrokProbe({
+      cookiesApi: {
+        getAll: vi.fn(async () => [{ name: 'sso', value: 'x' }]),
+        onChanged: { addListener: vi.fn() },
+      },
+      tabsApi: {
+        query: vi.fn(async () => [{ id: 8, url: 'https://grok.com/chat' }]),
+        onUpdated: { addListener: vi.fn() },
+      },
+      fetchOnTab: vi.fn(async () => ({
+        ok: false,
+        transient: true,
+        status: 503,
+        sessionJson: null,
+        rateLimitJson: null,
+      })),
+      setUserConfig: setOnTransient,
+      getUserConfig: async () => cachedConfig,
+    })
+    await vi.waitFor(() => expect(setOnTransient).toHaveBeenCalledTimes(1))
+    const manualTransient = await triggerManualGrokProbe()
+    expect(manualTransient).toEqual({
+      ok: true,
+      hasOpenTab: true,
+      probedTab: false,
+      grokWebSignedIn: true,
+      grokWebAccountTier: 'super',
+      grokWebAccountModels: ['grok-chat-fast', 'grok-chat-expert'],
+    })
+  })
+
+  it.each([401, 403])(
+    'treats HTTP %s from /api/auth/session as signed out and clears cached tier/models',
+    async (status) => {
+      const setUserConfig = vi.fn(async () => {})
+      registerGrokProbe({
+        cookiesApi: {
+          getAll: vi.fn(async () => [{ name: 'sso', value: 'stale' }]),
+          onChanged: { addListener: vi.fn() },
+        },
+        tabsApi: {
+          query: vi.fn(async () => [{ id: 9, url: 'https://grok.com/' }]),
+          onUpdated: { addListener: vi.fn() },
+        },
+        fetchOnTab: vi.fn(async () => ({
+          ok: false,
+          authFailed: true,
+          status,
+          sessionJson: null,
+          rateLimitJson: null,
+        })),
+        setUserConfig,
+        getUserConfig: async () => ({
+          grokWebEnabled: true,
+          grokWebSignedIn: true,
+          grokWebAccountTier: 'heavy',
+          grokWebAccountModels: ['grok-chat-fast', 'grok-chat-expert', 'grok-chat-heavy'],
+        }),
+      })
+      await vi.waitFor(() => expect(setUserConfig).toHaveBeenCalledTimes(1))
+      const res = await triggerManualGrokProbe()
+      expect(res).toEqual({
+        ok: true,
+        hasOpenTab: true,
+        probedTab: true,
+        grokWebSignedIn: false,
+        grokWebAccountTier: '',
+        grokWebAccountModels: [],
+      })
+    },
+  )
+
+  it('fetchGrokProbeOnTab distinguishes 200 session, 401/403 auth failure, and transient errors', async () => {
+    const origFetch = globalThis.fetch
+    const runWithMockFetch = async (mockFetch) => {
+      globalThis.fetch = mockFetch
+      try {
+        return await fetchGrokProbeOnTab(12, {
+          scriptingApi: {
+            executeScript: async ({ func }) => [{ result: await func() }],
+          },
+        })
+      } finally {
+        globalThis.fetch = origFetch
+      }
+    }
+
+    const okRes = await runWithMockFetch(async (url) => {
+      if (String(url).includes('/api/auth/session')) {
+        return new Response(JSON.stringify({ user: { userId: 'u1' } }), { status: 200 })
+      }
+      return new Response(JSON.stringify({ tier: 'super' }), { status: 200 })
+    })
+    expect(okRes).toEqual({
+      ok: true,
+      status: 200,
+      sessionJson: { user: { userId: 'u1' } },
+      rateLimitJson: { tier: 'super' },
+    })
+
+    const auth401 = await runWithMockFetch(async () => new Response('unauth', { status: 401 }))
+    expect(auth401).toEqual({
+      ok: false,
+      authFailed: true,
+      status: 401,
+      sessionJson: null,
+      rateLimitJson: null,
+    })
+
+    const auth403 = await runWithMockFetch(async () => new Response('forbidden', { status: 403 }))
+    expect(auth403).toEqual({
+      ok: false,
+      authFailed: true,
+      status: 403,
+      sessionJson: null,
+      rateLimitJson: null,
+    })
+
+    const transient502 = await runWithMockFetch(async () => new Response('bad gw', { status: 502 }))
+    expect(transient502).toEqual({
+      ok: false,
+      transient: true,
+      status: 502,
+      sessionJson: null,
+      rateLimitJson: null,
+    })
+
+    const transientNetwork = await runWithMockFetch(async () => {
+      throw new Error('network offline')
+    })
+    expect(transientNetwork).toEqual({
+      ok: false,
+      transient: true,
+      status: 0,
+      sessionJson: null,
+      rateLimitJson: null,
     })
   })
 })

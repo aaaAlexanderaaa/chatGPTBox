@@ -710,6 +710,13 @@ export function createEngineRuntime({
   }
 
   async function list(caller) {
+    if (!caller || !['extension', 'api', 'mcp'].includes(caller.kind) || !caller.principal)
+      throw new EngineError('OPERATION_NOT_EXPOSED', 'An authenticated engine caller is required.')
+    if (caller.kind === 'extension' && caller.admin !== true)
+      throw new EngineError(
+        'OPERATION_NOT_EXPOSED',
+        'Listing engine state requires an extension page.',
+      )
     const current = await config()
     const state = await store.snapshot()
     const result = []
@@ -747,6 +754,11 @@ export function createEngineRuntime({
   }
 
   async function models(engineId, caller, query = {}) {
+    if (caller?.kind === 'extension' && caller.admin !== true)
+      throw new EngineError(
+        'OPERATION_NOT_EXPOSED',
+        'Listing engine models requires an extension page.',
+      )
     const { adapter, definition } = entry(engineId)
     assertEngineAdmission(await config(), definition, Op.Generate, caller)
     return adapter.listModels(query, { config: await config() })

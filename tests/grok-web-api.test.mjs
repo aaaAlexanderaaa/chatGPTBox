@@ -104,4 +104,42 @@ describe('generateAnswersWithGrokWebApi', () => {
     expect(reloads).toEqual([41])
     expect(posts).toEqual([{ answer: 'Grok recovered', done: true, outcome: 'completed' }])
   })
+
+  it('marks pre-send proxy tab creation failures as dispatched: false', async () => {
+    await expect(
+      generateAnswersWithGrokWebApi(
+        {
+          port: silentPort(),
+          session: { sessionId: 'no-tab', question: 'hi', modelName: 'grokWebFast' },
+          config: { grokWebSignedIn: true },
+        },
+        {
+          tabs: { query: async () => [] },
+          createTab: async () => null,
+        },
+      ),
+    ).rejects.toMatchObject({
+      message: expect.stringMatching(/Unable to open a dedicated Grok proxy tab/),
+      dispatched: false,
+    })
+
+    await expect(
+      generateAnswersWithGrokWebApi(
+        {
+          port: silentPort(),
+          session: { sessionId: 'tab-throw', question: 'hi', modelName: 'grokWebFast' },
+          config: { grokWebSignedIn: true },
+        },
+        {
+          tabs: { query: async () => [] },
+          createTab: async () => {
+            throw new Error('Cannot create tab')
+          },
+        },
+      ),
+    ).rejects.toMatchObject({
+      message: 'Cannot create tab',
+      dispatched: false,
+    })
+  })
 })
