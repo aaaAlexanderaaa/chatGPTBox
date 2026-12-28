@@ -253,42 +253,77 @@ export function mergeGeminiIndexEntries(existing, incoming, winningSnapshot = nu
 
   const existingHasSnapshot = cleanExisting?.hasSnapshot === true
   const hasSnapshot = Boolean(cleanSnapshot || existingHasSnapshot)
-  const completeness = cleanSnapshot
-    ? normalizeCompleteness(cleanSnapshot.completeness, 'complete')
-    : existingHasSnapshot
+
+  const existingCompleteness = existingHasSnapshot
     ? normalizeCompleteness(cleanExisting.completeness, 'complete')
     : null
-  const messageCount = cleanSnapshot
+  const snapshotCompleteness = cleanSnapshot
+    ? normalizeCompleteness(cleanSnapshot.completeness, 'complete')
+    : null
+
+  let useCleanSnapshot = Boolean(cleanSnapshot)
+  if (cleanSnapshot && existingHasSnapshot) {
+    const existingRank = existingCompleteness === 'complete' ? 1 : 0
+    const snapshotRank = snapshotCompleteness === 'complete' ? 1 : 0
+    const existingSnapTs = toGeminiSortableTimestamp(
+      cleanExisting.snapshotUpdatedAt || cleanExisting.updatedAt || cleanExisting.lastHydratedAt,
+    )
+    const snapshotSnapTs = toGeminiSortableTimestamp(
+      cleanSnapshot.updatedAt || cleanSnapshot.lastHydratedAt,
+    )
+    const existingMsgCount = normalizeNonNegativeInt(cleanExisting.messageCount, 0)
+    const snapshotMsgCount = normalizeNonNegativeInt(cleanSnapshot.messageCount, 0)
+
+    if (snapshotRank < existingRank) {
+      useCleanSnapshot = false
+    } else if (snapshotRank === existingRank) {
+      if (snapshotSnapTs < existingSnapTs) {
+        useCleanSnapshot = false
+      } else if (snapshotSnapTs === existingSnapTs && snapshotMsgCount < existingMsgCount) {
+        useCleanSnapshot = false
+      }
+    }
+  }
+
+  const completeness = useCleanSnapshot
+    ? snapshotCompleteness
+    : existingHasSnapshot
+    ? existingCompleteness
+    : null
+  const messageCount = useCleanSnapshot
     ? normalizeNonNegativeInt(cleanSnapshot.messageCount, 0)
     : existingHasSnapshot
     ? normalizeNonNegativeInt(cleanExisting.messageCount, 0)
     : 0
-  const turnCount = cleanSnapshot
+  const turnCount = useCleanSnapshot
     ? normalizeNonNegativeInt(cleanSnapshot.turnCount, 0)
     : existingHasSnapshot
     ? normalizeNonNegativeInt(cleanExisting.turnCount, 0)
     : 0
-  const lastHydratedAt = cleanSnapshot
-    ? cleanSnapshot.lastHydratedAt || null
-    : existingHasSnapshot
-    ? cleanExisting.lastHydratedAt || null
+  const lastHydratedAt = hasSnapshot
+    ? pickMaxTimestamp(
+        existingHasSnapshot ? cleanExisting.lastHydratedAt : null,
+        cleanSnapshot?.lastHydratedAt || null,
+      ) ??
+      (useCleanSnapshot ? cleanSnapshot.lastHydratedAt : cleanExisting?.lastHydratedAt) ??
+      null
     : null
-  const snapshotUpdatedAt = cleanSnapshot
+  const snapshotUpdatedAt = useCleanSnapshot
     ? cleanSnapshot.updatedAt || null
     : existingHasSnapshot
     ? cleanExisting.snapshotUpdatedAt || null
     : null
-  const serverHead = cleanSnapshot
+  const serverHead = useCleanSnapshot
     ? normalizeOptionalString(cleanSnapshot.serverHead)
     : existingHasSnapshot
     ? normalizeOptionalString(cleanExisting.serverHead)
     : null
-  const responseId = cleanSnapshot
+  const responseId = useCleanSnapshot
     ? normalizeOptionalString(cleanSnapshot.responseId)
     : existingHasSnapshot
     ? normalizeOptionalString(cleanExisting.responseId)
     : null
-  const nextCursor = cleanSnapshot
+  const nextCursor = useCleanSnapshot
     ? normalizeOptionalString(cleanSnapshot.nextCursor)
     : existingHasSnapshot
     ? normalizeOptionalString(cleanExisting.nextCursor)

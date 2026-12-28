@@ -884,7 +884,7 @@ describe('Gemini HistorySyncSection, HistoryHydrateSection, and HistoryBackupSec
 
     const alertBanner = root.querySelector('[role="alert"]')
     expect(alertBanner).not.toBeNull()
-    expect(alertBanner.textContent).toContain('Some backup volumes were missing (2, 3 of 3)')
+    expect(alertBanner.textContent).toContain('Some backup volumes were missing (volume 2, 3 of 3)')
     expect(onMetaChanged).toHaveBeenCalled()
   })
 })

@@ -316,13 +316,17 @@ Browser.alarms?.onAlarm.addListener((alarm) => {
         await Browser.alarms.create(GEMINI_WEB_HISTORY_SYNC_ALARM, { delayInMinutes: 30 })
         return
       }
-      await geminiHistorySyncController
+      const syncResult = await geminiHistorySyncController
         .syncConversationList({
           mode: 'incremental',
           automatic: true,
           reason: 'scheduled',
         })
-        .catch(() => {})
+        .catch(() => null)
+      if (syncResult?.skipped && syncResult?.reason === 'busy') {
+        await Browser.alarms.create(GEMINI_WEB_HISTORY_SYNC_ALARM, { delayInMinutes: 30 })
+        return
+      }
       await ensureGeminiWebConversationSyncAlarm({ replaceExisting: true })
     })()
   }
@@ -433,66 +437,12 @@ try {
 
 // --- Grok Web login probe (GET-only; never opens a tab) -------------------
 
-async function fetchGrokProbeOnTab(tabId) {
-  // Page-context GETs so cookies travel with the existing grok.com document.
-  // No new protocol types; no tabs.create.
-  const results = await Browser.scripting.executeScript({
-    target: { tabId },
-    func: async () => {
-      const getJson = async (url) => {
-        try {
-          const resp = await fetch(url, { credentials: 'include', method: 'GET' })
-          if (resp.status === 401 || resp.status === 403) {
-            return { ok: false, authFailed: true, status: resp.status, json: null }
-          }
-          if (!resp.ok) {
-            return { ok: false, transient: true, status: resp.status, json: null }
-          }
-          const json = await resp.json().catch(() => null)
-          if (json === null) {
-            return { ok: false, transient: true, status: resp.status, json: null }
-          }
-          return { ok: true, status: resp.status, json }
-        } catch {
-          return { ok: false, transient: true, status: 0, json: null }
-        }
-      }
-      const sessionRes = await getJson('https://grok.com/api/auth/session')
-      if (!sessionRes.ok) {
-        return {
-          ok: false,
-          ...(sessionRes.authFailed ? { authFailed: true } : { transient: true }),
-          status: sessionRes.status,
-          sessionJson: null,
-          rateLimitJson: null,
-        }
-      }
-      const rateLimitRes = await getJson('https://grok.com/rest/rate-limits')
-      return {
-        ok: true,
-        status: sessionRes.status,
-        sessionJson: sessionRes.json,
-        rateLimitJson: rateLimitRes.ok ? rateLimitRes.json : null,
-      }
-    },
-  })
-  return (
-    results?.[0]?.result ?? {
-      ok: false,
-      transient: true,
-      status: 0,
-      sessionJson: null,
-      rateLimitJson: null,
-    }
-  )
-}
-
 registerGrokProbe({
   cookiesApi: Browser.cookies,
   tabsApi: Browser.tabs,
   storageApi: Browser.storage,
+  scriptingApi: Browser.scripting,
   fetchImpl: typeof fetch === 'function' ? fetch.bind(globalThis) : undefined,
-  fetchOnTab: fetchGrokProbeOnTab,
   setUserConfig,
   getUserConfig,
 })

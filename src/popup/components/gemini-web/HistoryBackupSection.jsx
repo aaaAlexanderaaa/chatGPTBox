@@ -91,7 +91,7 @@ export function HistoryBackupSection({ onStatsChanged, onMetaChanged, refreshKey
       if (Array.isArray(result.missingVolumes) && result.missingVolumes.length > 0) {
         setTransferWarning(
           t(
-            'Some backup volumes were missing ({{missingVolumes}} of {{expectedVolumeCount}}). Index metadata was imported, and missing conversation bodies can be hydrated later.',
+            'Some backup volumes were missing (volume {{missingVolumes}} of {{expectedVolumeCount}}). Index metadata was imported, and missing conversation bodies can be hydrated later.',
             {
               missingVolumes: result.missingVolumes.join(', '),
               expectedVolumeCount: result.expectedVolumeCount || result.missingVolumes.length,

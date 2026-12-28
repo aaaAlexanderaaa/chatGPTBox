@@ -43,6 +43,7 @@ import {
   getGeminiWebConversationIndex,
   getGeminiWebConversationMeta,
   getGeminiWebConversationSnapshot,
+  mergeGeminiIndexEntries,
   listCachedGeminiConversations,
   mergeGeminiConversationMessages,
   mutateGeminiWebConversationIndex,
@@ -2003,5 +2004,73 @@ describe('v6.1.0 blind-review fixes (P1-1, P1-2, P1-3, P1-5, P2-2, P2-3)', () =>
     const meta = await controller.hydrateConversations({ retryCount: 0 })
     expect(meta.hydrateState.order).toBe('oldest')
     expect(hydratedOrder).toEqual(['c_oldest', 'c_middle', 'c_newest'])
+  })
+
+  it('never downgrades richer or newer local index snapshot metadata during mergeGeminiIndexEntries and records nativeCode in hydrateFailures (Round 2)', async () => {
+    const existingComplete = {
+      id: 'c_fresh',
+      title: 'Fresh Complete',
+      pinned: false,
+      updatedAt: '2026-12-28T09:00:00.000Z',
+      firstSeenAt: '2026-12-27T01:00:00.000Z',
+      lastSeenAt: '2026-12-28T09:00:00.000Z',
+      hasSnapshot: true,
+      completeness: 'complete',
+      messageCount: 24,
+      turnCount: 12,
+      lastHydratedAt: '2026-12-28T09:01:00.000Z',
+      snapshotUpdatedAt: '2026-12-28T09:00:00.000Z',
+      serverHead: 'r_head_new',
+      responseId: 'rc_new',
+      nextCursor: null,
+    }
+    const olderPartialSnapshot = {
+      conversationId: 'c_fresh',
+      updatedAt: '2026-12-28T06:00:00.000Z',
+      completeness: 'partial',
+      messageCount: 10,
+      turnCount: 5,
+      lastHydratedAt: '2026-12-28T06:01:00.000Z',
+      serverHead: 'r_head_old',
+      responseId: 'rc_old',
+      nextCursor: 'cursor_old',
+    }
+    const merged = mergeGeminiIndexEntries(existingComplete, null, olderPartialSnapshot)
+    expect(merged.completeness).toBe('complete')
+    expect(merged.messageCount).toBe(24)
+    expect(merged.turnCount).toBe(12)
+    expect(merged.serverHead).toBe('r_head_new')
+    expect(merged.snapshotUpdatedAt).toBe('2026-12-28T09:00:00.000Z')
+    expect(merged.lastHydratedAt).toBe('2026-12-28T09:01:00.000Z')
+    expect(merged.nextCursor).toBeNull()
+
+    // Records nativeCode (e.g. GEMINI_HISTORY_UNAVAILABLE) in hydrateFailures instead of generic ENGINE_NOT_READY.
+    const storage = createMemoryStorage()
+    await upsertGeminiWebConversationIndex(
+      [{ id: 'c_unavail', title: 'Deleted Chat', pinned: false, updatedAt: '2026-12-28T05:00:00.000Z' }],
+      { syncedAt: '2026-12-28T05:00:00.000Z', storage },
+    )
+    const err = Object.assign(new Error('Conversation history is unavailable'), {
+      code: 'ENGINE_NOT_READY',
+      nativeCode: 'GEMINI_HISTORY_UNAVAILABLE',
+      status: 404,
+      accountBlocked: false,
+    })
+    const controller = createGeminiHistorySyncController({
+      geminiService: {
+        readConversation: vi.fn().mockRejectedValue(err),
+        hasActiveRuns: () => false,
+      },
+      getConfig: async () => enabledConfig,
+      storage,
+      delay: async () => {},
+      random: () => 0,
+    })
+    const meta = await controller.hydrateConversations({ retryCount: 0 })
+    expect(meta.hydrateFailures.c_unavail).toMatchObject({
+      conversationId: 'c_unavail',
+      code: 'GEMINI_HISTORY_UNAVAILABLE',
+      status: 404,
+    })
   })
 })

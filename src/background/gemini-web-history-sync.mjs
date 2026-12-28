@@ -1221,7 +1221,11 @@ export function createGeminiHistorySyncController({
                 conversationId,
                 title: typeof indexEntry.title === 'string' ? indexEntry.title : '',
                 error: result.error?.message || String(result.error || 'unknown error'),
-                code: result.error?.code || null,
+                code:
+                  result.error?.nativeCode ||
+                  result.error?.details?.nativeCode ||
+                  result.error?.code ||
+                  null,
                 status: result.error?.status || null,
                 attempts: result.attempts,
                 skipped: true,
@@ -1386,6 +1390,18 @@ export function createGeminiHistorySyncController({
     }
 
     await reconcileHydrateState()
+    if (activeListSync) {
+      throw createCodedError(
+        'GEMINI_HISTORY_OPERATION_BUSY',
+        'Another Gemini history sync or hydration task is already running.',
+      )
+    }
+    if (activeHydrateJob || activeHydrateRetry) {
+      throw createCodedError(
+        'GEMINI_HISTORY_HYDRATE_BUSY',
+        'A Gemini conversation hydration job is already running.',
+      )
+    }
     activeHydrateRetry = (async () => {
       const config = await assertSyncEnabled()
       await assertSafetyLockClear()
@@ -1408,7 +1424,11 @@ export function createGeminiHistorySyncController({
             conversationId: id,
             title: typeof indexEntry.title === 'string' ? indexEntry.title : '',
             error: result.error?.message || String(result.error || 'unknown error'),
-            code: result.error?.code || null,
+            code:
+              result.error?.nativeCode ||
+              result.error?.details?.nativeCode ||
+              result.error?.code ||
+              null,
             status: result.error?.status || null,
             attempts: result.attempts,
             skipped: true,

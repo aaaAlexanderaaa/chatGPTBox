@@ -639,8 +639,8 @@ export async function importGeminiHistoryData(input, { storage } = {}) {
     if (existingJson !== mergedJson) {
       snapshotWrites.push([key, mergedSnap])
       importedSnapshots += 1
+      snapshotsById[id] = summarizeSnapshotForIndex(mergedSnap)
     }
-    snapshotsById[id] = summarizeSnapshotForIndex(mergedSnap)
   }
 
   if (snapshotWrites.length > 0) {
